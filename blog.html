@@ -1,0 +1,257 @@
+﻿<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Spici — Spirituality &amp; Science | Beyond Human Limitation</title>
+  <meta name="description" content="Spici (Est. 27/11/2026, India) by Vanam Shiva Kumar — uniting personal spiritual experiences and modern scientific trends to evolve human awareness beyond limitation." />
+  <meta name="theme-color" content="#0C0E12" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Spici" />
+  <meta property="og:title" content="Spici — Spirituality &amp; Science | Beyond Human Limitation" />
+  <meta property="og:description" content="An Indian R&amp;D platform and calm social community uniting inner stillness with empirical science." />
+  <meta property="og:type" content="website" />
+  <!-- Q01: Crisp 32px SVG Prism Monogram Favicon & Touch Icon -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='1' x2='1' y2='0'%3E%3Cstop offset='0%25' stop-color='%23F5B041'/%3E%3Cstop offset='52%25' stop-color='%2322D3EE'/%3E%3Cstop offset='100%25' stop-color='%23A78BFA'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='15' fill='%2305070E'/%3E%3Crect x='2' y='2' width='60' height='60' rx='13' fill='none' stroke='url(%23g)' stroke-opacity='.55' stroke-width='2'/%3E%3Ctext x='11' y='44' font-family='Georgia,serif' font-weight='800' font-size='34' fill='%23FFFDF9'%3ES%3C/text%3E%3Cline x1='33' y1='50' x2='49' y2='14' stroke='url(%23g)' stroke-width='4.5' stroke-linecap='round'/%3E%3Ccircle cx='52' cy='46' r='4.2' fill='%23FFFDF9'/%3E%3C/svg%3E" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='1' x2='1' y2='0'%3E%3Cstop offset='0%25' stop-color='%23F5B041'/%3E%3Cstop offset='52%25' stop-color='%2322D3EE'/%3E%3Cstop offset='100%25' stop-color='%23A78BFA'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='180' height='180' rx='40' fill='%2305070E'/%3E%3Ctext x='30' y='125' font-family='Georgia,serif' font-weight='800' font-size='96' fill='%23FFFDF9'%3ES%3C/text%3E%3Cline x1='94' y1='142' x2='138' y2='38' stroke='url(%23g)' stroke-width='12' stroke-linecap='round'/%3E%3Ccircle cx='147' cy='130' r='11' fill='%23FFFDF9'/%3E%3C/svg%3E" />
+  <!-- Q27: PWA Manifest -->
+  <link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22Spici%20%E2%80%94%20Spirituality%20%26%20Science%22%2C%22short_name%22%3A%22Spici%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%230C0E12%22%2C%22theme_color%22%3A%22%230C0E12%22%7D" />
+
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;0,800;1,500;1,600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            display: ['Playfair Display', 'Georgia', 'serif']
+          }
+        }
+      }
+    };
+  </script>
+  <link rel="stylesheet" href="spici.css" />
+</head>
+<body id="app-body" data-page="blogs" class="canvas-bg min-h-screen text-slate-100 antialiased selection:bg-amber-400/25 selection:text-amber-100">
+  <header class="sticky top-0 z-40 border-b border-white/[0.07] bg-[#04060C]/85 backdrop-blur-xl">
+    <div class="spici-fluid-shell flex items-center justify-between gap-2 px-3 py-2.5 sm:px-5 lg:px-8 xl:px-10">
+        <!-- Mobile Compact High-Contrast Monogram (36px) -->
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-[#05070E] shadow-md sm:hidden" aria-label="Spici Monogram">
+          <svg viewBox="0 0 64 64" class="h-9 w-9" role="img" aria-hidden="true">
+            <defs>
+              <linearGradient id="spiciPrismM" x1="0" y1="1" x2="1" y2="0">
+                <stop offset="0%" stop-color="#F5B041"/>
+                <stop offset="52%" stop-color="#22D3EE"/>
+                <stop offset="100%" stop-color="#A78BFA"/>
+              </linearGradient>
+            </defs>
+            <rect width="64" height="64" rx="14" fill="#05070E"/>
+            <text x="10" y="45" font-family="Playfair Display, Georgia, serif" font-weight="800" font-size="35" fill="#FFFDF9">S</text>
+            <line x1="33" y1="50" x2="49" y2="14" stroke="url(#spiciPrismM)" stroke-width="4.8" stroke-linecap="round"/>
+            <circle cx="52" cy="46" r="4.2" fill="#FFFDF9"/>
+          </svg>
+        </div>
+        <!-- Desktop Full S · P/C · I Prism Wordmark -->
+        <div class="hidden h-11 w-[86px] shrink-0 items-center justify-center rounded-xl border border-white/15 bg-[#05070E] px-1.5 shadow-md transition group-hover:border-cyan-400/60 sm:flex" aria-label="Spici S P/C I Prism Wordmark">
+          <svg viewBox="0 0 132 48" class="h-9 w-full" role="img" aria-hidden="true">
+            <defs>
+              <linearGradient id="spiciPrismD" x1="0" y1="1" x2="1" y2="0">
+                <stop offset="0%" stop-color="#F5B041"/>
+                <stop offset="50%" stop-color="#22D3EE"/>
+                <stop offset="100%" stop-color="#A78BFA"/>
+              </linearGradient>
+            </defs>
+            <text x="6" y="34" font-family="Playfair Display, Georgia, serif" font-weight="800" font-size="29" fill="#FFFDF9">S</text>
+            <circle cx="31" cy="24" r="2.1" fill="#F5B041"/>
+            <text x="39" y="29" font-family="Inter, sans-serif" font-weight="700" font-size="15" fill="#FFFDF9">P</text>
+            <line x1="54" y1="39" x2="72" y2="9" stroke="url(#spiciPrismD)" stroke-width="3.6" stroke-linecap="round"/>
+            <line x1="57" y1="39" x2="75" y2="9" stroke="#22D3EE" stroke-opacity="0.35" stroke-width="6" stroke-linecap="round"/>
+            <text x="73" y="33" font-family="Inter, sans-serif" font-weight="700" font-size="15" fill="#FFFDF9">C</text>
+            <circle cx="94" cy="24" r="2.1" fill="#22D3EE"/>
+            <text x="104" y="34" font-family="Playfair Display, Georgia, serif" font-weight="800" font-size="28" fill="#FFFDF9">I</text>
+          </svg>
+        </div>
+        <div class="leading-tight">
+          <div class="flex items-center gap-1.5">
+            <span class="font-display text-base font-bold tracking-tight text-white sm:text-lg">Spici</span>
+            <span class="hidden rounded-full border border-amber-400/25 bg-amber-400/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-300 md:inline">R&amp;D India</span>
+          </div>
+          <p class="text-[10px] text-slate-400 sm:text-[11px]">Spirituality &amp; Science</p>
+        </div>
+      </a>
+      <nav id="desktop-web-nav" class="hidden items-center gap-0.5 lg:gap-1 md:flex shrink-0" aria-label="Primary Navigation">
+        <a href="index.html" data-web-page="home" class="web-nav-btn whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs lg:text-sm font-medium text-slate-400 transition hover:text-white">Home</a>
+        <a href="about.html" data-web-page="about" class="web-nav-btn whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs lg:text-sm font-medium text-slate-400 transition hover:text-white">About</a>
+        <a href="blog.html" data-web-page="blogs" class="web-nav-btn whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs lg:text-sm font-medium text-slate-400 transition hover:text-white">Blogs</a>
+        <a href="queries.html" data-web-page="queries" class="web-nav-btn whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs lg:text-sm font-medium text-slate-400 transition hover:text-white">Queries</a>
+      </nav>
+      <div class="flex shrink-0 items-center gap-2">
+        <button type="button" id="theme-toggle-btn" title="Switch Theme" aria-label="Switch Light or Dark Mode" class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/10 bg-[#0B1020] text-slate-200 transition hover:border-amber-400/50">
+          <i id="theme-toggle-icon" data-lucide="sun" class="h-4 w-4 text-amber-300"></i>
+        </button>
+        <button type="button" id="header-user-btn" class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-bold shadow-lg transition hover:brightness-110 sm:text-sm">
+          <span id="header-user-avatar" class="hidden flex h-5 w-5 items-center justify-center rounded-full bg-black/20 text-[10px] font-bold"></span>
+          <span id="header-user-name" class="max-w-[110px] truncate">Sign In</span>
+        </button>
+        <button type="button" id="mobile-menu-toggle" class="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-[#0B1020] text-slate-300 md:hidden" aria-label="Menu">
+          <i data-lucide="menu" class="h-4 w-4"></i>
+        </button>
+      </div>
+    </div>
+    <div id="mobile-nav-drawer" class="hidden border-t border-white/[0.07] bg-[#060913] px-4 py-3 md:hidden">
+      <div class="grid grid-cols-4 gap-2">
+        <a href="index.html" data-web-page="home" class="web-nav-btn rounded-lg px-2.5 py-2 text-center text-xs font-medium text-slate-300 hover:bg-white/5">Home</a>
+        <a href="about.html" data-web-page="about" class="web-nav-btn rounded-lg px-2.5 py-2 text-center text-xs font-medium text-slate-300 hover:bg-white/5">About</a>
+        <a href="blog.html" data-web-page="blogs" class="web-nav-btn rounded-lg px-2.5 py-2 text-center text-xs font-medium text-slate-300 hover:bg-white/5">Blogs</a>
+        <a href="queries.html" data-web-page="queries" class="web-nav-btn rounded-lg px-2.5 py-2 text-center text-xs font-medium text-slate-300 hover:bg-white/5">Queries</a>
+        <button type="button" id="mobile-open-app-btn" class="col-span-4 rounded-lg px-2.5 py-2 text-center text-xs font-bold shadow">Sign In / Spici App</button>
+      </div>
+    </div>
+  </header>
+  <main id="website-shell" class="spici-fluid-shell px-3 pb-16 pt-4 sm:px-5 lg:px-8 xl:px-10 lg:pt-6">
+    <!-- PAGE 3: BLOGS (Q06, Q11, Q12, Q13, Q14, Q41, Q43, Q47) -->
+    <section id="page-blogs" class="web-page fade-in space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 class="font-display text-2xl font-bold text-white sm:text-3xl">Curated Blogs &amp; R&amp;D Experiments</h1>
+          <p class="text-xs text-slate-400">Curated by Founder &amp; Spici Junior Fellows • Every member can post freely in the Spici App Feed.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" data-action="toggle-light-reading" class="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-amber-400/50">
+            <i data-lucide="book-open" class="h-3.5 w-3.5 text-amber-300"></i> Reading Mode
+          </button>
+          <button type="button" id="open-write-blog-btn" class="inline-flex items-center gap-1.5 rounded-full bg-amber-400 px-4 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-300">
+            <i data-lucide="pen-line" class="h-3.5 w-3.5"></i> Write Blog
+          </button>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div id="blog-category-filters" class="flex flex-wrap gap-1.5">
+          <button type="button" data-blog-cat="All" class="blog-cat-btn rounded-full bg-amber-400 px-3 py-1 text-xs font-bold text-slate-950">All</button>
+          <button type="button" data-blog-cat="Personal Journal" class="blog-cat-btn rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-xs font-medium text-slate-300">Personal Journal</button>
+          <button type="button" data-blog-cat="Science Digest" class="blog-cat-btn rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-xs font-medium text-slate-300">Science Digest</button>
+          <button type="button" data-blog-cat="R&amp;D Hypothesis" class="blog-cat-btn rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-xs font-medium text-slate-300">R&amp;D Hypothesis</button>
+          <button type="button" data-blog-cat="R&amp;D Experiments" class="blog-cat-btn rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-xs font-medium text-slate-300">R&amp;D Experiments</button>
+        </div>
+        <div class="relative w-full sm:w-56">
+          <i data-lucide="search" class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500"></i>
+          <input id="blog-search-input" type="text" placeholder="Search articles..." class="w-full rounded-full border border-white/10 bg-[#0B1020] py-1.5 pl-8 pr-3 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
+        </div>
+      </div>
+
+      <div id="blogs-grid" class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"></div>
+
+      <!-- Q12: Lightweight Weekly Spici Letter Email Signup -->
+      <div class="surface rounded-3xl p-5 sm:p-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+        <div class="space-y-1 max-w-xl">
+          <span class="text-[10px] font-bold uppercase tracking-widest text-cyan-300">Sunday Digest • No Social Account Needed</span>
+          <h2 class="font-display text-lg font-bold text-white">Weekly Spici Letter</h2>
+          <p class="text-xs text-slate-400">Receive one thoughtful personal reflection and one cited scientific trend in your inbox every Sunday.</p>
+        </div>
+        <form id="newsletter-form" class="flex w-full max-w-md gap-2">
+          <input id="newsletter-email" type="email" required placeholder="your@email.com" class="flex-1 rounded-full border border-white/10 bg-[#05070E] px-4 py-2 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
+          <button type="submit" class="shrink-0 rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-4 py-2 text-xs font-bold text-slate-950 hover:brightness-110">Subscribe</button>
+        </form>
+      </div>
+    </section>
+    <!-- Footer with Q34 DPDP Privacy, Terms & Q38 Medical Disclaimer -->
+    <footer class="mt-12 border-t border-white/[0.07] pt-6 text-[11px] text-slate-500 space-y-2">
+      <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <span>Spici (S · P/C · I) • Spirituality &amp; Science R&amp;D • India • Est. 27/11/2026</span>
+        <div class="flex flex-wrap items-center gap-3">
+          <button type="button" data-open-policy="code" class="hover:text-amber-300 underline">Code of Inquiry</button>
+          <button type="button" data-open-policy="privacy" class="hover:text-cyan-300 underline">DPDP Privacy &amp; Terms</button>
+          <a href="mailto:spicirnd@gmail.com" class="text-cyan-300 hover:underline">spicirnd@gmail.com</a>
+          <span>Founder: <strong class="text-slate-300">Vanam Shiva Kumar</strong></span>
+        </div>
+      </div>
+      <p class="text-[10px] text-slate-500">Educational &amp; personal reflection platform only — content on Spici is not medical or mental-health advice and never replaces licensed healthcare professionals.</p>
+    </footer>
+  </main>
+  </main>
+  <!-- Blog Reader Modal (Q08 Lang, Q11 References, Q13 Share Slugs, Q41 Plain-English Summary) -->
+  <div id="blog-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+    <div class="surface max-h-[88vh] w-full max-w-xl overflow-y-auto rounded-3xl p-6 space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <span id="blog-modal-cat" class="rounded-full bg-amber-400/15 px-3 py-0.5 text-[11px] font-bold text-amber-300"></span>
+        <button type="button" data-close-modal="blog-modal" class="rounded-lg p-1 text-slate-400 hover:text-white"><i data-lucide="x" class="h-5 w-5"></i></button>
+      </div>
+      <div>
+        <h2 id="blog-modal-title" class="font-display text-xl font-bold text-white"></h2>
+        <p id="blog-modal-meta" class="mt-1 text-xs text-slate-400"></p>
+      </div>
+      <img id="blog-modal-img" src="" alt="Blog cover" class="h-48 w-full rounded-2xl object-cover" />
+      <!-- Q41 Plain-English Summary Toggle -->
+      <div id="blog-summary-wrap" class="hidden rounded-2xl border border-cyan-400/30 bg-cyan-400/10 p-3.5 space-y-1">
+        <p class="text-[10px] font-bold uppercase tracking-wider text-cyan-300">Plain-English Summary</p>
+        <p id="blog-modal-summary" class="text-xs text-slate-200"></p>
+      </div>
+      <div id="blog-modal-body" class="space-y-3 text-sm leading-relaxed text-slate-200"></div>
+      <!-- Q11 & Q43 References & Further Reading -->
+      <div id="blog-modal-refs-wrap" class="hidden rounded-2xl border border-white/10 bg-[#05070E] p-3.5 space-y-1.5">
+        <p class="text-[10px] font-bold uppercase tracking-wider text-amber-300">References &amp; Attribution</p>
+        <ul id="blog-modal-refs" class="list-disc pl-4 space-y-1 text-xs text-slate-300"></ul>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4">
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="blog-modal-like-btn" class="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-3.5 py-1.5 text-xs font-semibold text-white">
+            <i data-lucide="heart" class="h-3.5 w-3.5 text-rose-400"></i> <span id="blog-modal-like-text">Resonates</span>
+          </button>
+          <button type="button" id="blog-modal-summary-btn" class="rounded-full border border-cyan-400/35 bg-cyan-400/10 px-3 py-1.5 text-xs font-semibold text-cyan-300">Plain-English Summary</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button type="button" id="blog-copy-link-btn" class="rounded-full border border-white/15 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-amber-400">Copy Link</button>
+          <button type="button" id="blog-modal-share-btn" class="rounded-full bg-cyan-400 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-cyan-300">Share to Feed</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Write Blog Modal (Q11 Badges + References) -->
+  <div id="write-blog-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+    <div class="surface w-full max-w-md rounded-3xl p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="font-display text-lg font-bold text-white">Publish Curated Blog</h2>
+        <button type="button" data-close-modal="write-blog-modal" class="text-slate-400 hover:text-white"><i data-lucide="x" class="h-5 w-5"></i></button>
+      </div>
+      <form id="write-blog-form" class="space-y-3">
+        <input id="new-blog-title" type="text" required placeholder="Headline..." class="w-full rounded-xl border border-white/10 bg-[#05070E] px-3.5 py-2 text-sm text-white focus:border-amber-400 focus:outline-none" />
+        <div class="grid grid-cols-2 gap-2.5">
+          <select id="new-blog-cat" class="rounded-xl border border-white/10 bg-[#05070E] px-3 py-2 text-xs text-white">
+            <option value="Personal Journal">Personal Journal</option>
+            <option value="Science Digest">Science Digest</option>
+            <option value="R&amp;D Hypothesis">R&amp;D Hypothesis</option>
+            <option value="R&amp;D Experiments">R&amp;D Experiments</option>
+          </select>
+          <select id="new-blog-img" class="rounded-xl border border-white/10 bg-[#05070E] px-3 py-2 text-xs text-white">
+            <option value="lotus">Lotus Art</option>
+            <option value="mandala">Mandala Art</option>
+            <option value="observatory">Observatory</option>
+          </select>
+        </div>
+        <textarea id="new-blog-body" rows="4" required placeholder="Write your article or experiment log..." class="w-full rounded-xl border border-white/10 bg-[#05070E] p-3 text-sm text-white focus:border-amber-400 focus:outline-none"></textarea>
+        <input id="new-blog-refs" type="text" placeholder="References / Credits (optional, comma-separated)" class="w-full rounded-xl border border-white/10 bg-[#05070E] px-3.5 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none" />
+        <button type="submit" class="w-full rounded-xl bg-amber-400 py-2.5 text-sm font-bold text-slate-950">Publish Article</button>
+      </form>
+    </div>
+  </div>
+  <!-- Q34 & Q36 & Q38 Policy / Code of Inquiry Modal -->
+  <div id="policy-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+    <div class="surface max-h-[86vh] w-full max-w-lg overflow-y-auto rounded-3xl p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 id="policy-modal-title" class="font-display text-lg font-bold text-white">Spici Policy</h3>
+        <button type="button" data-close-modal="policy-modal" class="text-slate-400 hover:text-white"><i data-lucide="x" class="h-5 w-5"></i></button>
+      </div>
+      <div id="policy-modal-body" class="space-y-3 text-xs leading-relaxed text-slate-300"></div>
+    </div>
+  </div>
+  <div id="toast-container" class="pointer-events-none fixed right-4 top-20 z-50 flex flex-col gap-2"></div>
+  <script src="spici.js"></script>
+</body>
+</html>
