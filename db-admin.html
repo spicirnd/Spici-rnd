@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Spici R&amp;D — Real-Time Database Management Console</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="spici.css" />
+</head>
+<body class="min-h-screen bg-[#04060C] text-slate-100 antialiased">
+  <header class="sticky top-0 z-30 border-b border-white/10 bg-[#04060C]/90 backdrop-blur-xl">
+    <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+      <div class="flex items-center gap-3">
+        <a href="index.html" class="rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-amber-400/50 hover:text-amber-300">
+          &larr; Back to Spici App
+        </a>
+        <div>
+          <h1 class="text-base font-bold text-white sm:text-lg">Spici R&amp;D Database Management Console</h1>
+          <p class="text-xs text-slate-400">SQLite (`spici_users.db`) &bull; Real-time Server-Sent Events sync</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2.5">
+        <span id="sse-badge" class="inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1 text-xs font-semibold text-emerald-300">
+          <span class="h-2 w-2 animate-pulse rounded-full bg-emerald-400"></span>
+          Connecting...
+        </span>
+        <span id="live-clients-badge" class="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs text-slate-300">
+          0 live tabs
+        </span>
+        <button id="refresh-btn" type="button" class="rounded-xl bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:brightness-110">
+          Refresh Now
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
+    <!-- Live Stats Grid -->
+    <section id="stats-grid" class="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+      <div class="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+        <p class="text-[11px] uppercase tracking-wider text-slate-400">Users</p>
+        <p id="stat-users" class="mt-1 text-2xl font-bold text-amber-300">-</p>
+      </div>
+      <div class="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+        <p class="text-[11px] uppercase tracking-wider text-slate-400">Auth Logs</p>
+        <p id="stat-logins" class="mt-1 text-2xl font-bold text-cyan-300">-</p>
+      </div>
+      <div class="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+        <p class="text-[11px] uppercase tracking-wider text-slate-400">Posts</p>
+        <p id="stat-posts" class="mt-1 text-2xl font-bold text-white">-</p>
+      </div>
+      <div class="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+        <p class="text-[11px] uppercase tracking-wider text-slate-400">Reels</p>
+        <p id="stat-reels" class="mt-1 text-2xl font-bold text-white">-</p>
+      </div>
+      <div class="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+        <p class="text-[11px] uppercase tracking-wider text-slate-400">Stories</p>
+        <p id="stat-stories" class="mt-1 text-2xl font-bold text-white">-</p>
+      </div>
+      <div class="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+        <p class="text-[11px] uppercase tracking-wider text-slate-400">DMs</p>
+        <p id="stat-dms" class="mt-1 text-2xl font-bold text-white">-</p>
+      </div>
+      <div class="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+        <p class="text-[11px] uppercase tracking-wider text-slate-400">Queries</p>
+        <p id="stat-queries" class="mt-1 text-2xl font-bold text-white">-</p>
+      </div>
+    </section>
+
+    <!-- Users Table -->
+    <section class="rounded-3xl border border-white/10 bg-white/[0.03] p-5">
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-bold text-white">Registered Users (`users` table)</h2>
+          <p class="text-xs text-slate-400">Passwords are encrypted with bcrypt before saving to SQLite. New registrations appear immediately.</p>
+        </div>
+        <input id="user-filter" type="search" placeholder="Filter by username, name, or email..." class="w-full max-w-xs rounded-xl border border-white/10 bg-[#060913] px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full min-w-[920px] text-left text-xs">
+          <thead>
+            <tr class="border-b border-white/10 text-[11px] uppercase tracking-wider text-slate-400">
+              <th class="py-2.5 pr-3">ID</th>
+              <th class="py-2.5 pr-3">Username</th>
+              <th class="py-2.5 pr-3">Name</th>
+              <th class="py-2.5 pr-3">Email</th>
+              <th class="py-2.5 pr-3">Focus</th>
+              <th class="py-2.5 pr-3">Role</th>
+              <th class="py-2.5 pr-3">Bcrypt Password Hash</th>
+              <th class="py-2.5 pr-3">Created</th>
+              <th class="py-2.5">Last Login</th>
+            </tr>
+          </thead>
+          <tbody id="users-tbody" class="divide-y divide-white/[0.06]"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <div class="grid gap-6 lg:grid-cols-2">
+      <!-- Real-Time Login / Registration History -->
+      <section class="rounded-3xl border border-white/10 bg-white/[0.03] p-5">
+        <h2 class="mb-1 text-base font-bold text-white">Real-Time Auth Audit Log (`login_history`)</h2>
+        <p class="mb-4 text-xs text-slate-400">Latest registrations, sign-ins, and sign-outs.</p>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead>
+              <tr class="border-b border-white/10 text-[11px] uppercase tracking-wider text-slate-400">
+                <th class="py-2 pr-3">Action</th>
+                <th class="py-2 pr-3">User</th>
+                <th class="py-2 pr-3">IP</th>
+                <th class="py-2">Timestamp</th>
+              </tr>
+            </thead>
+            <tbody id="logins-tbody" class="divide-y divide-white/[0.06]"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Recent Posts -->
+      <section class="rounded-3xl border border-white/10 bg-white/[0.03] p-5">
+        <h2 class="mb-1 text-base font-bold text-white">Recent Feed Posts (`posts`)</h2>
+        <p class="mb-4 text-xs text-slate-400">Live reflections persisted in SQLite.</p>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead>
+              <tr class="border-b border-white/10 text-[11px] uppercase tracking-wider text-slate-400">
+                <th class="py-2 pr-3">Author ID</th>
+                <th class="py-2 pr-3">Realm / Mood</th>
+                <th class="py-2 pr-3">Excerpt</th>
+                <th class="py-2">Created</th>
+              </tr>
+            </thead>
+            <tbody id="posts-tbody" class="divide-y divide-white/[0.06]"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <p id="last-sync-note" class="text-right text-[11px] text-slate-500"></p>
+  </main>
+
+  <script>
+    (function () {
+      const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      let latestData = null;
+
+      function renderData(data) {
+        latestData = data;
+        const stats = data.stats || {};
+        document.getElementById('stat-users').textContent = stats.users ?? 0;
+        document.getElementById('stat-logins').textContent = stats.logins ?? 0;
+        document.getElementById('stat-posts').textContent = stats.posts ?? 0;
+        document.getElementById('stat-reels').textContent = stats.reels ?? 0;
+        document.getElementById('stat-stories').textContent = stats.stories ?? 0;
+        document.getElementById('stat-dms').textContent = stats.dms ?? 0;
+        document.getElementById('stat-queries').textContent = stats.queries ?? 0;
+        document.getElementById('live-clients-badge').textContent = `${data.liveClients ?? 0} live streams`;
+        document.getElementById('last-sync-note').textContent = `Last synced: ${new Date().toLocaleTimeString()}`;
+
+        const q = (document.getElementById('user-filter').value || '').trim().toLowerCase();
+        const users = (data.users || []).filter((u) => {
+          if (!q) return true;
+          return `${u.username} ${u.display_name} ${u.email}`.toLowerCase().includes(q);
+        });
+
+        document.getElementById('users-tbody').innerHTML = users.map((u) => `
+          <tr class="hover:bg-white/[0.02]">
+            <td class="py-2.5 pr-3 text-slate-400">${esc(u.id)}</td>
+            <td class="py-2.5 pr-3 font-semibold text-amber-300">@${esc(u.username)}</td>
+            <td class="py-2.5 pr-3 text-white">${esc(u.display_name)}</td>
+            <td class="py-2.5 pr-3 text-cyan-300">${esc(u.email)}</td>
+            <td class="py-2.5 pr-3 text-slate-300">${esc(u.focus || 'Both')}</td>
+            <td class="py-2.5 pr-3">
+              <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold ${(u.role === 'admin' || u.role === 'founder') ? 'bg-amber-400/20 text-amber-300' : 'bg-white/10 text-slate-300'}">${esc(u.role)}</span>
+            </td>
+            <td class="py-2.5 pr-3 font-mono text-[10px] text-emerald-300/90" title="${esc(u.password_hash)}">${esc(String(u.password_hash || '').slice(0, 28))}...</td>
+            <td class="py-2.5 pr-3 text-slate-400">${esc(u.created_at || '-')}</td>
+            <td class="py-2.5 text-slate-400">${esc(u.last_login || 'Never')}</td>
+          </tr>
+        `).join('') || '<tr><td colspan="9" class="py-6 text-center text-slate-500">No matching users.</td></tr>';
+
+        document.getElementById('logins-tbody').innerHTML = (data.loginHistory || []).map((l) => `
+          <tr>
+            <td class="py-2 pr-3">
+              <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                l.action === 'register' ? 'bg-emerald-400/20 text-emerald-300' :
+                l.action === 'logout' ? 'bg-slate-500/20 text-slate-300' :
+                'bg-cyan-400/20 text-cyan-300'
+              }">${esc(l.action || 'login')}</span>
+            </td>
+            <td class="py-2 pr-3 font-semibold text-white">@${esc(l.username)}</td>
+            <td class="py-2 pr-3 font-mono text-[11px] text-slate-400">${esc(l.ip_address || '-')}</td>
+            <td class="py-2 text-slate-400">${esc(l.logged_at || '')}</td>
+          </tr>
+        `).join('') || '<tr><td colspan="4" class="py-5 text-center text-slate-500">No auth events yet.</td></tr>';
+
+        document.getElementById('posts-tbody').innerHTML = (data.posts || []).map((p) => `
+          <tr>
+            <td class="py-2 pr-3 font-semibold text-amber-200">${esc(p.author_id)}</td>
+            <td class="py-2 pr-3 text-cyan-300">${esc(p.category)} &bull; ${esc(p.mood)}</td>
+            <td class="py-2 pr-3 text-slate-300">${esc(String(p.text || '').slice(0, 72))}${String(p.text || '').length > 72 ? '...' : ''}</td>
+            <td class="py-2 text-slate-400">${esc(p.created_at_label || p.date_key)}</td>
+          </tr>
+        `).join('') || '<tr><td colspan="4" class="py-5 text-center text-slate-500">No posts yet.</td></tr>';
+      }
+
+      async function loadOverview() {
+        try {
+          const res = await fetch('/api/db/overview', { cache: 'no-store' });
+          const data = await res.json();
+          if (data && data.success) renderData(data);
+        } catch (err) {
+          console.error('Failed loading overview:', err);
+        }
+      }
+
+      function connectSse() {
+        const badge = document.getElementById('sse-badge');
+        const es = new EventSource('/api/events');
+        es.onopen = () => {
+          badge.className = 'inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1 text-xs font-semibold text-emerald-300';
+          badge.innerHTML = '<span class="h-2 w-2 animate-pulse rounded-full bg-emerald-400"></span>Live SSE Connected';
+        };
+        es.onmessage = () => {
+          loadOverview();
+        };
+        es.onerror = () => {
+          badge.className = 'inline-flex items-center gap-2 rounded-full border border-amber-400/30 bg-amber-400/10 px-3 py-1 text-xs font-semibold text-amber-300';
+          badge.innerHTML = '<span class="h-2 w-2 rounded-full bg-amber-400"></span>Reconnecting...';
+        };
+      }
+
+      document.getElementById('refresh-btn').addEventListener('click', loadOverview);
+      document.getElementById('user-filter').addEventListener('input', () => {
+        if (latestData) renderData(latestData);
+      });
+
+      loadOverview();
+      connectSse();
+    })();
+  </script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
@@ -40,6 +40,7 @@
 <body id="app-body" data-page="home" class="canvas-bg min-h-screen text-slate-100 antialiased selection:bg-amber-400/25 selection:text-amber-100">
   <header class="sticky top-0 z-40 border-b border-white/[0.07] bg-[#04060C]/85 backdrop-blur-xl">
     <div class="spici-fluid-shell flex items-center justify-between gap-2 px-3 py-2.5 sm:px-5 lg:px-8 xl:px-10">
+      <a href="index.html" id="brand-home-btn" class="group flex items-center gap-2.5 text-left shrink-0">
         <!-- Mobile Compact High-Contrast Monogram (36px) -->
         <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-[#05070E] shadow-md sm:hidden" aria-label="Spici Monogram">
           <svg viewBox="0 0 64 64" class="h-9 w-9" role="img" aria-hidden="true">
@@ -285,6 +286,7 @@
             <div class="flex flex-wrap justify-center gap-2.5 pt-2">
               <button type="button" data-action="launch-app" class="rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-5 py-2 text-xs font-bold text-slate-950">Open Spici App</button>
               <button type="button" data-action="open-dashboard" class="rounded-full border border-white/15 px-4 py-2 text-xs font-semibold text-white">Profile</button>
+              <a href="db-admin.html" class="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-4 py-2 text-xs font-semibold text-cyan-300 hover:bg-cyan-400/20">DB Console</a>
               <button type="button" id="signin-page-logout-btn" class="rounded-full border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs font-semibold text-rose-300">Log Out</button>
             </div>
           </div>
@@ -296,13 +298,16 @@
             </div>
 
             <form id="login-form" class="space-y-3.5">
-              <input id="login-identifier" type="text" required placeholder="Username or email" class="w-full rounded-xl border border-white/10 bg-[#060913] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none" />
+              <input id="login-identifier" type="text" required autocomplete="username" placeholder="Username or email" class="w-full rounded-xl border border-white/10 bg-[#060913] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none" />
               <div class="space-y-1">
-                <input id="login-password" type="password" required placeholder="Password (8+ chars, letters, numbers &amp; symbol)" class="w-full rounded-xl border border-white/10 bg-[#060913] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none" />
-                <p id="login-password-feedback" class="text-[11px] text-slate-400">Use a strong password (8+ chars with letters, a number &amp; a symbol).</p>
+                <div class="relative">
+                  <input id="login-password" type="password" required autocomplete="current-password" placeholder="Enter your password" class="w-full rounded-xl border border-white/10 bg-[#060913] py-2.5 pl-3.5 pr-16 text-sm text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none" />
+                  <button type="button" data-toggle-pw="login-password" class="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-400 hover:bg-white/10 hover:text-white">Show</button>
+                </div>
+                <p id="login-password-feedback" class="text-[11px] text-slate-400">Sign in with your saved username or email and password.</p>
               </div>
               <p id="login-error" class="hidden text-xs font-semibold text-rose-400"></p>
-              <button type="submit" class="w-full rounded-xl bg-gradient-to-r from-[#F5B041] to-[#22D3EE] py-2.5 text-sm font-bold text-slate-950 hover:brightness-110">Sign In</button>
+              <button type="submit" id="login-submit-btn" class="w-full rounded-xl bg-gradient-to-r from-[#F5B041] to-[#22D3EE] py-2.5 text-sm font-bold text-slate-950 hover:brightness-110">Sign In &amp; Open Feed</button>
             </form>
 
             <form id="register-form" class="hidden space-y-3">
@@ -318,23 +323,25 @@
                 </label>
               </div>
               <div class="grid gap-3 sm:grid-cols-2">
-                <input id="reg-name" type="text" required placeholder="Full Name" class="w-full rounded-xl border border-white/10 bg-[#060913] px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
-                <input id="reg-username" type="text" required placeholder="Username" class="w-full rounded-xl border border-white/10 bg-[#060913] px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
+                <input id="reg-name" type="text" required autocomplete="name" placeholder="Full Name" class="w-full rounded-xl border border-white/10 bg-[#060913] px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
+                <input id="reg-username" type="text" required minlength="3" autocomplete="username" placeholder="Username" class="w-full rounded-xl border border-white/10 bg-[#060913] px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
               </div>
               <div class="grid gap-3 sm:grid-cols-2">
-                <input id="reg-email" type="email" required placeholder="Email address" class="w-full rounded-xl border border-white/10 bg-[#060913] px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
-                <input id="reg-phone" type="tel" placeholder="Add phone number (optional)" class="w-full rounded-xl border border-white/10 bg-[#060913] px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
+                <input id="reg-email" type="email" required autocomplete="email" placeholder="Email address" class="w-full rounded-xl border border-white/10 bg-[#060913] px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
+                <input id="reg-phone" type="tel" autocomplete="tel" placeholder="Add phone number (optional)" class="w-full rounded-xl border border-white/10 bg-[#060913] px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
               </div>
               <div class="space-y-1">
-                <input id="reg-password" type="password" required minlength="8" placeholder="Create strong password (e.g. Spici@2026)" class="w-full rounded-xl border border-white/10 bg-[#060913] px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
+                <div class="relative">
+                  <input id="reg-password" type="password" required minlength="6" autocomplete="new-password" placeholder="Create password (6+ characters)" class="w-full rounded-xl border border-white/10 bg-[#060913] py-2 pl-3.5 pr-16 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
+                  <button type="button" data-toggle-pw="reg-password" class="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-400 hover:bg-white/10 hover:text-white">Show</button>
+                </div>
                 <div class="h-1.5 w-full overflow-hidden rounded-full bg-white/10"><div id="reg-password-meter" class="h-full w-0 rounded-full transition-all duration-300"></div></div>
-                <p id="reg-password-feedback" class="text-[11px] text-slate-400">Must be 8+ characters with letters (A-z), a number (0-9), and a symbol (@, #, !).</p>
+                <p id="reg-password-feedback" class="text-[11px] text-slate-400">Minimum 6 characters. Encrypted &amp; saved immediately in backend SQLite.</p>
               </div>
               <select id="reg-focus" required class="w-full rounded-xl border border-white/10 bg-[#060913] px-3.5 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none">
-                <option value="" disabled selected>Focus</option>
+                <option value="Both" selected>Focus: Spirituality &amp; Science (Both)</option>
                 <option value="Spirituality">Spirituality</option>
                 <option value="Science">Science</option>
-                <option value="Both">Both</option>
               </select>
               <textarea id="reg-bio" rows="2" placeholder="Short bio (optional)" class="w-full rounded-xl border border-white/10 bg-[#060913] px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"></textarea>
               <label class="flex items-start gap-2 text-xs text-slate-300 cursor-pointer">
@@ -342,16 +349,30 @@
                 <span>I agree to the <strong>Spici Code of Inquiry</strong> (curiosity, evidence, respect) and the <button type="button" data-open-policy="privacy" class="text-cyan-300 underline">DPDP Privacy Policy</button>.</span>
               </label>
               <p id="register-error" class="hidden text-xs font-semibold text-rose-400"></p>
-              <button type="submit" id="register-submit-btn" class="w-full rounded-xl bg-gradient-to-r from-[#22D3EE] to-[#F5B041] py-2.5 text-sm font-bold text-slate-950 hover:brightness-110">Continue to Email Verification</button>
+              <button type="submit" id="register-submit-btn" class="w-full rounded-xl bg-gradient-to-r from-[#22D3EE] to-[#F5B041] py-2.5 text-sm font-bold text-slate-950 hover:brightness-110">Send OTP to Email</button>
             </form>
 
             <!-- Email Verification Step -->
             <div id="verify-email-step" class="hidden space-y-3 rounded-2xl border border-cyan-400/30 bg-cyan-400/10 p-4">
-              <p class="text-xs font-bold text-cyan-300">Verify Your Email</p>
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-xs font-bold text-cyan-300">Verify Your Email OTP</p>
+                <span class="text-[10px] text-slate-300">Valid for 10 min</span>
+              </div>
               <p id="verify-email-hint" class="text-xs text-slate-200"></p>
-              <div class="flex gap-2">
-                <input id="verify-code-input" type="text" maxlength="6" placeholder="Enter 6-digit OTP" class="flex-1 rounded-xl border border-white/10 bg-[#060913] px-3 py-2 text-sm text-white" />
-                <button type="button" id="confirm-verify-btn" class="rounded-xl bg-cyan-400 px-4 py-2 text-xs font-bold text-slate-950">Verify &amp; Join</button>
+              <div id="verify-email-sandbox-box" class="hidden rounded-xl border border-amber-400/35 bg-[#060913] p-2.5 text-[11px] text-amber-200 space-y-1">
+                <p id="verify-sandbox-otp-note"></p>
+                <a id="verify-email-preview-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden inline-block font-semibold text-cyan-300 underline hover:text-cyan-200">Open Sent Email Inbox Preview &rarr;</a>
+              </div>
+              <form id="verify-email-form" class="space-y-2.5">
+                <div class="flex gap-2">
+                  <input id="verify-code-input" type="text" inputmode="numeric" maxlength="6" required autocomplete="one-time-code" placeholder="Enter 6-digit OTP" class="flex-1 rounded-xl border border-white/15 bg-[#060913] px-3 py-2 text-center font-mono text-base tracking-[0.3em] text-white placeholder:tracking-normal placeholder:text-xs placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
+                  <button type="submit" id="confirm-verify-btn" class="rounded-xl bg-gradient-to-r from-[#22D3EE] to-[#F5B041] px-4 py-2 text-xs font-bold text-slate-950 hover:brightness-110">Verify OTP &amp; Log In</button>
+                </div>
+                <p id="verify-otp-error" class="hidden text-xs font-semibold text-rose-400"></p>
+              </form>
+              <div class="flex items-center justify-between pt-1 text-[11px]">
+                <button type="button" id="resend-otp-btn" class="font-semibold text-cyan-300 hover:underline">Resend OTP</button>
+                <button type="button" id="back-to-register-btn" class="text-slate-300 hover:text-white hover:underline">&larr; Edit Details</button>
               </div>
             </div>
           </div>
@@ -366,12 +387,12 @@
           <button type="button" data-open-policy="code" class="hover:text-amber-300 underline">Code of Inquiry</button>
           <button type="button" data-open-policy="privacy" class="hover:text-cyan-300 underline">DPDP Privacy &amp; Terms</button>
           <a href="mailto:spicirnd@gmail.com" class="text-cyan-300 hover:underline">spicirnd@gmail.com</a>
+          <a href="db-admin.html" class="text-amber-300 hover:underline">DB Console</a>
           <span>Founder: <strong class="text-slate-300">Vanam Shiva Kumar</strong></span>
         </div>
       </div>
       <p class="text-[10px] text-slate-500">Educational &amp; personal reflection platform only — content on Spici is not medical or mental-health advice and never replaces licensed healthcare professionals.</p>
     </footer>
-  </main>
   </main>
   <!-- ====================================================================== -->
   <div id="app-shell" class="hidden spici-fluid-shell px-3 pb-24 pt-4 sm:px-5 lg:px-8 xl:px-10 lg:pb-10">

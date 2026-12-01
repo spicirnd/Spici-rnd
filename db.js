@@ -1,0 +1,1063 @@
+const Database = require('better-sqlite3');
+const bcrypt = require('bcryptjs');
+const path = require('path');
+
+const DB_PATH = path.join(__dirname, 'spici_users.db');
+const db = new Database(DB_PATH);
+
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+
+// ── Schema Initialization & Migration ─────────────────────────────────────────
+db.exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    uuid           TEXT    NOT NULL UNIQUE,
+    username       TEXT    NOT NULL UNIQUE COLLATE NOCASE,
+    email          TEXT    NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash  TEXT    NOT NULL,
+    display_name   TEXT    DEFAULT '',
+    phone          TEXT    DEFAULT '',
+    focus          TEXT    DEFAULT 'Both',
+    bio            TEXT    DEFAULT 'Exploring Spirituality & Science.',
+    role           TEXT    DEFAULT 'member',
+    avatar_url     TEXT    DEFAULT '',
+    avatar_color   TEXT    DEFAULT 'from-amber-400 to-cyan-400',
+    streak         INTEGER DEFAULT 1,
+    verified       INTEGER DEFAULT 1,
+    following_json TEXT    DEFAULT '[]',
+    followers_json TEXT    DEFAULT '[]',
+    created_at     TEXT    DEFAULT (datetime('now')),
+    updated_at     TEXT    DEFAULT (datetime('now')),
+    last_login     TEXT    DEFAULT NULL,
+    is_active      INTEGER DEFAULT 1
+  );
+
+  CREATE TABLE IF NOT EXISTS login_history (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL,
+    action     TEXT    DEFAULT 'login',
+    ip_address TEXT    DEFAULT '',
+    user_agent TEXT    DEFAULT '',
+    logged_at  TEXT    DEFAULT (datetime('now')),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS posts (
+    id               TEXT PRIMARY KEY,
+    author_id        TEXT NOT NULL,
+    category         TEXT DEFAULT 'Spirituality',
+    mood             TEXT DEFAULT 'Peaceful',
+    text             TEXT NOT NULL,
+    image            TEXT DEFAULT '',
+    source_url       TEXT DEFAULT '',
+    plain_summary    TEXT DEFAULT '',
+    edited           INTEGER DEFAULT 0,
+    date_key         TEXT NOT NULL,
+    created_at_label TEXT DEFAULT 'Today • Just now',
+    reactions_json   TEXT DEFAULT '{"resonates":[],"insightful":[],"curious":[]}',
+    saved_by_json    TEXT DEFAULT '[]',
+    comments_json    TEXT DEFAULT '[]',
+    created_ts       INTEGER DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS reels (
+    id            TEXT PRIMARY KEY,
+    author_id     TEXT NOT NULL,
+    realm         TEXT DEFAULT 'Spirituality',
+    mode          TEXT DEFAULT 'visual',
+    title         TEXT NOT NULL,
+    caption       TEXT DEFAULT '',
+    credit        TEXT DEFAULT '',
+    image         TEXT DEFAULT '',
+    video_url     TEXT DEFAULT '',
+    likes_json    TEXT DEFAULT '[]',
+    comments_json TEXT DEFAULT '[]',
+    created_ts    INTEGER DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS stories (
+    id         TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL,
+    tag        TEXT DEFAULT 'Spirituality',
+    text       TEXT NOT NULL,
+    image      TEXT DEFAULT '',
+    time_label TEXT DEFAULT 'Just now',
+    created_ts INTEGER DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS highlights (
+    id         TEXT PRIMARY KEY,
+    user_id    TEXT DEFAULT 'global',
+    title      TEXT NOT NULL,
+    tag        TEXT DEFAULT 'Highlight',
+    text       TEXT NOT NULL,
+    image      TEXT DEFAULT '',
+    created_ts INTEGER DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS drafts (
+    id         TEXT PRIMARY KEY,
+    author_id  TEXT NOT NULL,
+    category   TEXT DEFAULT 'Spirituality',
+    mood       TEXT DEFAULT 'Curious',
+    text       TEXT NOT NULL,
+    updated_at TEXT DEFAULT 'Just now',
+    created_ts INTEGER DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS notifications (
+    id         TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL,
+    from_id    TEXT NOT NULL,
+    type       TEXT DEFAULT 'info',
+    text       TEXT NOT NULL,
+    time_label TEXT DEFAULT 'Just now',
+    read       INTEGER DEFAULT 0,
+    created_ts INTEGER DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS dms (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    dm_key     TEXT NOT NULL,
+    from_id    TEXT NOT NULL,
+    text       TEXT NOT NULL,
+    time_label TEXT DEFAULT 'Just now',
+    created_ts INTEGER DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS queries (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    email      TEXT NOT NULL,
+    topic      TEXT NOT NULL,
+    message    TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    answer     TEXT DEFAULT '',
+    created_ts INTEGER DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS answered_queries (
+    id          TEXT PRIMARY KEY,
+    topic       TEXT NOT NULL,
+    question    TEXT NOT NULL,
+    answer      TEXT NOT NULL,
+    answered_at TEXT NOT NULL,
+    created_ts  INTEGER DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS blogs (
+    id              TEXT PRIMARY KEY,
+    slug            TEXT NOT NULL,
+    title           TEXT NOT NULL,
+    category        TEXT NOT NULL,
+    author          TEXT NOT NULL,
+    date            TEXT NOT NULL,
+    read_time       TEXT DEFAULT '3 min',
+    image           TEXT DEFAULT '',
+    likes           INTEGER DEFAULT 0,
+    liked_by_json   TEXT DEFAULT '[]',
+    summary         TEXT DEFAULT '',
+    excerpt         TEXT DEFAULT '',
+    content_json    TEXT DEFAULT '[]',
+    references_json TEXT DEFAULT '[]',
+    created_ts      INTEGER DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS reported_posts (
+    id          TEXT PRIMARY KEY,
+    post_id     TEXT NOT NULL,
+    reported_by TEXT DEFAULT '',
+    created_ts  INTEGER DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS meta_kv (
+    key        TEXT PRIMARY KEY,
+    value_json TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS pending_otps (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    email        TEXT UNIQUE NOT NULL,
+    username     TEXT NOT NULL,
+    otp_hash     TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    attempts     INTEGER DEFAULT 0,
+    expires_ts   INTEGER NOT NULL,
+    created_at   TEXT DEFAULT (datetime('now'))
+  );
+`);
+
+// Safely migrate older `users` or `login_history` tables if created by earlier run
+function ensureColumn(table, column, definition) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (!cols.includes(column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+ensureColumn('users', 'phone', "TEXT DEFAULT ''");
+ensureColumn('users', 'focus', "TEXT DEFAULT 'Both'");
+ensureColumn('users', 'avatar_color', "TEXT DEFAULT 'from-amber-400 to-cyan-400'");
+ensureColumn('users', 'streak', 'INTEGER DEFAULT 1');
+ensureColumn('users', 'verified', 'INTEGER DEFAULT 1');
+ensureColumn('users', 'following_json', "TEXT DEFAULT '[]'");
+ensureColumn('users', 'followers_json', "TEXT DEFAULT '[]'");
+ensureColumn('login_history', 'action', "TEXT DEFAULT 'login'");
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function parseJson(str, fallback) {
+  try {
+    const val = JSON.parse(str);
+    return val ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function getDateKeyOffset(daysOffset = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + daysOffset);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function formatUserForClient(row, includePrivate = false) {
+  if (!row) return null;
+  const obj = {
+    id: row.uuid,
+    name: row.display_name || row.username,
+    username: row.username,
+    avatarUrl: row.avatar_url || '',
+    verified: Boolean(row.verified),
+    role: row.role || 'member',
+    streak: Number(row.streak || 1),
+    focus: row.focus || 'Both',
+    bio: row.bio || 'Exploring Spirituality & Science.',
+    avatarColor: row.avatar_color || 'from-amber-400 to-cyan-400',
+    following: parseJson(row.following_json, []),
+    followers: parseJson(row.followers_json, []),
+    createdAt: row.created_at,
+    lastLogin: row.last_login
+  };
+  if (includePrivate) {
+    obj.email = row.email;
+    obj.phone = row.phone || '';
+  } else {
+    obj.email = '';
+  }
+  return obj;
+}
+
+// ── Initial Seeding (only when DB is fresh/empty) ─────────────────────────────
+function seedIfEmpty() {
+  const userCount = db.prepare('SELECT COUNT(*) AS count FROM users').get().count;
+  if (userCount === 0) {
+    const demoHash = bcrypt.hashSync('spici', 10);
+    const insertUser = db.prepare(`
+      INSERT INTO users (
+        uuid, username, email, password_hash, display_name, phone, focus, bio,
+        role, avatar_url, avatar_color, streak, verified, following_json, followers_json
+      ) VALUES (
+        @uuid, @username, @email, @password_hash, @display_name, @phone, @focus, @bio,
+        @role, @avatar_url, @avatar_color, @streak, @verified, @following_json, @followers_json
+      )
+    `);
+
+    const seedUsers = [
+      {
+        uuid: 'shiva_spici',
+        username: 'shiva_spici',
+        email: 'spicirnd@gmail.com',
+        password_hash: demoHash,
+        display_name: 'Vanam Shiva Kumar',
+        phone: '',
+        focus: 'Founder • Spirituality & Science',
+        bio: 'Founder of Spici (Est. 27/11/2026, India). Learning in public — uniting stillness and scientific inquiry beyond human limitation.',
+        role: 'founder',
+        avatar_url: 'founder-shiva-avatar.jpg',
+        avatar_color: 'from-[#F5B041] to-[#22D3EE]',
+        streak: 3,
+        verified: 1,
+        following_json: JSON.stringify(['ananya_cosmos', 'arjun_quantum']),
+        followers_json: JSON.stringify(['ananya_cosmos', 'arjun_quantum', 'meera_mind'])
+      },
+      {
+        uuid: 'ananya_cosmos',
+        username: 'ananya_cosmos',
+        email: 'ananya@spici.in',
+        password_hash: demoHash,
+        display_name: 'Ananya Rao',
+        phone: '',
+        focus: 'Neuroscience & Meditation',
+        bio: 'Exploring attention, alpha waves & breath physiology from Hyderabad.',
+        role: 'fellow',
+        avatar_url: '',
+        avatar_color: 'from-cyan-400 to-indigo-400',
+        streak: 5,
+        verified: 1,
+        following_json: JSON.stringify(['shiva_spici', 'meera_mind']),
+        followers_json: JSON.stringify(['shiva_spici', 'meera_mind'])
+      },
+      {
+        uuid: 'arjun_quantum',
+        username: 'arjun_quantum',
+        email: 'arjun@spici.in',
+        password_hash: demoHash,
+        display_name: 'Arjun Verma',
+        phone: '',
+        focus: 'Physics & Cosmos R&D',
+        bio: 'Quantum coherence, astronomy & open scientific inquiry.',
+        role: 'member',
+        avatar_url: '',
+        avatar_color: 'from-emerald-400 to-cyan-400',
+        streak: 2,
+        verified: 1,
+        following_json: JSON.stringify(['shiva_spici']),
+        followers_json: JSON.stringify(['shiva_spici'])
+      },
+      {
+        uuid: 'meera_mind',
+        username: 'meera_mind',
+        email: 'meera@spici.in',
+        password_hash: demoHash,
+        display_name: 'Meera Nair',
+        phone: '',
+        focus: 'Spirituality & Mindfulness',
+        bio: 'Daily silence, gratitude & calm technology.',
+        role: 'member',
+        avatar_url: '',
+        avatar_color: 'from-amber-300 to-rose-400',
+        streak: 4,
+        verified: 1,
+        following_json: JSON.stringify(['shiva_spici', 'ananya_cosmos']),
+        followers_json: JSON.stringify(['ananya_cosmos'])
+      }
+    ];
+
+    const tx = db.transaction(() => {
+      for (const u of seedUsers) insertUser.run(u);
+    });
+    tx();
+  }
+
+  const postCount = db.prepare('SELECT COUNT(*) AS count FROM posts').get().count;
+  if (postCount === 0) {
+    const today = getDateKeyOffset(0);
+    const yesterday = getDateKeyOffset(-1);
+    const now = Date.now();
+
+    const insertPost = db.prepare(`
+      INSERT INTO posts (id, author_id, category, mood, text, image, source_url, plain_summary, edited, date_key, created_at_label, reactions_json, saved_by_json, comments_json, created_ts)
+      VALUES (@id, @author_id, @category, @mood, @text, @image, @source_url, @plain_summary, @edited, @date_key, @created_at_label, @reactions_json, @saved_by_json, @comments_json, @created_ts)
+    `);
+    const seedPosts = [
+      {
+        id: 'post-1',
+        author_id: 'shiva_spici',
+        category: 'Spirituality',
+        mood: 'Peaceful',
+        text: 'Starting each morning with 10 minutes of silence before touching any screen completely shifts how I experience the whole day. Clarity begins inside. #spirituality #meditation #SundaySpiciPrompt',
+        image: 'visual:mandala',
+        source_url: '',
+        plain_summary: '',
+        edited: 0,
+        date_key: today,
+        created_at_label: 'Today • Just now',
+        reactions_json: JSON.stringify({ resonates: ['ananya_cosmos', 'meera_mind'], insightful: ['arjun_quantum'], curious: [] }),
+        saved_by_json: JSON.stringify(['ananya_cosmos']),
+        comments_json: JSON.stringify([{ id: 'c1', authorId: 'meera_mind', text: 'So true — silence resets everything before the noise starts.', time: '2m' }]),
+        created_ts: now
+      },
+      {
+        id: 'post-2',
+        author_id: 'arjun_quantum',
+        category: 'Science',
+        mood: 'Curious',
+        text: 'Studying how adaptive optics and modern AI denoising models help ground observatories recover crisp ancient starlight through atmospheric turbulence. #science #quantum #ai',
+        image: 'visual:observatory',
+        source_url: 'https://www.eso.org/public/teles-instr/technology/adaptive_optics/',
+        plain_summary: 'Telescopes use deformable mirrors and AI to cancel out blurry air currents so Earth-based cameras see stars almost as clearly as space telescopes.',
+        edited: 0,
+        date_key: today,
+        created_at_label: 'Today • 1h ago',
+        reactions_json: JSON.stringify({ resonates: ['shiva_spici'], insightful: ['ananya_cosmos', 'shiva_spici'], curious: ['meera_mind'] }),
+        saved_by_json: JSON.stringify(['shiva_spici']),
+        comments_json: JSON.stringify([{ id: 'c2', authorId: 'shiva_spici', text: 'Incredible blend of optics physics and AI.', time: '35m' }]),
+        created_ts: now - 3600000
+      },
+      {
+        id: 'post-3',
+        author_id: 'ananya_cosmos',
+        category: 'Science',
+        mood: 'Breakthrough',
+        text: 'Slow nasal exhale breathing activates parasympathetic vagal tone and measurably steadies working memory before deep research sessions. #science #meditation #ai',
+        image: 'visual:lotus',
+        source_url: 'https://www.cell.com/cell-reports-medicine/fulltext/S2666-3791(22)00474-8',
+        plain_summary: 'Making your exhale slightly longer than your inhale signals your nervous system to relax, helping your brain stay focused under pressure.',
+        edited: 0,
+        date_key: today,
+        created_at_label: 'Today • 2h ago',
+        reactions_json: JSON.stringify({ resonates: ['shiva_spici'], insightful: ['shiva_spici'], curious: ['arjun_quantum'] }),
+        saved_by_json: JSON.stringify([]),
+        comments_json: JSON.stringify([]),
+        created_ts: now - 7200000
+      },
+      {
+        id: 'post-4',
+        author_id: 'meera_mind',
+        category: 'Spirituality',
+        mood: 'Inspired',
+        text: 'Writing down three honest lessons each evening keeps me grounded while learning new things every day. #spirituality #SundaySpiciPrompt',
+        image: '',
+        source_url: '',
+        plain_summary: '',
+        edited: 0,
+        date_key: yesterday,
+        created_at_label: 'Yesterday • 8:30 PM',
+        reactions_json: JSON.stringify({ resonates: ['ananya_cosmos'], insightful: [], curious: [] }),
+        saved_by_json: JSON.stringify([]),
+        comments_json: JSON.stringify([]),
+        created_ts: now - 86400000
+      },
+      {
+        id: 'post-5',
+        author_id: 'shiva_spici',
+        category: 'Science',
+        mood: 'Breakthrough',
+        text: "Yesterday's R&D log: Mapped out how Spici's Today-Only Live Feed keeps everyone present in today while archiving previous days cleanly on each user's profile. #spici #science",
+        image: '',
+        source_url: '',
+        plain_summary: '',
+        edited: 0,
+        date_key: yesterday,
+        created_at_label: 'Yesterday • 6:15 PM',
+        reactions_json: JSON.stringify({ resonates: ['ananya_cosmos', 'arjun_quantum'], insightful: ['meera_mind'], curious: [] }),
+        saved_by_json: JSON.stringify([]),
+        comments_json: JSON.stringify([]),
+        created_ts: now - 90000000
+      }
+    ];
+    for (const p of seedPosts) insertPost.run(p);
+
+    db.prepare(`INSERT OR IGNORE INTO drafts (id, author_id, category, mood, text, updated_at, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .run('draft-1', 'shiva_spici', 'Science', 'Curious', 'Draft note: Compare 10-minute breathwork heart-rate calm with Pomodoro study intervals this week. #meditation #science', 'Today', now);
+
+    const insertReel = db.prepare(`INSERT OR IGNORE INTO reels (id, author_id, realm, mode, title, caption, credit, image, video_url, likes_json, comments_json, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    insertReel.run('reel-1', 'shiva_spici', 'Spirituality', 'audio', 'Ripples of Stillness (Audio Reflection)', 'When mental chatter settles, deeper awareness rises naturally. #Spirituality', 'Original reflection by Vanam Shiva Kumar', 'visual:mandala', '', JSON.stringify(['ananya_cosmos', 'meera_mind']), JSON.stringify([]), now);
+    insertReel.run('reel-2', 'arjun_quantum', 'Science', 'visual', 'Eyes on the Cosmos', 'Curiosity turns starlight into understanding — beyond human limitation. #Science', 'Inspired by European Southern Observatory adaptive optics', 'visual:observatory', '', JSON.stringify(['shiva_spici']), JSON.stringify([]), now - 1000);
+
+    const insertStory = db.prepare(`INSERT OR IGNORE INTO stories (id, user_id, tag, text, image, time_label, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?)`);
+    insertStory.run('st-1', 'shiva_spici', 'Spirituality', '10 minutes of stillness each morning sharpens every decision.', 'visual:mandala', '10m', now);
+    insertStory.run('st-2', 'arjun_quantum', 'Science', 'Observing starlight reminds us how vast curiosity can be.', 'visual:observatory', '1h', now - 1000);
+    insertStory.run('st-3', 'ananya_cosmos', 'Science', 'Slow breathwork calms the nervous system before deep work.', 'visual:lotus', '2h', now - 2000);
+    insertStory.run('st-4', 'meera_mind', 'Spirituality', 'Gratitude is the simplest daily upgrade.', 'visual:mandala', '3h', now - 3000);
+
+    const insertHighlight = db.prepare(`INSERT OR IGNORE INTO highlights (id, user_id, title, tag, text, image, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?)`);
+    insertHighlight.run('hl-1', 'global', 'Stillness', 'Highlight • Spirituality', 'Daily morning silence & breath calibration before opening any device.', 'visual:mandala', now);
+    insertHighlight.run('hl-2', 'global', 'Cosmos', 'Highlight • Science', 'Favorite notes from astronomy, light spectra, and quantum coherence.', 'visual:observatory', now - 1000);
+    insertHighlight.run('hl-3', 'global', 'R&D Log', 'Highlight • Spici Lab', 'Building human-centered calm tech & Spici AI from India.', 'visual:lotus', now - 2000);
+
+    db.prepare(`INSERT OR IGNORE INTO queries (id, name, email, topic, message, created_at, answer, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run('q-1', 'Rohan Deshmukh', 'rohan@example.in', 'Spici Junior Fellows', 'Would love to contribute student R&D notes on neuroscience and meditation.', '27/11/2026', '', now);
+
+    const insertAQ = db.prepare(`INSERT OR IGNORE INTO answered_queries (id, topic, question, answer, answered_at, created_ts) VALUES (?, ?, ?, ?, ?, ?)`);
+    insertAQ.run('aq-1', 'Spirituality & Science', 'How does Spici keep spiritual discussions respectful of scientific evidence?', 'Every Blog and Science post separates lived personal reflections from cited scientific claims — Science posts can attach clickable paper links, and all members agree to our Spici Code of Inquiry.', '28/11/2026', now);
+    insertAQ.run('aq-2', 'Spici Junior Fellows', 'Can college students in India contribute R&D notes even as beginners?', 'Yes! Spici is built on "Learning in Public". Engineering, physics, biology, and philosophy students can apply through Queries to co-write cited digests and 30-day focus experiments.', '29/11/2026', now - 1000);
+
+    const insertNotif = db.prepare(`INSERT OR IGNORE INTO notifications (id, user_id, from_id, type, text, time_label, read, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+    insertNotif.run('n-1', 'shiva_spici', 'meera_mind', 'follow', 'started following you', '12m ago', 0, now);
+    insertNotif.run('n-2', 'shiva_spici', 'ananya_cosmos', 'reaction', 'resonated with your morning silence reflection', '30m ago', 0, now - 1000);
+    insertNotif.run('n-3', 'shiva_spici', 'arjun_quantum', 'comment', 'replied on your Science thread', '1h ago', 1, now - 2000);
+
+    const insertDm = db.prepare(`INSERT INTO dms (dm_key, from_id, text, time_label, created_ts) VALUES (?, ?, ?, ?, ?)`);
+    if (db.prepare('SELECT COUNT(*) AS count FROM dms').get().count === 0) {
+      insertDm.run('ananya_cosmos::shiva_spici', 'ananya_cosmos', 'Hi Shiva! Loved your Day 1 Spici reflection. Want to co-design Experiment #02 on breathwork & working memory?', '10:15 AM', now - 1000);
+      insertDm.run('ananya_cosmos::shiva_spici', 'shiva_spici', 'Yes! Let’s document the protocol openly in R&D Experiments.', '10:18 AM', now);
+    }
+
+    const insertBlog = db.prepare(`INSERT OR IGNORE INTO blogs (id, slug, title, category, author, date, read_time, image, likes, liked_by_json, summary, excerpt, content_json, references_json, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    insertBlog.run(
+      'blog-1', 'why-spici-began-27-11-2026', 'Why Spici Began on 27/11/2026', 'Personal Journal',
+      'Vanam Shiva Kumar', '27 Nov 2026', '2 min', 'visual:lotus', 42, '[]',
+      'Spici started in India to document an honest junior learner journey bridging inner stillness and modern science.',
+      'A junior learner’s mission to unite inner awareness and modern science — learning in public from Day 1.',
+      JSON.stringify([
+        'Spici began in India on 27/11/2026 with one clear aim: share honest life experiences and emerging scientific trends without pretending to have every answer.',
+        'Our S · P/C · I emblem represents Spirituality & Science, Physics & Consciousness, and India’s timeless spirit of inquiry.'
+      ]),
+      JSON.stringify(['Spici Founding Charter (27 Nov 2026), Telangana, India']),
+      now
+    );
+    insertBlog.run(
+      'blog-4', '30-day-morning-breathwork-focus-experiment', 'R&D Experiment #01: 30 Days of 10-Min Breathwork + Focus Tracking', 'R&D Experiments',
+      'Vanam Shiva Kumar', '29 Nov 2026', '3 min', 'visual:mandala', 37, '[]',
+      'A structured 30-day self-trial pairing 10 minutes of slow morning nasal breathing with daily deep-focus session logs.',
+      'Structured personal trial pairing 10 minutes of morning breath observation with daily uninterrupted study time.',
+      JSON.stringify([
+        'Hypothesis: Starting the morning with 10 minutes of screen-free nasal breath observation lowers scattered attention during the first 90-minute study block.',
+        'Protocol: Log baseline focus duration (Days 1–5), practice 4-second inhale / 6-second exhale each morning (Days 6–30), and record subjective mental noise (1–10) alongside uninterrupted work minutes.',
+        'Early observation (Day 3): Noticeably fewer urge-to-check-phone loops during the first hour. Full 30-day dataset will be published openly here.'
+      ]),
+      JSON.stringify([
+        'Balban et al. (2023), Brief structured respiration practices enhance mood and reduce physiological arousal, Cell Reports Medicine',
+        'Classical Pranayama observation traditions (India)'
+      ]),
+      now - 1000
+    );
+    insertBlog.run(
+      'blog-3', '2026-science-trends-human-potential', '2026 Science Trends: AI, Neuro-Cognition & Inner Clarity', 'Science Digest',
+      'Ananya Rao (Spici Fellow)', '28 Nov 2026', '3 min', 'visual:observatory', 28, '[]',
+      'As AI accelerates outer tools, training human attention and emotional steadiness becomes even more essential.',
+      'AI and neuroscience are accelerating — inner clarity and critical thinking must grow alongside them.',
+      JSON.stringify([
+        'Modern AI and open neuroscience tools let any curious student in India explore frontiers once reserved for huge labs.',
+        'Pairing empirical scientific literacy with daily contemplative steadiness is how we move measurably beyond habitual cognitive limitations.'
+      ]),
+      JSON.stringify([
+        'Tang, Hölzel & Posner (2015), The neuroscience of mindfulness meditation, Nature Reviews Neuroscience',
+        'Open AI & Cognitive Science Research Preprints (2026)'
+      ]),
+      now - 2000
+    );
+
+    db.prepare('INSERT OR IGNORE INTO meta_kv (key, value_json) VALUES (?, ?)').run('featuredPostId', JSON.stringify('post-1'));
+    db.prepare('INSERT OR IGNORE INTO meta_kv (key, value_json) VALUES (?, ?)').run('newsletterSubscribers', JSON.stringify(['spicirnd@gmail.com']));
+  }
+}
+
+function ensureUserDemoHighlights() {
+  const now = Date.now();
+  const stmt = db.prepare(`INSERT OR IGNORE INTO highlights (id, user_id, title, tag, text, image, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?)`);
+  // Assign starter highlights per member so every member dashboard displays their own Highlights
+  const seeded = [
+    ['hl-shiva-1', 'shiva_spici', 'Stillness', 'Highlight • Spirituality', 'Daily morning silence & breath calibration before opening any device.', 'visual:mandala', now],
+    ['hl-shiva-2', 'shiva_spici', 'Cosmos', 'Highlight • Science', 'Notes from astronomy, light spectra, and quantum coherence.', 'visual:observatory', now - 1000],
+    ['hl-shiva-3', 'shiva_spici', 'R&D Log', 'Highlight • Spici Lab', 'Building human-centered calm tech & Spici AI from India.', 'visual:lotus', now - 2000],
+    ['hl-ananya-1', 'ananya_cosmos', 'Alpha Waves', 'Highlight • Neuroscience', 'Slow 4-6 breathing shifts vagal tone & calms overactive attention loops.', 'visual:lotus', now - 500],
+    ['hl-ananya-2', 'ananya_cosmos', 'Breath Lab', 'Highlight • R&D Trial', 'Comparing morning meditation EEG steadiness with study focus sessions.', 'visual:mandala', now - 1500],
+    ['hl-arjun-1', 'arjun_quantum', 'Starlight', 'Highlight • Astronomy', 'Optical interferometry & how telescopes capture ancient light.', 'visual:observatory', now - 700],
+    ['hl-arjun-2', 'arjun_quantum', 'Quantum', 'Highlight • Physics', 'Exploring measurement, observer effects, and clarity of inquiry.', 'visual:lotus', now - 1700],
+    ['hl-meera-1', 'meera_mind', 'Gratitude', 'Highlight • Mindfulness', 'Evening journaling notes on calm speech & emotional steadiness.', 'visual:mandala', now - 900],
+    ['hl-meera-2', 'meera_mind', 'Still Mind', 'Highlight • Reflection', 'Ten quiet minutes before sleep resets the next morning.', 'visual:lotus', now - 1900]
+  ];
+  for (const row of seeded) stmt.run(...row);
+}
+
+seedIfEmpty();
+ensureUserDemoHighlights();
+
+// ── Query & Mutation Exports ──────────────────────────────────────────────────
+module.exports = {
+  db,
+  getDateKeyOffset,
+  formatUserForClient,
+
+  // Auth / Users
+  createUser(data) {
+    const stmt = db.prepare(`
+      INSERT INTO users (
+        uuid, username, email, password_hash, display_name, phone, focus, bio,
+        role, avatar_url, avatar_color, streak, verified, following_json, followers_json
+      ) VALUES (
+        @uuid, @username, @email, @password_hash, @display_name, @phone, @focus, @bio,
+        @role, @avatar_url, @avatar_color, @streak, @verified, @following_json, @followers_json
+      )
+    `);
+    return stmt.run(data);
+  },
+
+  findByUsername(username) {
+    return db.prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE').get(username);
+  },
+
+  findByEmail(email) {
+    return db.prepare('SELECT * FROM users WHERE email = ? COLLATE NOCASE').get(email);
+  },
+
+  findByLogin(identifier) {
+    return db.prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE').get(identifier, identifier);
+  },
+
+  findByUuid(uuid) {
+    return db.prepare('SELECT * FROM users WHERE uuid = ?').get(uuid);
+  },
+
+  updateLastLogin(id) {
+    return db.prepare("UPDATE users SET last_login = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(id);
+  },
+
+  logLogin(userId, action, ip, ua) {
+    return db.prepare('INSERT INTO login_history (user_id, action, ip_address, user_agent) VALUES (?, ?, ?, ?)').run(userId, action || 'login', ip || '', ua || '');
+  },
+
+  updateProfile(uuid, { display_name, focus, bio, avatar_url }) {
+    const existing = this.findByUuid(uuid);
+    if (!existing) return null;
+    db.prepare(`
+      UPDATE users
+      SET display_name = ?, focus = ?, bio = ?, avatar_url = ?, updated_at = datetime('now')
+      WHERE uuid = ?
+    `).run(
+      display_name ?? existing.display_name,
+      focus ?? existing.focus,
+      bio ?? existing.bio,
+      avatar_url !== undefined ? avatar_url : existing.avatar_url,
+      uuid
+    );
+    return this.findByUuid(uuid);
+  },
+
+  deleteUserByUuid(uuid) {
+    const user = this.findByUuid(uuid);
+    if (!user) return false;
+    const tx = db.transaction(() => {
+      db.prepare('DELETE FROM posts WHERE author_id = ?').run(uuid);
+      db.prepare('DELETE FROM drafts WHERE author_id = ?').run(uuid);
+      db.prepare('DELETE FROM reels WHERE author_id = ?').run(uuid);
+      db.prepare('DELETE FROM stories WHERE user_id = ?').run(uuid);
+      db.prepare('DELETE FROM highlights WHERE user_id = ?').run(uuid);
+      db.prepare('DELETE FROM notifications WHERE user_id = ? OR from_id = ?').run(uuid, uuid);
+      db.prepare('DELETE FROM users WHERE uuid = ?').run(uuid);
+    });
+    tx();
+    return true;
+  },
+
+  toggleFollow(meUuid, targetUuid) {
+    const me = this.findByUuid(meUuid);
+    const target = this.findByUuid(targetUuid);
+    if (!me || !target || me.uuid === target.uuid) return null;
+
+    let myFollowing = parseJson(me.following_json, []);
+    let targetFollowers = parseJson(target.followers_json, []);
+    let nowFollowing = false;
+
+    if (myFollowing.includes(target.uuid)) {
+      myFollowing = myFollowing.filter((id) => id !== target.uuid);
+      targetFollowers = targetFollowers.filter((id) => id !== me.uuid);
+      nowFollowing = false;
+    } else {
+      myFollowing.push(target.uuid);
+      if (!targetFollowers.includes(me.uuid)) targetFollowers.push(me.uuid);
+      nowFollowing = true;
+
+      db.prepare('INSERT INTO notifications (id, user_id, from_id, type, text, time_label, read, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run('n-' + Date.now() + '-' + Math.floor(Math.random() * 1000), target.uuid, me.uuid, 'follow', 'started following you', 'Just now', 0, Date.now());
+    }
+
+    const tx = db.transaction(() => {
+      db.prepare("UPDATE users SET following_json = ?, updated_at = datetime('now') WHERE uuid = ?").run(JSON.stringify(myFollowing), me.uuid);
+      db.prepare("UPDATE users SET followers_json = ?, updated_at = datetime('now') WHERE uuid = ?").run(JSON.stringify(targetFollowers), target.uuid);
+    });
+    tx();
+
+    const isMutual = nowFollowing && parseJson(me.followers_json, []).includes(target.uuid);
+    return { nowFollowing, isMutual, targetUsername: target.username };
+  },
+
+  // Real-time Full State Snapshot
+  getFullStateSnapshot(currentUserUuid = null) {
+    const userRows = db.prepare('SELECT * FROM users WHERE is_active = 1 ORDER BY id ASC').all();
+    const users = userRows.map((u) => formatUserForClient(u, u.uuid === currentUserUuid));
+
+    const posts = db.prepare('SELECT * FROM posts ORDER BY created_ts DESC').all().map((p) => ({
+      id: p.id,
+      authorId: p.author_id,
+      category: p.category,
+      mood: p.mood,
+      text: p.text,
+      image: p.image || '',
+      sourceUrl: p.source_url || '',
+      plainSummary: p.plain_summary || '',
+      edited: Boolean(p.edited),
+      dateKey: p.date_key,
+      createdAt: p.created_at_label,
+      reactions: parseJson(p.reactions_json, { resonates: [], insightful: [], curious: [] }),
+      savedBy: parseJson(p.saved_by_json, []),
+      comments: parseJson(p.comments_json, [])
+    }));
+
+    const reels = db.prepare('SELECT * FROM reels ORDER BY created_ts DESC').all().map((r) => ({
+      id: r.id,
+      authorId: r.author_id,
+      realm: r.realm,
+      mode: r.mode,
+      title: r.title,
+      caption: r.caption,
+      credit: r.credit,
+      image: r.image,
+      videoUrl: r.video_url,
+      likes: parseJson(r.likes_json, []),
+      comments: parseJson(r.comments_json, [])
+    }));
+
+    const stories = db.prepare('SELECT * FROM stories ORDER BY created_ts DESC').all().map((s) => ({
+      id: s.id,
+      userId: s.user_id,
+      tag: s.tag,
+      text: s.text,
+      image: s.image,
+      time: s.time_label
+    }));
+
+    const highlights = db.prepare('SELECT * FROM highlights ORDER BY created_ts DESC')
+      .all()
+      .map((h) => ({
+        id: h.id,
+        userId: h.user_id || 'global',
+        title: h.title,
+        tag: h.tag,
+        text: h.text,
+        image: h.image
+      }));
+
+    const drafts = currentUserUuid
+      ? db.prepare('SELECT * FROM drafts WHERE author_id = ? ORDER BY created_ts DESC').all(currentUserUuid).map((d) => ({
+          id: d.id,
+          authorId: d.author_id,
+          category: d.category,
+          mood: d.mood,
+          text: d.text,
+          updatedAt: d.updated_at
+        }))
+      : [];
+
+    const notifications = currentUserUuid
+      ? db.prepare('SELECT * FROM notifications WHERE user_id = ? ORDER BY created_ts DESC LIMIT 50').all(currentUserUuid).map((n) => ({
+          id: n.id,
+          userId: n.user_id,
+          fromId: n.from_id,
+          type: n.type,
+          text: n.text,
+          time: n.time_label,
+          read: Boolean(n.read)
+        }))
+      : [];
+
+    const dms = {};
+    if (currentUserUuid) {
+      const dmRows = db.prepare('SELECT * FROM dms ORDER BY id ASC').all();
+      for (const row of dmRows) {
+        const participants = row.dm_key.split('::');
+        if (participants.includes(currentUserUuid)) {
+          if (!dms[row.dm_key]) dms[row.dm_key] = [];
+          dms[row.dm_key].push({ fromId: row.from_id, text: row.text, time: row.time_label });
+        }
+      }
+    }
+
+    const queries = db.prepare('SELECT * FROM queries ORDER BY created_ts DESC').all().map((q) => ({
+      id: q.id,
+      name: q.name,
+      email: q.email,
+      topic: q.topic,
+      message: q.message,
+      createdAt: q.created_at,
+      answer: q.answer || ''
+    }));
+
+    const answeredQueries = db.prepare('SELECT * FROM answered_queries ORDER BY created_ts DESC').all().map((a) => ({
+      id: a.id,
+      topic: a.topic,
+      question: a.question,
+      answer: a.answer,
+      answeredAt: a.answered_at
+    }));
+
+    const blogs = db.prepare('SELECT * FROM blogs ORDER BY created_ts DESC').all().map((b) => {
+      const likedBy = parseJson(b.liked_by_json, []);
+      return {
+        id: b.id,
+        slug: b.slug,
+        title: b.title,
+        category: b.category,
+        author: b.author,
+        date: b.date,
+        readTime: b.read_time,
+        image: b.image,
+        likes: b.likes,
+        likedByMe: currentUserUuid ? likedBy.includes(currentUserUuid) : false,
+        summary: b.summary,
+        excerpt: b.excerpt,
+        content: parseJson(b.content_json, []),
+        references: parseJson(b.references_json, [])
+      };
+    });
+
+    const reportedPosts = db.prepare('SELECT * FROM reported_posts ORDER BY created_ts DESC').all().map((r) => ({
+      id: r.id,
+      postId: r.post_id
+    }));
+
+    const featuredRow = db.prepare('SELECT value_json FROM meta_kv WHERE key = ?').get('featuredPostId');
+    const subsRow = db.prepare('SELECT value_json FROM meta_kv WHERE key = ?').get('newsletterSubscribers');
+
+    return {
+      users,
+      posts,
+      reels,
+      stories,
+      highlights,
+      drafts,
+      notifications,
+      dms,
+      queries,
+      answeredQueries,
+      blogs,
+      reportedPosts,
+      featuredPostId: featuredRow ? parseJson(featuredRow.value_json, 'post-1') : 'post-1',
+      newsletterSubscribers: subsRow ? parseJson(subsRow.value_json, []) : []
+    };
+  },
+
+  // Posts CRUD
+  createPost(p) {
+    db.prepare(`
+      INSERT INTO posts (id, author_id, category, mood, text, image, source_url, plain_summary, edited, date_key, created_at_label, reactions_json, saved_by_json, comments_json, created_ts)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, '[]', '[]', ?)
+    `).run(
+      p.id,
+      p.authorId,
+      p.category || 'Spirituality',
+      p.mood || 'Peaceful',
+      p.text,
+      p.image || '',
+      p.sourceUrl || '',
+      p.plainSummary || '',
+      p.dateKey || getDateKeyOffset(0),
+      p.createdAt || 'Today • Just now',
+      JSON.stringify({ resonates: [], insightful: [], curious: [] }),
+      Date.now()
+    );
+    db.prepare("UPDATE users SET streak = streak + 1, updated_at = datetime('now') WHERE uuid = ?").run(p.authorId);
+  },
+
+  updatePost(postId, authorId, { text, sourceUrl }) {
+    const row = db.prepare('SELECT * FROM posts WHERE id = ?').get(postId);
+    if (!row || row.author_id !== authorId) return false;
+    db.prepare('UPDATE posts SET text = ?, source_url = ?, edited = 1 WHERE id = ?').run(text, sourceUrl || '', postId);
+    return true;
+  },
+
+  deletePost(postId, authorId, isAdmin = false) {
+    const row = db.prepare('SELECT * FROM posts WHERE id = ?').get(postId);
+    if (!row) return false;
+    if (!isAdmin && row.author_id !== authorId) return false;
+    db.prepare('DELETE FROM posts WHERE id = ?').run(postId);
+    db.prepare('DELETE FROM reported_posts WHERE post_id = ?').run(postId);
+    return true;
+  },
+
+  reactPost(postId, userId, reactType) {
+    const row = db.prepare('SELECT * FROM posts WHERE id = ?').get(postId);
+    if (!row) return null;
+    const reactions = parseJson(row.reactions_json, { resonates: [], insightful: [], curious: [] });
+    const list = reactions[reactType] || [];
+    reactions[reactType] = list.includes(userId) ? list.filter((id) => id !== userId) : [...list, userId];
+    db.prepare('UPDATE posts SET reactions_json = ? WHERE id = ?').run(JSON.stringify(reactions), postId);
+    return reactions;
+  },
+
+  savePost(postId, userId) {
+    const row = db.prepare('SELECT * FROM posts WHERE id = ?').get(postId);
+    if (!row) return null;
+    let savedBy = parseJson(row.saved_by_json, []);
+    const had = savedBy.includes(userId);
+    savedBy = had ? savedBy.filter((id) => id !== userId) : [...savedBy, userId];
+    db.prepare('UPDATE posts SET saved_by_json = ? WHERE id = ?').run(JSON.stringify(savedBy), postId);
+    return !had;
+  },
+
+  addPostComment(postId, comment, notifyAuthor = true) {
+    const row = db.prepare('SELECT * FROM posts WHERE id = ?').get(postId);
+    if (!row) return null;
+    const comments = parseJson(row.comments_json, []);
+    comments.push(comment);
+    db.prepare('UPDATE posts SET comments_json = ? WHERE id = ?').run(JSON.stringify(comments), postId);
+    if (notifyAuthor && row.author_id !== comment.authorId && comment.authorId !== 'spici_ai') {
+      db.prepare('INSERT INTO notifications (id, user_id, from_id, type, text, time_label, read, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run('n-' + Date.now() + '-' + Math.floor(Math.random() * 1000), row.author_id, comment.authorId, 'comment', 'replied to your reflection', 'Just now', 0, Date.now());
+    }
+    return comments;
+  },
+
+  // Drafts
+  createDraft(d) {
+    db.prepare('INSERT INTO drafts (id, author_id, category, mood, text, updated_at, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(d.id, d.authorId, d.category, d.mood, d.text, d.updatedAt || 'Just now', Date.now());
+  },
+  deleteDraft(draftId, authorId) {
+    db.prepare('DELETE FROM drafts WHERE id = ? AND author_id = ?').run(draftId, authorId);
+  },
+  publishDraft(draftId, authorId) {
+    const d = db.prepare('SELECT * FROM drafts WHERE id = ? AND author_id = ?').get(draftId, authorId);
+    if (!d) return null;
+    const postId = 'post-' + Date.now();
+    this.createPost({
+      id: postId,
+      authorId,
+      category: d.category,
+      mood: d.mood,
+      text: d.text,
+      dateKey: getDateKeyOffset(0),
+      createdAt: 'Today • Just now'
+    });
+    db.prepare('DELETE FROM drafts WHERE id = ?').run(draftId);
+    return postId;
+  },
+
+  // Reels
+  createReel(r) {
+    db.prepare(`
+      INSERT INTO reels (id, author_id, realm, mode, title, caption, credit, image, video_url, likes_json, comments_json, created_ts)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', ?)
+    `).run(r.id, r.authorId, r.realm, r.mode, r.title, r.caption, r.credit || '', r.image || '', r.videoUrl || '', Date.now());
+  },
+  likeReel(reelId, userId) {
+    const row = db.prepare('SELECT * FROM reels WHERE id = ?').get(reelId);
+    if (!row) return null;
+    let likes = parseJson(row.likes_json, []);
+    likes = likes.includes(userId) ? likes.filter((id) => id !== userId) : [...likes, userId];
+    db.prepare('UPDATE reels SET likes_json = ? WHERE id = ?').run(JSON.stringify(likes), reelId);
+    return likes;
+  },
+  commentReel(reelId, comment) {
+    const row = db.prepare('SELECT * FROM reels WHERE id = ?').get(reelId);
+    if (!row) return null;
+    const comments = parseJson(row.comments_json, []);
+    comments.push(comment);
+    db.prepare('UPDATE reels SET comments_json = ? WHERE id = ?').run(JSON.stringify(comments), reelId);
+    return comments;
+  },
+
+  // Stories & Highlights
+  createStory(s) {
+    db.prepare('INSERT INTO stories (id, user_id, tag, text, image, time_label, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(s.id || 'st-' + Date.now(), s.userId, s.tag, s.text, s.image || '', s.time || 'Just now', Date.now());
+  },
+  createHighlight(h) {
+    db.prepare('INSERT INTO highlights (id, user_id, title, tag, text, image, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(h.id || 'hl-' + Date.now(), h.userId || 'global', h.title, h.tag, h.text, h.image || '', Date.now());
+  },
+
+  // Notifications & DMs
+  markNotificationsRead(userId) {
+    db.prepare('UPDATE notifications SET read = 1 WHERE user_id = ?').run(userId);
+  },
+  sendDm(dmKey, fromId, text, timeLabel) {
+    db.prepare('INSERT INTO dms (dm_key, from_id, text, time_label, created_ts) VALUES (?, ?, ?, ?, ?)')
+      .run(dmKey, fromId, text, timeLabel || 'Just now', Date.now());
+  },
+
+  // Queries & Blogs & Admin
+  createQuery(q) {
+    db.prepare('INSERT INTO queries (id, name, email, topic, message, created_at, answer, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(q.id, q.name, q.email, q.topic, q.message, q.createdAt, '', Date.now());
+  },
+  answerQuery(queryId, answer, answeredAt) {
+    const q = db.prepare('SELECT * FROM queries WHERE id = ?').get(queryId);
+    if (!q) return false;
+    db.prepare('UPDATE queries SET answer = ? WHERE id = ?').run(answer, queryId);
+    db.prepare('INSERT INTO answered_queries (id, topic, question, answer, answered_at, created_ts) VALUES (?, ?, ?, ?, ?, ?)')
+      .run('aq-' + Date.now(), q.topic, q.message, answer, answeredAt || 'Today', Date.now());
+    return true;
+  },
+  createBlog(b) {
+    db.prepare(`
+      INSERT INTO blogs (id, slug, title, category, author, date, read_time, image, likes, liked_by_json, summary, excerpt, content_json, references_json, created_ts)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(b.id, b.slug, b.title, b.category, b.author, b.date, b.readTime, b.image, b.likes || 1, JSON.stringify(b.likedBy || []), b.summary, b.excerpt, JSON.stringify(b.content || []), JSON.stringify(b.references || []), Date.now());
+  },
+  likeBlog(blogId, userId) {
+    const b = db.prepare('SELECT * FROM blogs WHERE id = ?').get(blogId);
+    if (!b) return null;
+    let likedBy = parseJson(b.liked_by_json, []);
+    let likes = Number(b.likes || 0);
+    if (userId) {
+      if (likedBy.includes(userId)) {
+        likedBy = likedBy.filter((id) => id !== userId);
+        likes = Math.max(0, likes - 1);
+      } else {
+        likedBy.push(userId);
+        likes += 1;
+      }
+      db.prepare('UPDATE blogs SET likes = ?, liked_by_json = ? WHERE id = ?').run(likes, JSON.stringify(likedBy), blogId);
+    } else {
+      likes += 1;
+      db.prepare('UPDATE blogs SET likes = ? WHERE id = ?').run(likes, blogId);
+    }
+    return likes;
+  },
+  addNewsletterSubscriber(email) {
+    const row = db.prepare('SELECT value_json FROM meta_kv WHERE key = ?').get('newsletterSubscribers');
+    const subs = row ? parseJson(row.value_json, []) : [];
+    if (!subs.includes(email)) subs.push(email);
+    db.prepare('INSERT OR REPLACE INTO meta_kv (key, value_json) VALUES (?, ?)').run('newsletterSubscribers', JSON.stringify(subs));
+  },
+  setFeaturedPost(postId) {
+    db.prepare('INSERT OR REPLACE INTO meta_kv (key, value_json) VALUES (?, ?)').run('featuredPostId', JSON.stringify(postId));
+  },
+  reportPost(postId, reportedBy) {
+    db.prepare('INSERT INTO reported_posts (id, post_id, reported_by, created_ts) VALUES (?, ?, ?, ?)')
+      .run('rep-' + Date.now(), postId, reportedBy || '', Date.now());
+  },
+  dismissReport(reportId) {
+    db.prepare('DELETE FROM reported_posts WHERE id = ?').run(reportId);
+  },
+
+  // Registration Email OTP Persistence
+  savePendingOtp({ email, username, otp_hash, payload_json, expires_ts }) {
+    db.prepare('DELETE FROM pending_otps WHERE expires_ts < ? OR email = ? COLLATE NOCASE OR username = ? COLLATE NOCASE')
+      .run(Date.now(), email, username);
+    return db.prepare(`
+      INSERT INTO pending_otps (email, username, otp_hash, payload_json, attempts, expires_ts)
+      VALUES (?, ?, ?, ?, 0, ?)
+    `).run(email.toLowerCase(), username, otp_hash, payload_json, expires_ts);
+  },
+
+  getPendingOtpByEmail(email) {
+    return db.prepare('SELECT * FROM pending_otps WHERE email = ? COLLATE NOCASE').get(email);
+  },
+
+  incrementOtpAttempts(email) {
+    return db.prepare('UPDATE pending_otps SET attempts = attempts + 1 WHERE email = ? COLLATE NOCASE').run(email);
+  },
+
+  deletePendingOtp(email) {
+    return db.prepare('DELETE FROM pending_otps WHERE email = ? COLLATE NOCASE').run(email);
+  },
+
+  // Database Management Console Overview
+  getDbOverview() {
+    const users = db.prepare(`
+      SELECT id, uuid, username, email, display_name, phone, focus, bio, role,
+             password_hash, streak, verified, created_at, updated_at, last_login, is_active
+      FROM users ORDER BY id DESC
+    `).all();
+    const loginHistory = db.prepare(`
+      SELECT lh.id, lh.action, lh.ip_address, lh.user_agent, lh.logged_at, u.username, u.display_name
+      FROM login_history lh
+      JOIN users u ON u.id = lh.user_id
+      ORDER BY lh.id DESC LIMIT 40
+    `).all();
+    const posts = db.prepare('SELECT id, author_id, category, mood, text, date_key, created_at_label FROM posts ORDER BY created_ts DESC LIMIT 40').all();
+    const stats = {
+      users: db.prepare('SELECT COUNT(*) AS c FROM users').get().c,
+      logins: db.prepare('SELECT COUNT(*) AS c FROM login_history').get().c,
+      posts: db.prepare('SELECT COUNT(*) AS c FROM posts').get().c,
+      reels: db.prepare('SELECT COUNT(*) AS c FROM reels').get().c,
+      stories: db.prepare('SELECT COUNT(*) AS c FROM stories').get().c,
+      dms: db.prepare('SELECT COUNT(*) AS c FROM dms').get().c,
+      queries: db.prepare('SELECT COUNT(*) AS c FROM queries').get().c,
+      pendingOtps: db.prepare('SELECT COUNT(*) AS c FROM pending_otps WHERE expires_ts >= ?').get(Date.now()).c
+    };
+    return { users, loginHistory, posts, stats };
+  },
+
+  close() {
+    db.close();
+  }
+};

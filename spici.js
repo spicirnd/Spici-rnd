@@ -1,4 +1,4 @@
-﻿    (function () {
+    (function () {
       const STORAGE_KEY = 'spici_platform_world_v4';
       const PAGE_KIND = (document.body && document.body.dataset && document.body.dataset.page) || 'home';
       const PAGE_URLS = { home: 'index.html', about: 'about.html', blogs: 'blog.html', queries: 'queries.html', signin: 'index.html#signin' };
@@ -151,6 +151,7 @@
         searchTab: 'explore',
         searchMood: 'All',
         dashboardTab: 'posts',
+        viewingProfileId: null,
         currentReelIndex: 0,
         reelPaused: false,
         activeDmPartnerId: 'ananya_cosmos',
@@ -567,6 +568,8 @@
           if (!raw) return structuredClone(INITIAL_STATE);
           const parsed = JSON.parse(raw);
           const merged = Object.assign(structuredClone(INITIAL_STATE), parsed);
+          merged.currentUserId = null; // Authoritative session comes from backend /api/state
+          merged.viewingProfileId = null;
           merged.aiConfig = Object.assign(structuredClone(INITIAL_STATE.aiConfig), parsed.aiConfig || {});
           if (!Array.isArray(merged.knowledgeVault) || !merged.knowledgeVault.length) {
             merged.knowledgeVault = structuredClone(INITIAL_STATE.knowledgeVault);
@@ -578,11 +581,6 @@
             });
           }
           if (!Array.isArray(merged.botMessages)) merged.botMessages = [];
-          const founder = Array.isArray(merged.users) ? merged.users.find((u) => u.id === 'shiva_spici') : null;
-          if (founder) {
-            if (!founder.avatarUrl) founder.avatarUrl = 'founder-shiva-avatar.jpg';
-            if (founder.email === 'shiva@spici.in') founder.email = 'spicirnd@gmail.com';
-          }
           return merged;
         } catch (e) {
           return structuredClone(INITIAL_STATE);
@@ -590,7 +588,10 @@
       }
 
       function saveState() {
-        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+        try {
+          const copy = Object.assign({}, state, { currentUserId: null });
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(copy));
+        } catch (e) {}
       }
 
       let state = loadState();
@@ -604,20 +605,158 @@
       let ambientAudioCtx = null;
       let ambientOsc = null;
       let ambientPlaying = false;
+      let sseSource = null;
+      let sseSyncTimer = null;
+
+      function resolveVisualUrl(img) {
+        if (!img) return '';
+        if (img === 'visual:lotus') return VISUALS.lotus;
+        if (img === 'visual:mandala') return VISUALS.mandala;
+        if (img === 'visual:observatory') return VISUALS.observatory;
+        return img;
+      }
+
+      async function spiciApi(url, options = {}) {
+        const opts = {
+          method: options.method || 'GET',
+          credentials: 'same-origin',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, options.headers || {})
+        };
+        if (options.body !== undefined) {
+          opts.body = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
+        }
+        const res = await fetch(url, opts);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.success === false) {
+          throw new Error(data.error || `Request failed (${res.status})`);
+        }
+        return data;
+      }
+
+      function applyServerSnapshot(snap, currentUser) {
+        if (!snap || typeof snap !== 'object') return;
+        if (Array.isArray(snap.users)) state.users = snap.users;
+        if (Array.isArray(snap.posts)) {
+          state.posts = snap.posts.map((p) => ({
+            ...p,
+            image: resolveVisualUrl(p.image),
+            reactions: p.reactions || { resonates: [], insightful: [], curious: [] },
+            savedBy: Array.isArray(p.savedBy) ? p.savedBy : [],
+            comments: Array.isArray(p.comments) ? p.comments : []
+          }));
+        }
+        if (Array.isArray(snap.reels)) {
+          state.reels = snap.reels.map((r) => ({ ...r, image: resolveVisualUrl(r.image) }));
+        }
+        if (Array.isArray(snap.stories)) {
+          state.stories = snap.stories.map((s) => ({ ...s, image: resolveVisualUrl(s.image) }));
+        }
+        if (Array.isArray(snap.highlights)) {
+          state.highlights = snap.highlights.map((h) => ({ ...h, userId: h.userId || 'global', image: resolveVisualUrl(h.image) }));
+        }
+        if (Array.isArray(snap.drafts)) state.drafts = snap.drafts;
+        if (Array.isArray(snap.notifications)) state.notifications = snap.notifications;
+        if (snap.dms && typeof snap.dms === 'object') state.dms = snap.dms;
+        if (Array.isArray(snap.queries)) state.queries = snap.queries;
+        if (Array.isArray(snap.answeredQueries)) state.answeredQueries = snap.answeredQueries;
+        if (Array.isArray(snap.blogs)) {
+          state.blogs = snap.blogs.map((b) => ({ ...b, image: resolveVisualUrl(b.image) }));
+        }
+        if (Array.isArray(snap.reportedPosts)) state.reportedPosts = snap.reportedPosts;
+        if (snap.featuredPostId) state.featuredPostId = snap.featuredPostId;
+        if (Array.isArray(snap.newsletterSubscribers)) state.newsletterSubscribers = snap.newsletterSubscribers;
+        if (currentUser !== undefined) {
+          state.currentUserId = currentUser ? currentUser.id : null;
+        }
+      }
+
+      function renderWithFocusPreserved() {
+        const active = document.activeElement;
+        let savedDraftFocus = null;
+        if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
+          const cf = active.closest('.comment-form');
+          const rf = active.closest('.reel-comment-form');
+          const df = active.closest('#dm-send-form');
+          if (cf) savedDraftFocus = { kind: 'comment', key: cf.dataset.commentPost, val: active.value, pos: active.selectionStart };
+          else if (rf) savedDraftFocus = { kind: 'reel', key: rf.dataset.reelComment, val: active.value, pos: active.selectionStart };
+          else if (df) savedDraftFocus = { kind: 'dm', key: df.dataset.dmKey, val: active.value, pos: active.selectionStart };
+          else if (active.id) savedDraftFocus = { kind: 'id', id: active.id, val: active.value, pos: active.selectionStart };
+        }
+        renderAll();
+        const dmsModal = document.getElementById('dms-modal');
+        if (dmsModal && !dmsModal.classList.contains('hidden')) {
+          openDmsModal(state.activeDmPartnerId);
+        }
+        const postModal = document.getElementById('post-modal');
+        if (postModal && !postModal.classList.contains('hidden')) {
+          const pmForm = postModal.querySelector('.comment-form');
+          if (pmForm) openPostModal(pmForm.dataset.commentPost);
+        }
+        if (savedDraftFocus) {
+          let el = null;
+          if (savedDraftFocus.kind === 'comment') el = document.querySelector(`.comment-form[data-comment-post="${savedDraftFocus.key}"] input`);
+          else if (savedDraftFocus.kind === 'reel') el = document.querySelector(`.reel-comment-form[data-reel-comment="${savedDraftFocus.key}"] input`);
+          else if (savedDraftFocus.kind === 'dm') el = document.getElementById('dm-input');
+          else if (savedDraftFocus.kind === 'id') el = document.getElementById(savedDraftFocus.id);
+          if (el) {
+            el.value = savedDraftFocus.val;
+            el.focus();
+            try { if (typeof savedDraftFocus.pos === 'number') el.setSelectionRange(savedDraftFocus.pos, savedDraftFocus.pos); } catch (e) {}
+          }
+        }
+      }
+
+      async function syncFromBackend({ initialHash = '', fromRealtime = false } = {}) {
+        try {
+          const data = await spiciApi('/api/state');
+          applyServerSnapshot(data.state, data.currentUser);
+          if (initialHash === '#app') {
+            if (data.currentUser) { state.mode = 'app'; state.appViewState = 'workspace'; }
+            else { state.mode = 'website'; state.webPage = 'signin'; }
+          } else if (initialHash === '#signin') {
+            state.mode = 'website';
+            state.webPage = 'signin';
+          } else if (initialHash && (initialHash.startsWith('#/profile/') || initialHash.startsWith('#profile/'))) {
+            const uname = decodeURIComponent(initialHash.replace(/^#\/?profile\//, '').trim()).toLowerCase();
+            const matched = state.users.find((u) => u.username.toLowerCase() === uname);
+            if (matched && data.currentUser) {
+              state.viewingProfileId = matched.id === data.currentUser.id ? null : matched.id;
+              state.mode = 'app';
+              state.appViewState = 'workspace';
+              state.appTab = 'dashboard';
+              state.dashboardTab = 'posts';
+            } else if (!data.currentUser) {
+              state.mode = 'website';
+              state.webPage = 'signin';
+            }
+          } else if (!state.currentUserId && state.mode === 'app') {
+            state.mode = 'website';
+            state.webPage = 'signin';
+          }
+          saveState();
+          if (fromRealtime) renderWithFocusPreserved();
+          else renderAll();
+        } catch (err) {
+          console.warn('Backend sync skipped:', err.message);
+        }
+      }
 
       function validateStrongPassword(pw) {
         const s = String(pw || '');
-        const hasLen = s.length >= 8;
+        const hasLen = s.length >= 6;
         const hasLetter = /[A-Za-z]/.test(s);
         const hasNum = /[0-9]/.test(s);
         const hasSym = /[^A-Za-z0-9]/.test(s);
-        const score = [hasLen, hasLetter, hasNum, hasSym].filter(Boolean).length;
+        const rawScore = [s.length >= 8, hasLetter, hasNum, hasSym].filter(Boolean).length;
+        const score = hasLen ? Math.max(2, rawScore) : (s.length > 0 ? 1 : 0);
         return {
-          ok: score === 4,
+          ok: hasLen,
           score,
-          message: score === 4
-            ? 'Strong password ✓'
-            : 'Weak password — Try a strong password (8+ chars with letters, a number & a symbol like @ or #).'
+          message: !hasLen
+            ? 'Password must be at least 6 characters.'
+            : rawScore === 4
+              ? 'Strong password ✓'
+              : 'Good password ✓ (add numbers & symbols for extra strength)'
         };
       }
       let pendingBotMedia = null;
@@ -741,31 +880,24 @@
         return `<button type="button" data-follow-user="${esc(targetId)}" class="rounded-full border border-cyan-400/35 bg-cyan-400/10 font-bold text-cyan-200 hover:bg-cyan-400 hover:text-slate-950 ${pad}">Follow</button>`;
       }
 
-      function toggleFollow(targetId) {
+      async function toggleFollow(targetId) {
         const me = getCurrentUser();
         if (!me) { showToast('Sign in to follow members.'); switchMode('website', 'signin'); return; }
         const target = getUserById(targetId);
         if (!target || target.id === me.id) return;
-        if (me.following.includes(target.id)) {
-          me.following = me.following.filter((id) => id !== target.id);
-          target.followers = target.followers.filter((id) => id !== me.id);
-          showToast(`Unfollowed @${target.username}`);
-        } else {
-          me.following.push(target.id);
-          if (!target.followers.includes(me.id)) target.followers.push(me.id);
-          state.notifications.unshift({
-            id: 'n-' + Date.now(),
-            userId: target.id,
-            fromId: me.id,
-            type: 'follow',
-            text: 'started following you',
-            time: 'Just now',
-            read: false
-          });
-          showToast(me.followers.includes(target.id) ? `Mutual with @${target.username}! DMs unlocked.` : `Following @${target.username}`);
+        try {
+          const data = await spiciApi(`/api/users/${encodeURIComponent(target.id)}/follow`, { method: 'POST' });
+          applyServerSnapshot(data.state);
+          saveState();
+          renderAll();
+          if (data.nowFollowing) {
+            showToast(data.isMutual ? `Mutual with @${target.username}! DMs unlocked.` : `Following @${target.username}`);
+          } else {
+            showToast(`Unfollowed @${target.username}`);
+          }
+        } catch (err) {
+          showToast(err.message || 'Could not update follow status.', 'error');
         }
-        saveState();
-        renderAll();
       }
 
       function requireAuth(label) {
@@ -1490,61 +1622,87 @@
           box.innerHTML = `<div class="surface rounded-3xl p-8 text-center space-y-3"><h2 class="font-display text-xl font-bold text-white">Your Profile</h2><p class="text-xs text-slate-400">Sign in to view your posts, highlights, followers, reels, and saved insights.</p><button type="button" data-web-page="signin" class="rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-5 py-2 text-xs font-bold text-slate-950">Sign In / Register</button></div>`;
           return;
         }
+        const viewed = state.viewingProfileId ? getUserById(state.viewingProfileId) : null;
+        if (state.viewingProfileId && !viewed) state.viewingProfileId = null;
+        const profileUser = viewed || me;
+        const isOwnProfile = profileUser.id === me.id;
+        if (!isOwnProfile && (state.dashboardTab === 'drafts' || state.dashboardTab === 'saved')) {
+          state.dashboardTab = 'posts';
+        }
+
         if (!Array.isArray(state.highlights) || !state.highlights.length) {
           state.highlights = [
-            { id: 'hl-1', title: 'Stillness', tag: 'Highlight • Spirituality', text: 'Daily morning silence & breath calibration before opening any device.', image: VISUALS.mandala },
-            { id: 'hl-2', title: 'Cosmos', tag: 'Highlight • Science', text: 'Favorite notes from astronomy, light spectra, and quantum coherence.', image: VISUALS.observatory },
-            { id: 'hl-3', title: 'R&D Log', tag: 'Highlight • Spici Lab', text: 'Building human-centered calm tech & Spici AI from India.', image: VISUALS.lotus }
+            { id: 'hl-1', userId: 'global', title: 'Stillness', tag: 'Highlight • Spirituality', text: 'Daily morning silence & breath calibration before opening any device.', image: VISUALS.mandala },
+            { id: 'hl-2', userId: 'global', title: 'Cosmos', tag: 'Highlight • Science', text: 'Favorite notes from astronomy, light spectra, and quantum coherence.', image: VISUALS.observatory },
+            { id: 'hl-3', userId: 'global', title: 'R&D Log', tag: 'Highlight • Spici Lab', text: 'Building human-centered calm tech & Spici AI from India.', image: VISUALS.lotus }
           ];
         }
-        const myPosts = state.posts.filter((p) => p.authorId === me.id);
-        const myReels = state.reels.filter((r) => r.authorId === me.id);
-        const savedPosts = state.posts.filter((p) => p.savedBy.includes(me.id));
+
+        const userSpecificHighlights = state.highlights.filter((h) => h.userId === profileUser.id);
+        const visibleHighlights = userSpecificHighlights.length
+          ? userSpecificHighlights
+          : state.highlights.filter((h) => h.userId === 'global' || !h.userId);
+
+        const profilePosts = state.posts.filter((p) => p.authorId === profileUser.id);
+        const profileReels = state.reels.filter((r) => r.authorId === profileUser.id);
+        const savedPosts = isOwnProfile ? state.posts.filter((p) => p.savedBy.includes(me.id)) : [];
         const taggedPosts = state.posts.filter((p) =>
-          p.text.toLowerCase().includes('@' + me.username.toLowerCase()) ||
-          (p.comments && p.comments.some((c) => c.authorId === me.id || c.text.toLowerCase().includes('@' + me.username.toLowerCase())))
+          p.text.toLowerCase().includes('@' + profileUser.username.toLowerCase()) ||
+          (p.comments && p.comments.some((c) => c.authorId === profileUser.id || c.text.toLowerCase().includes('@' + profileUser.username.toLowerCase())))
         );
-        const myDrafts = state.drafts.filter((d) => d.authorId === me.id);
-        const pendingFollowBacks = me.followers.filter((fid) => !me.following.includes(fid));
-        const spiritCount = myPosts.filter((p) => String(p.category).toLowerCase().includes('spirit')).length;
-        const scienceCount = Math.max(0, myPosts.length - spiritCount);
-        const spiritPct = myPosts.length ? Math.round((spiritCount / myPosts.length) * 100) : 50;
-        const otherAccounts = state.users.filter((u) => u.id !== me.id).slice(0, 3);
+        const myDrafts = isOwnProfile ? state.drafts.filter((d) => d.authorId === me.id) : [];
+        const pendingFollowBacks = isOwnProfile ? me.followers.filter((fid) => !me.following.includes(fid)) : [];
+        const followStatus = isOwnProfile ? 'self' : getFollowStatus(profileUser.id);
+        const mutualFollowers = !isOwnProfile ? profileUser.followers.filter((fid) => me.following.includes(fid)) : [];
+        const spiritCount = profilePosts.filter((p) => String(p.category).toLowerCase().includes('spirit')).length;
+        const scienceCount = Math.max(0, profilePosts.length - spiritCount);
+        const spiritPct = profilePosts.length ? Math.round((spiritCount / profilePosts.length) * 100) : 50;
 
         box.innerHTML = `
           <div class="surface rounded-3xl p-5 space-y-4">
-            <!-- Instagram-style Profile Top Bar: Username + Create Menu + Logout -->
+            <!-- Instagram-style Profile Top Bar -->
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2 min-w-0">
-                <h2 class="font-display truncate text-lg font-bold text-white">@${esc(me.username)}</h2>
-                ${me.verified ? '<span class="text-cyan-300 text-sm" title="Verified">✓</span>' : ''}
-                <span class="rounded-full bg-amber-400/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">🔥 ${me.streak || 1}d</span>
+                ${!isOwnProfile ? `
+                  <button type="button" id="profile-back-btn" title="Back to Feed" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-[#05070E] text-slate-200 hover:border-cyan-400 hover:text-cyan-300">
+                    <i data-lucide="arrow-left" class="h-4 w-4"></i>
+                  </button>
+                ` : ''}
+                <h2 class="font-display truncate text-lg font-bold text-white">@${esc(profileUser.username)}</h2>
+                ${profileUser.verified ? '<span class="text-cyan-300 text-sm" title="Verified">✓</span>' : ''}
+                <span class="rounded-full bg-amber-400/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">🔥 ${profileUser.streak || 1}d</span>
+                ${followStatus === 'follow-back' ? '<span class="rounded-full bg-cyan-400/15 px-2 py-0.5 text-[10px] font-semibold text-cyan-300">Follows you</span>' : ''}
+                ${followStatus === 'mutual' ? '<span class="rounded-full bg-emerald-400/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">Mutual</span>' : ''}
               </div>
               <div class="flex items-center gap-2 shrink-0">
-                <button type="button" id="open-create-menu-btn" title="Create Post, Reel, Story, Highlights, Go Live" class="inline-flex h-8 items-center gap-1 rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-3 text-xs font-bold text-slate-950 hover:brightness-110">
-                  <i data-lucide="plus" class="h-4 w-4"></i>
-                  <span>Create</span>
-                </button>
-                <button type="button" id="dashboard-logout-btn" class="rounded-full border border-rose-500/35 bg-rose-500/10 px-3 py-1.5 text-[11px] font-semibold text-rose-300">Log Out</button>
+                ${isOwnProfile ? `
+                  <button type="button" id="open-create-menu-btn" title="Create Post, Reel, Story, Highlights, Go Live" class="inline-flex h-8 items-center gap-1 rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-3 text-xs font-bold text-slate-950 hover:brightness-110">
+                    <i data-lucide="plus" class="h-4 w-4"></i>
+                    <span>Create</span>
+                  </button>
+                  <button type="button" id="dashboard-logout-btn" class="rounded-full border border-rose-500/35 bg-rose-500/10 px-3 py-1.5 text-[11px] font-semibold text-rose-300">Log Out</button>
+                ` : `
+                  <button type="button" data-open-member="${esc(me.id)}" class="rounded-full border border-white/15 bg-[#05070E] px-3 py-1.5 text-[11px] font-semibold text-slate-200 hover:border-amber-400">My Profile</button>
+                `}
               </div>
             </div>
 
             <!-- Instagram-style Avatar + Posts / Followers / Following Row -->
             <div class="flex items-center gap-5 sm:gap-7">
               <div class="story-ring shrink-0 rounded-full p-[3px]">
-                ${renderAvatarHTML(me, 'h-20 w-20 text-2xl font-display', 'border-2 border-[#05070E]')}
+                ${renderAvatarHTML(profileUser, 'h-20 w-20 text-2xl font-display', 'border-2 border-[#05070E]')}
               </div>
               <div class="grid flex-1 grid-cols-3 gap-2 text-center">
                 <button type="button" data-dash-tab="posts" class="rounded-2xl bg-[#05070E] px-2 py-2.5 transition hover:border hover:border-amber-400/30">
-                  <p class="font-display text-lg font-bold text-white">${myPosts.length}</p>
+                  <p class="font-display text-lg font-bold text-white">${profilePosts.length}</p>
                   <p class="text-[11px] text-slate-400">Posts</p>
                 </button>
                 <button type="button" data-dash-tab="network" class="rounded-2xl bg-[#05070E] px-2 py-2.5 transition hover:border hover:border-cyan-400/30">
-                  <p class="font-display text-lg font-bold text-cyan-300">${me.followers.length}</p>
+                  <p class="font-display text-lg font-bold text-cyan-300">${profileUser.followers.length}</p>
                   <p class="text-[11px] text-slate-400">Followers</p>
                 </button>
                 <button type="button" data-dash-tab="network" class="rounded-2xl bg-[#05070E] px-2 py-2.5 transition hover:border hover:border-amber-400/30">
-                  <p class="font-display text-lg font-bold text-amber-300">${me.following.length}</p>
+                  <p class="font-display text-lg font-bold text-amber-300">${profileUser.following.length}</p>
                   <p class="text-[11px] text-slate-400">Following</p>
                 </button>
               </div>
@@ -1552,33 +1710,74 @@
 
             <!-- Display Name + Bio -->
             <div class="space-y-1">
-              <p class="text-sm font-bold text-white">${esc(me.name)} <span class="text-xs font-normal text-cyan-300">• ${esc(me.focus)}</span></p>
-              <p class="text-xs leading-relaxed text-slate-300">${esc(me.bio)}</p>
+              <p class="text-sm font-bold text-white">${esc(profileUser.name)} <span class="text-xs font-normal text-cyan-300">• ${esc(profileUser.focus)}</span></p>
+              <p class="text-xs leading-relaxed text-slate-300">${esc(profileUser.bio)}</p>
+              ${!isOwnProfile && mutualFollowers.length ? `
+                <p class="text-[11px] text-slate-400">Followed by ${mutualFollowers.slice(0, 2).map((fid) => { const fu = getUserById(fid); return fu ? `<span class="font-semibold text-slate-200">@${esc(fu.username)}</span>` : ''; }).filter(Boolean).join(', ')}${mutualFollowers.length > 2 ? ` + ${mutualFollowers.length - 2} more` : ''}</p>
+              ` : ''}
             </div>
 
-            <!-- Instagram-style Action Buttons: Edit Profile + Share Profile -->
-            <div class="grid grid-cols-2 gap-2.5">
-              <button type="button" id="open-edit-profile-btn" class="rounded-xl border border-white/15 bg-[#05070E] py-2 text-xs font-bold text-white transition hover:border-cyan-400">Edit Profile</button>
-              <button type="button" id="share-profile-btn" class="rounded-xl border border-white/15 bg-[#05070E] py-2 text-xs font-bold text-white transition hover:border-amber-400">Share Profile</button>
-            </div>
+            <!-- Instagram-style Action Buttons -->
+            ${isOwnProfile ? `
+              <div class="grid grid-cols-2 gap-2.5">
+                <button type="button" id="open-edit-profile-btn" class="rounded-xl border border-white/15 bg-[#05070E] py-2 text-xs font-bold text-white transition hover:border-cyan-400">Edit Profile</button>
+                <button type="button" id="share-profile-btn" class="rounded-xl border border-white/15 bg-[#05070E] py-2 text-xs font-bold text-white transition hover:border-amber-400">Share Profile</button>
+              </div>
+            ` : `
+              <div class="grid grid-cols-2 gap-2.5">
+                ${
+                  followStatus === 'follow-back'
+                    ? `<button type="button" data-follow-user="${esc(profileUser.id)}" class="rounded-xl bg-gradient-to-r from-[#F5B041] to-[#22D3EE] py-2 text-xs font-bold text-slate-950 transition hover:brightness-110">Follow Back</button>`
+                    : followStatus === 'follow'
+                    ? `<button type="button" data-follow-user="${esc(profileUser.id)}" class="rounded-xl bg-gradient-to-r from-[#22D3EE] to-[#F5B041] py-2 text-xs font-bold text-slate-950 transition hover:brightness-110">Follow</button>`
+                    : followStatus === 'mutual'
+                    ? `<button type="button" data-follow-user="${esc(profileUser.id)}" class="rounded-xl border border-emerald-400/40 bg-emerald-400/10 py-2 text-xs font-bold text-emerald-300 transition hover:border-rose-400 hover:text-rose-300">Mutual ✓ (Following)</button>`
+                    : `<button type="button" data-follow-user="${esc(profileUser.id)}" class="rounded-xl border border-white/15 bg-white/[0.06] py-2 text-xs font-bold text-white transition hover:border-rose-400 hover:text-rose-300">Following ✓</button>`
+                }
+                ${
+                  followStatus === 'mutual'
+                    ? `<button type="button" data-open-dm-with="${esc(profileUser.id)}" class="rounded-xl border border-cyan-400/40 bg-cyan-400/15 py-2 text-xs font-bold text-cyan-200 transition hover:bg-cyan-400 hover:text-slate-950">Message</button>`
+                    : `<button type="button" id="share-profile-btn" class="rounded-xl border border-white/15 bg-[#05070E] py-2 text-xs font-bold text-white transition hover:border-amber-400">Share Profile</button>`
+                }
+              </div>
+              ${
+                followStatus === 'follow-back'
+                  ? `<div class="flex items-center justify-between gap-2 rounded-2xl border border-amber-400/35 bg-amber-400/10 px-4 py-2.5 text-xs text-amber-100">
+                       <span><strong>@${esc(profileUser.username)}</strong> follows you — Follow back to connect &amp; unlock DMs.</span>
+                       <button type="button" data-follow-user="${esc(profileUser.id)}" class="shrink-0 rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-3 py-1 text-[11px] font-bold text-slate-950">Follow Back</button>
+                     </div>`
+                  : followStatus === 'follow'
+                  ? `<div class="flex items-center justify-between gap-2 rounded-2xl border border-cyan-400/25 bg-cyan-400/10 px-4 py-2.5 text-xs text-cyan-100">
+                       <span>Follow <strong>@${esc(profileUser.username)}</strong> to see their updates and connect on Spici.</span>
+                       <button type="button" data-follow-user="${esc(profileUser.id)}" class="shrink-0 rounded-full bg-cyan-400 px-3 py-1 text-[11px] font-bold text-slate-950">Follow</button>
+                     </div>`
+                  : ''
+              }
+            `}
 
             <!-- Highlights Strip -->
             <div class="space-y-2 pt-1">
+              <div class="flex items-center justify-between">
+                <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Highlights</p>
+                ${!isOwnProfile ? `<span class="text-[10px] text-slate-500">${visibleHighlights.length} ${visibleHighlights.length === 1 ? 'story highlight' : 'highlights'}</span>` : ''}
+              </div>
               <div class="flex gap-3.5 overflow-x-auto pb-1">
-                ${state.highlights.map((h, idx) => `
-                  <button type="button" data-highlight-index="${idx}" class="flex shrink-0 flex-col items-center gap-1 w-16">
+                ${visibleHighlights.map((h, idx) => `
+                  <button type="button" data-highlight-id="${esc(h.id)}" data-highlight-index="${idx}" data-highlight-owner="${esc(profileUser.id)}" class="flex shrink-0 flex-col items-center gap-1 w-16">
                     <div class="rounded-full border-2 border-white/25 p-[2px] hover:border-amber-400 transition">
                       <img src="${esc(h.image)}" alt="${esc(h.title)}" class="h-12 w-12 rounded-full object-cover" />
                     </div>
                     <span class="w-full truncate text-center text-[10px] text-slate-300">${esc(h.title)}</span>
                   </button>
                 `).join('')}
-                <button type="button" id="open-add-highlight-btn" class="flex shrink-0 flex-col items-center gap-1 w-16">
-                  <div class="flex h-[54px] w-[54px] items-center justify-center rounded-full border border-dashed border-white/25 bg-[#05070E] text-slate-300 hover:border-cyan-400 hover:text-cyan-300">
-                    <i data-lucide="plus" class="h-5 w-5"></i>
-                  </div>
-                  <span class="w-full truncate text-center text-[10px] text-slate-400">New</span>
-                </button>
+                ${isOwnProfile ? `
+                  <button type="button" id="open-add-highlight-btn" class="flex shrink-0 flex-col items-center gap-1 w-16">
+                    <div class="flex h-[54px] w-[54px] items-center justify-center rounded-full border border-dashed border-white/25 bg-[#05070E] text-slate-300 hover:border-cyan-400 hover:text-cyan-300">
+                      <i data-lucide="plus" class="h-5 w-5"></i>
+                    </div>
+                    <span class="w-full truncate text-center text-[10px] text-slate-400">New</span>
+                  </button>
+                ` : ''}
               </div>
             </div>
 
@@ -1597,28 +1796,30 @@
 
             ${pendingFollowBacks.length ? `<div class="flex items-center justify-between gap-2 rounded-2xl border border-amber-400/30 bg-amber-400/10 px-4 py-2 text-xs text-amber-100"><span><strong>${pendingFollowBacks.length}</strong> follower waiting for Follow Back</span><button type="button" data-dash-tab="network" class="font-bold text-amber-300 underline">Follow Back →</button></div>` : ''}
 
-            <div class="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] pt-3 text-[11px]">
-              <span class="text-slate-400">Account Privacy &amp; Security</span>
-              <button type="button" id="open-delete-account-btn" class="rounded-full border border-rose-500/30 px-2.5 py-1 text-[11px] text-rose-300 hover:bg-rose-500/10">Delete Data (DPDP)</button>
-            </div>
+            ${isOwnProfile ? `
+              <div class="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] pt-3 text-[11px]">
+                <span class="text-slate-400">Account Privacy &amp; Security</span>
+                <button type="button" id="open-delete-account-btn" class="rounded-full border border-rose-500/30 px-2.5 py-1 text-[11px] text-rose-300 hover:bg-rose-500/10">Delete Data (DPDP)</button>
+              </div>
+            ` : ''}
           </div>
 
-          <!-- Instagram-style Content Tabs: Posts | Reels | Reshare | Tagged (+ Drafts & Network) -->
+          <!-- Instagram-style Content Tabs -->
           <div class="flex items-center justify-between gap-1 rounded-2xl bg-[#0B1020] p-1 border border-white/[0.07] overflow-x-auto">
-            <button type="button" data-dash-tab="posts" class="dash-tab-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap ${state.dashboardTab === 'posts' ? 'bg-white/10 text-white' : 'text-slate-400'}"><i data-lucide="grid-3x3" class="h-3.5 w-3.5"></i><span>Posts</span></button>
-            <button type="button" data-dash-tab="reels" class="dash-tab-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap ${state.dashboardTab === 'reels' ? 'bg-white/10 text-white' : 'text-slate-400'}"><i data-lucide="clapperboard" class="h-3.5 w-3.5"></i><span>Reels (${myReels.length})</span></button>
-            <button type="button" data-dash-tab="saved" class="dash-tab-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap ${state.dashboardTab === 'saved' ? 'bg-white/10 text-white' : 'text-slate-400'}"><i data-lucide="repeat-2" class="h-3.5 w-3.5"></i><span>Reshare (${savedPosts.length})</span></button>
+            <button type="button" data-dash-tab="posts" class="dash-tab-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap ${state.dashboardTab === 'posts' ? 'bg-white/10 text-white' : 'text-slate-400'}"><i data-lucide="grid-3x3" class="h-3.5 w-3.5"></i><span>Posts (${profilePosts.length})</span></button>
+            <button type="button" data-dash-tab="reels" class="dash-tab-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap ${state.dashboardTab === 'reels' ? 'bg-white/10 text-white' : 'text-slate-400'}"><i data-lucide="clapperboard" class="h-3.5 w-3.5"></i><span>Reels (${profileReels.length})</span></button>
+            ${isOwnProfile ? `<button type="button" data-dash-tab="saved" class="dash-tab-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap ${state.dashboardTab === 'saved' ? 'bg-white/10 text-white' : 'text-slate-400'}"><i data-lucide="repeat-2" class="h-3.5 w-3.5"></i><span>Reshare (${savedPosts.length})</span></button>` : ''}
             <button type="button" data-dash-tab="tagged" class="dash-tab-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap ${state.dashboardTab === 'tagged' ? 'bg-white/10 text-white' : 'text-slate-400'}"><i data-lucide="tag" class="h-3.5 w-3.5"></i><span>Tagged</span></button>
-            <button type="button" data-dash-tab="drafts" class="dash-tab-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap ${state.dashboardTab === 'drafts' ? 'bg-white/10 text-white' : 'text-slate-400'}"><span>Drafts (${myDrafts.length})</span></button>
-            <button type="button" data-dash-tab="network" class="dash-tab-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap ${state.dashboardTab === 'network' ? 'bg-white/10 text-white' : 'text-slate-400'}"><span>Network</span></button>
+            ${isOwnProfile ? `<button type="button" data-dash-tab="drafts" class="dash-tab-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap ${state.dashboardTab === 'drafts' ? 'bg-white/10 text-white' : 'text-slate-400'}"><span>Drafts (${myDrafts.length})</span></button>` : ''}
+            <button type="button" data-dash-tab="network" class="dash-tab-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap ${state.dashboardTab === 'network' ? 'bg-white/10 text-white' : 'text-slate-400'}"><span>${isOwnProfile ? 'Network' : 'Followers & Following'}</span></button>
           </div>
 
           <div class="space-y-4">
             ${
               state.dashboardTab === 'posts'
-                ? myPosts.length ? `
+                ? profilePosts.length ? `
                     <div class="grid grid-cols-3 gap-1.5">
-                      ${myPosts.map((p) => `
+                      ${profilePosts.map((p) => `
                         <button type="button" data-open-post="${esc(p.id)}" class="group relative aspect-square overflow-hidden rounded-xl border border-white/10 bg-[#080D1C] text-left">
                           ${p.image
                             ? `<img src="${esc(p.image)}" alt="Post" class="h-full w-full object-cover transition group-hover:scale-105" />`
@@ -1627,11 +1828,11 @@
                         </button>
                       `).join('')}
                     </div>
-                  ` : `<p class="text-center text-xs text-slate-500 py-6">No posts yet. Tap + Create above to share!</p>`
+                  ` : `<p class="text-center text-xs text-slate-500 py-6">${isOwnProfile ? 'No posts yet. Tap + Create above to share!' : `@${esc(profileUser.username)} hasn't posted reflections yet.`}</p>`
                 : state.dashboardTab === 'reels'
-                ? myReels.length ? `
+                ? profileReels.length ? `
                     <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      ${myReels.map((r) => `
+                      ${profileReels.map((r) => `
                         <button type="button" data-open-reel="${esc(r.id)}" class="relative aspect-[9/14] overflow-hidden rounded-2xl border border-white/10 bg-black text-left">
                           <img src="${esc(r.image)}" alt="${esc(r.title)}" class="h-full w-full object-cover opacity-80" />
                           <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black p-2.5">
@@ -1641,10 +1842,10 @@
                         </button>
                       `).join('')}
                     </div>
-                  ` : `<p class="text-center text-xs text-slate-500 py-6">No reels yet. Tap + Create → Share Reel.</p>`
+                  ` : `<p class="text-center text-xs text-slate-500 py-6">${isOwnProfile ? 'No reels yet. Tap + Create → Share Reel.' : `@${esc(profileUser.username)} hasn't shared any reels yet.`}</p>`
                 : state.dashboardTab === 'tagged'
-                ? taggedPosts.length ? taggedPosts.map(buildPostCardHTML).join('') : `<p class="text-center text-xs text-slate-500 py-6">No tagged reflections mentioning @${esc(me.username)} yet.</p>`
-                : state.dashboardTab === 'drafts'
+                ? taggedPosts.length ? taggedPosts.map(buildPostCardHTML).join('') : `<p class="text-center text-xs text-slate-500 py-6">No tagged reflections mentioning @${esc(profileUser.username)} yet.</p>`
+                : (isOwnProfile && state.dashboardTab === 'drafts')
                 ? myDrafts.length ? myDrafts.map((d) => `
                     <div class="surface rounded-2xl p-4 space-y-2">
                       <div class="flex items-center justify-between text-[10px]">
@@ -1658,18 +1859,18 @@
                       </div>
                     </div>
                   `).join('') : `<p class="text-center text-xs text-slate-500 py-6">No private drafts yet. Save one from + Create → Share Post!</p>`
-                : state.dashboardTab === 'saved'
+                : (isOwnProfile && state.dashboardTab === 'saved')
                 ? savedPosts.length ? savedPosts.map(buildPostCardHTML).join('') : `<p class="text-center text-xs text-slate-500 py-6">No reshared or saved posts yet.</p>`
                 : `<div class="grid gap-4 sm:grid-cols-2">
                     <div class="surface rounded-3xl p-4 space-y-2.5">
-                      <h3 class="text-[11px] font-bold uppercase tracking-wider text-amber-300">Followers (${me.followers.length})</h3>
-                      ${me.followers.map((fid) => { const u = getUserById(fid); return u ? `<div class="flex items-center justify-between gap-2"><button type="button" data-open-member="${esc(u.id)}" class="truncate text-xs text-white hover:text-amber-300">@${esc(u.username)}</button>${renderFollowButton(u.id, true)}</div>` : ''; }).join('') || '<p class="text-xs text-slate-500">None yet.</p>'}
+                      <h3 class="text-[11px] font-bold uppercase tracking-wider text-amber-300">${isOwnProfile ? '' : `@${esc(profileUser.username)}'s `}Followers (${profileUser.followers.length})</h3>
+                      ${profileUser.followers.map((fid) => { const u = getUserById(fid); return u ? `<div class="flex items-center justify-between gap-2"><button type="button" data-open-member="${esc(u.id)}" class="flex min-w-0 items-center gap-2 text-left">${renderAvatarHTML(u, 'h-6 w-6 text-[9px]')}<span class="truncate text-xs text-white hover:text-amber-300">@${esc(u.username)}</span></button>${renderFollowButton(u.id, true)}</div>` : ''; }).join('') || '<p class="text-xs text-slate-500">No followers yet.</p>'}
                     </div>
                     <div class="surface rounded-3xl p-4 space-y-2.5">
-                      <h3 class="text-[11px] font-bold uppercase tracking-wider text-cyan-300">Following (${me.following.length})</h3>
-                      ${me.following.map((fid) => { const u = getUserById(fid); return u ? `<div class="flex items-center justify-between gap-2"><button type="button" data-open-member="${esc(u.id)}" class="truncate text-xs text-white hover:text-cyan-300">@${esc(u.username)}</button>${renderFollowButton(u.id, true)}</div>` : ''; }).join('') || '<p class="text-xs text-slate-500">None yet.</p>'}
+                      <h3 class="text-[11px] font-bold uppercase tracking-wider text-cyan-300">${isOwnProfile ? '' : `@${esc(profileUser.username)}'s `}Following (${profileUser.following.length})</h3>
+                      ${profileUser.following.map((fid) => { const u = getUserById(fid); return u ? `<div class="flex items-center justify-between gap-2"><button type="button" data-open-member="${esc(u.id)}" class="flex min-w-0 items-center gap-2 text-left">${renderAvatarHTML(u, 'h-6 w-6 text-[9px]')}<span class="truncate text-xs text-white hover:text-cyan-300">@${esc(u.username)}</span></button>${renderFollowButton(u.id, true)}</div>` : ''; }).join('') || '<p class="text-xs text-slate-500">Not following anyone yet.</p>'}
                     </div>
-                    ${(state.mutedUsers.length || state.blockedUsers.length) ? `<div class="sm:col-span-2 surface rounded-3xl p-4 space-y-2"><h3 class="text-[11px] font-bold uppercase tracking-wider text-rose-300">Muted &amp; Blocked Accounts</h3><button type="button" id="clear-safety-lists-btn" class="rounded-full border border-white/15 px-3 py-1 text-xs text-slate-200 hover:border-cyan-400">Reset Muted (${state.mutedUsers.length}) &amp; Blocked (${state.blockedUsers.length})</button></div>` : ''}
+                    ${(isOwnProfile && (state.mutedUsers.length || state.blockedUsers.length)) ? `<div class="sm:col-span-2 surface rounded-3xl p-4 space-y-2"><h3 class="text-[11px] font-bold uppercase tracking-wider text-rose-300">Muted &amp; Blocked Accounts</h3><button type="button" id="clear-safety-lists-btn" class="rounded-full border border-white/15 px-3 py-1 text-xs text-slate-200 hover:border-cyan-400">Reset Muted (${state.mutedUsers.length}) &amp; Blocked (${state.blockedUsers.length})</button></div>` : ''}
                   </div>`
             }
           </div>
@@ -1689,12 +1890,15 @@
 
         box.innerHTML = `
           <div class="surface rounded-3xl p-5 space-y-4">
-            <div class="flex items-center justify-between">
+            <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 class="font-display text-xl font-bold text-white">Founder Moderation &amp; Impact Panel</h2>
                 <p class="text-xs text-slate-400">Private admin controls for Vanam Shiva Kumar (@shiva_spici)</p>
               </div>
-              <span class="rounded-full bg-amber-400/15 px-3 py-1 text-[10px] font-bold text-amber-300">Founder Only</span>
+              <div class="flex items-center gap-2">
+                <a href="db-admin.html" class="rounded-full border border-cyan-400/40 bg-cyan-400/15 px-3 py-1 text-[11px] font-bold text-cyan-200 hover:bg-cyan-400/25">Live DB Console &rarr;</a>
+                <span class="rounded-full bg-amber-400/15 px-3 py-1 text-[10px] font-bold text-amber-300">Founder Only</span>
+              </div>
             </div>
             <div class="grid grid-cols-2 gap-2.5 text-center sm:grid-cols-4">
               <div class="rounded-2xl bg-[#05070E] p-3"><p class="font-display text-lg font-bold text-amber-300">${state.posts.length}</p><p class="text-[10px] text-slate-400">Weekly Reflections</p></div>
@@ -2511,62 +2715,42 @@
       function openMemberProfile(userId) {
         const u = getUserById(userId);
         if (!u) return;
-        const posts = state.posts.filter((p) => p.authorId === u.id);
         const me = getCurrentUser();
-        const status = getFollowStatus(u.id);
-        const mutualFollowers = me ? u.followers.filter((fid) => me.following.includes(fid)).length : 0;
-        document.getElementById('member-profile-body').innerHTML = `
-          <div class="space-y-4">
-            <div class="flex items-center justify-between gap-3">
-              <div class="flex items-center gap-3">
-                <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br ${esc(u.avatarColor)} font-display text-lg font-bold text-slate-950">${esc(getInitials(u.name))}</div>
-                <div>
-                  <h4 class="font-display text-lg font-bold text-white">${esc(u.name)} ${u.verified ? '<span class="text-cyan-300 text-sm">✓</span>' : ''}</h4>
-                  <p class="text-xs text-cyan-300">@${esc(u.username)} ${mutualFollowers ? `• ${mutualFollowers} mutual` : ''}</p>
-                  <p class="text-[11px] text-slate-400">${esc(u.focus)}</p>
-                </div>
-              </div>
-              <div class="flex flex-col items-end gap-1.5">
-                ${renderFollowButton(u.id, false)}
-                ${status === 'mutual' ? `<button type="button" data-open-dm-with="${esc(u.id)}" class="rounded-full border border-cyan-400/40 bg-cyan-400/10 px-3 py-1 text-[11px] font-bold text-cyan-300">Message</button>` : ''}
-              </div>
-            </div>
-            <p class="text-xs leading-relaxed text-slate-300">${esc(u.bio)}</p>
-            <div class="grid grid-cols-3 gap-2 text-center">
-              <div class="rounded-xl bg-[#05070E] p-2"><p class="font-display text-base font-bold text-white">${posts.length}</p><p class="text-[10px] text-slate-400">Posts</p></div>
-              <div class="rounded-xl bg-[#05070E] p-2"><p class="font-display text-base font-bold text-amber-300">${u.followers.length}</p><p class="text-[10px] text-slate-400">Followers</p></div>
-              <div class="rounded-xl bg-[#05070E] p-2"><p class="font-display text-base font-bold text-cyan-300">${u.following.length}</p><p class="text-[10px] text-slate-400">Following</p></div>
-            </div>
-            <div class="space-y-2.5">
-              <div class="flex items-center justify-between">
-                <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Full Day-by-Day Archive (Today &amp; Previous Days)</p>
-                <span class="text-[10px] text-amber-300">${posts.length} total</span>
-              </div>
-              ${posts.length ? posts.map((p) => {
-                const dayLabel = formatDateKey(p.dateKey || getDateKeyOffset(0));
-                const dayTone = dayLabel === 'Today' ? 'bg-emerald-400/15 text-emerald-300' : 'bg-amber-400/15 text-amber-300';
-                return `<div class="rounded-2xl border border-white/10 bg-[#05070E] p-3 text-xs text-slate-200 space-y-1">
-                  <div class="flex items-center justify-between gap-2 text-[10px]">
-                    <span class="font-bold text-cyan-300">${esc(p.category)} • ${esc(p.mood)}</span>
-                    <span class="rounded-full px-2 py-0.5 font-bold ${dayTone}">${esc(dayLabel)} (${esc(p.dateKey || '')})</span>
-                  </div>
-                  <p class="leading-relaxed">${esc(p.text)}</p>
-                </div>`;
-              }).join('') : '<p class="text-xs text-slate-500">No reflections yet.</p>'}
-            </div>
-          </div>
-        `;
-        document.getElementById('member-profile-modal').classList.remove('hidden');
-        if (window.lucide) window.lucide.createIcons();
+        if (!me) {
+          showToast('Sign in to view member profiles.');
+          switchMode('website', 'signin');
+          return;
+        }
+        closeModal('notifications-modal');
+        closeModal('post-modal');
+        closeModal('member-profile-modal');
+        state.viewingProfileId = (u.id === me.id) ? null : u.id;
+        state.mode = 'app';
+        state.appViewState = 'workspace';
+        state.appTab = 'dashboard';
+        state.dashboardTab = 'posts';
+        saveState();
+        if (PAGE_KIND !== 'home') {
+          window.location.href = 'index.html#/profile/' + encodeURIComponent(u.username);
+          return;
+        }
+        renderAll();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       }
 
       function openNotificationsModal() {
         const me = requireAuth('view notifications');
         if (!me) return;
         const list = state.notifications.filter((n) => n.userId === me.id);
+        const hasUnread = list.some((n) => !n.read);
         list.forEach((n) => { n.read = true; });
         saveState();
         renderHeader();
+        if (hasUnread) {
+          spiciApi('/api/notifications/read', { method: 'POST' })
+            .then((d) => applyServerSnapshot(d.state))
+            .catch(() => {});
+        }
         document.getElementById('notifications-list').innerHTML = list.length
           ? list.map((n) => {
               const from = getUserById(n.fromId) || { id: '', name: 'Member', username: 'member' };
@@ -2644,16 +2828,33 @@
         document.getElementById('policy-modal').classList.remove('hidden');
       }
 
-      function logoutCurrentUser() {
+      async function logoutCurrentUser() {
+        try {
+          await spiciApi('/api/auth/logout', { method: 'POST' });
+        } catch (err) {}
         state.currentUserId = null;
+        state.viewingProfileId = null;
+        state.mode = 'website';
+        state.webPage = 'home';
         saveState();
         showToast('Logged out.');
         renderAll();
       }
 
       // ---------- GLOBAL CLICK DELEGATION ----------
-      document.addEventListener('click', (e) => {
+      document.addEventListener('click', async (e) => {
         const t = e.target;
+
+        const togglePwBtn = t.closest('[data-toggle-pw]');
+        if (togglePwBtn) {
+          const inp = document.getElementById(togglePwBtn.dataset.togglePw);
+          if (inp) {
+            const show = inp.type === 'password';
+            inp.type = show ? 'text' : 'password';
+            togglePwBtn.textContent = show ? 'Hide' : 'Show';
+          }
+          return;
+        }
 
         const closeBtn = t.closest('[data-close-modal]');
         if (closeBtn) { closeModal(closeBtn.dataset.closeModal); return; }
@@ -2676,7 +2877,7 @@
         const actionBtn = t.closest('[data-action]');
         if (actionBtn) {
           if (actionBtn.dataset.action === 'launch-app') openSpiciAppGateway();
-          if (actionBtn.dataset.action === 'open-dashboard') { state.mode = 'app'; state.appViewState = 'workspace'; state.appTab = 'dashboard'; saveState(); renderAll(); }
+          if (actionBtn.dataset.action === 'open-dashboard') { state.viewingProfileId = null; state.mode = 'app'; state.appViewState = 'workspace'; state.appTab = 'dashboard'; state.dashboardTab = 'posts'; saveState(); renderAll(); }
           if (actionBtn.dataset.action === 'toggle-light-reading') {
             state.theme = state.theme === 'dark' ? 'light' : 'dark';
             saveState(); applyTheme();
@@ -2687,7 +2888,14 @@
         }
 
         const appTabBtn = t.closest('[data-app-tab]');
-        if (appTabBtn) { state.mode = 'app'; state.appViewState = 'workspace'; state.appTab = appTabBtn.dataset.appTab; if (state.appTab === 'search' && !state.searchQuery.trim()) state.searchTab = 'explore'; saveState(); renderAll(); return; }
+        if (appTabBtn) {
+          state.mode = 'app';
+          state.appViewState = 'workspace';
+          state.appTab = appTabBtn.dataset.appTab;
+          if (state.appTab === 'dashboard') { state.viewingProfileId = null; state.dashboardTab = 'posts'; }
+          if (state.appTab === 'search' && !state.searchQuery.trim()) state.searchTab = 'explore';
+          saveState(); renderAll(); return;
+        }
 
         const blogCatBtn = t.closest('[data-blog-cat]');
         if (blogCatBtn) { state.blogFilter = blogCatBtn.dataset.blogCat; renderBlogs(); return; }
@@ -2743,12 +2951,16 @@
         const reactBtn = t.closest('[data-react-post]');
         if (reactBtn) {
           const me = requireAuth('react to posts'); if (!me) return;
-          const p = state.posts.find((x) => x.id === reactBtn.dataset.reactPost); if (!p) return;
+          const postId = reactBtn.dataset.reactPost;
           const rType = reactBtn.dataset.reactType;
-          const arr = p.reactions[rType] || [];
-          p.reactions[rType] = arr.includes(me.id) ? arr.filter((id) => id !== me.id) : [...arr, me.id];
-          saveState(); renderAll();
-          if (!document.getElementById('post-modal').classList.contains('hidden')) openPostModal(p.id);
+          try {
+            const data = await spiciApi(`/api/posts/${encodeURIComponent(postId)}/react`, { method: 'POST', body: { type: rType } });
+            applyServerSnapshot(data.state);
+            saveState(); renderAll();
+            if (!document.getElementById('post-modal').classList.contains('hidden')) openPostModal(postId);
+          } catch (err) {
+            showToast(err.message || 'Could not react.', 'error');
+          }
           return;
         }
 
@@ -2774,8 +2986,13 @@
         // Q39 Report / Mute / Block
         const reportBtn = t.closest('[data-report-post]');
         if (reportBtn) {
-          state.reportedPosts.unshift({ id: 'rep-' + Date.now(), postId: reportBtn.dataset.reportPost });
-          saveState(); showToast('Reported to Founder Moderation Panel.'); renderAll(); return;
+          const me = requireAuth('report posts'); if (!me) return;
+          try {
+            const data = await spiciApi(`/api/posts/${encodeURIComponent(reportBtn.dataset.reportPost)}/report`, { method: 'POST' });
+            applyServerSnapshot(data.state);
+            saveState(); showToast('Reported to Founder Moderation Panel.'); renderAll();
+          } catch (err) { showToast(err.message || 'Failed to report.', 'error'); }
+          return;
         }
         const muteBtn = t.closest('[data-mute-user]');
         if (muteBtn) {
@@ -2790,33 +3007,48 @@
 
         // Q40 Admin actions
         const featureBtn = t.closest('[data-feature-post]');
-        if (featureBtn) { state.featuredPostId = featureBtn.dataset.featurePost; saveState(); showToast('Featured on Home page!'); renderAll(); return; }
+        if (featureBtn) {
+          try {
+            const data = await spiciApi('/api/admin/feature-post', { method: 'POST', body: { postId: featureBtn.dataset.featurePost } });
+            applyServerSnapshot(data.state); saveState(); showToast('Featured on Home page!'); renderAll();
+          } catch (err) { showToast(err.message || 'Failed to feature post.', 'error'); }
+          return;
+        }
         const adminRem = t.closest('[data-admin-remove-post]');
         if (adminRem) {
-          state.posts = state.posts.filter((p) => p.id !== adminRem.dataset.adminRemovePost);
-          state.reportedPosts = state.reportedPosts.filter((r) => r.postId !== adminRem.dataset.adminRemovePost);
-          saveState(); showToast('Post removed.'); renderAll(); return;
+          try {
+            const data = await spiciApi(`/api/posts/${encodeURIComponent(adminRem.dataset.adminRemovePost)}`, { method: 'DELETE' });
+            applyServerSnapshot(data.state); saveState(); showToast('Post removed.'); renderAll();
+          } catch (err) { showToast(err.message || 'Failed to remove post.', 'error'); }
+          return;
         }
         const adminDis = t.closest('[data-admin-dismiss-report]');
         if (adminDis) {
-          state.reportedPosts = state.reportedPosts.filter((r) => r.id !== adminDis.dataset.adminDismissReport);
-          saveState(); showToast('Report dismissed.'); renderAll(); return;
+          try {
+            const data = await spiciApi('/api/admin/dismiss-report', { method: 'POST', body: { reportId: adminDis.dataset.adminDismissReport } });
+            applyServerSnapshot(data.state); saveState(); showToast('Report dismissed.'); renderAll();
+          } catch (err) { showToast(err.message || 'Failed to dismiss report.', 'error'); }
+          return;
         }
 
         // Q25 Drafts actions
         const pubDraft = t.closest('[data-publish-draft]');
         if (pubDraft) {
-          const d = state.drafts.find((x) => x.id === pubDraft.dataset.publishDraft);
-          const me = getCurrentUser();
-          if (d && me) {
-            state.posts.unshift({ id: 'post-' + Date.now(), authorId: me.id, category: d.category, mood: d.mood, text: d.text, image: '', sourceUrl: '', plainSummary: '', edited: false, dateKey: getDateKeyOffset(0), createdAt: 'Today • Just now', reactions: { resonates: [], insightful: [], curious: [] }, savedBy: [], comments: [] });
-            state.drafts = state.drafts.filter((x) => x.id !== d.id);
+          try {
+            const data = await spiciApi(`/api/drafts/${encodeURIComponent(pubDraft.dataset.publishDraft)}/publish`, { method: 'POST' });
+            applyServerSnapshot(data.state);
             saveState(); showToast('Draft published to Feed!'); state.appTab = 'feed'; renderAll();
-          }
+          } catch (err) { showToast(err.message || 'Could not publish draft.', 'error'); }
           return;
         }
         const delDraft = t.closest('[data-delete-draft]');
-        if (delDraft) { state.drafts = state.drafts.filter((x) => x.id !== delDraft.dataset.deleteDraft); saveState(); renderDashboard(); return; }
+        if (delDraft) {
+          try {
+            const data = await spiciApi(`/api/drafts/${encodeURIComponent(delDraft.dataset.deleteDraft)}`, { method: 'DELETE' });
+            applyServerSnapshot(data.state); saveState(); renderDashboard();
+          } catch (err) { showToast(err.message || 'Could not delete draft.', 'error'); }
+          return;
+        }
 
         if (t.closest('#clear-safety-lists-btn')) { state.mutedUsers = []; state.blockedUsers = []; saveState(); showToast('Muted & blocked lists cleared.'); renderAll(); return; }
         if (t.closest('#open-delete-account-btn')) { document.getElementById('delete-account-modal').classList.remove('hidden'); return; }
@@ -2824,17 +3056,25 @@
         const savePostBtn = t.closest('[data-save-post]');
         if (savePostBtn) {
           const me = requireAuth('save posts'); if (!me) return;
-          const p = state.posts.find((x) => x.id === savePostBtn.dataset.savePost); if (!p) return;
-          const had = p.savedBy.includes(me.id);
-          p.savedBy = had ? p.savedBy.filter((id) => id !== me.id) : [...p.savedBy, me.id];
-          saveState(); showToast(had ? 'Removed from Saved' : 'Saved to Dashboard'); renderAll(); return;
+          try {
+            const data = await spiciApi(`/api/posts/${encodeURIComponent(savePostBtn.dataset.savePost)}/save`, { method: 'POST' });
+            applyServerSnapshot(data.state);
+            saveState(); showToast(data.saved ? 'Saved to Dashboard' : 'Removed from Saved'); renderAll();
+          } catch (err) { showToast(err.message || 'Failed to save post.', 'error'); }
+          return;
         }
 
         const sharePostBtn = t.closest('[data-share-post]');
         if (sharePostBtn) { copyTextSafe(window.location.href.split('#')[0] + '#/post/' + sharePostBtn.dataset.sharePost); showToast('Share link copied!'); return; }
 
         const delPostBtn = t.closest('[data-delete-post]');
-        if (delPostBtn) { state.posts = state.posts.filter((p) => p.id !== delPostBtn.dataset.deletePost); saveState(); showToast('Post deleted'); renderAll(); return; }
+        if (delPostBtn) {
+          try {
+            const data = await spiciApi(`/api/posts/${encodeURIComponent(delPostBtn.dataset.deletePost)}`, { method: 'DELETE' });
+            applyServerSnapshot(data.state); saveState(); showToast('Post deleted'); renderAll();
+          } catch (err) { showToast(err.message || 'Failed to delete post.', 'error'); }
+          return;
+        }
 
         const openPostBtn = t.closest('[data-open-post]');
         if (openPostBtn) { openPostModal(openPostBtn.dataset.openPost); return; }
@@ -2857,9 +3097,12 @@
         const likeReelBtn = t.closest('[data-like-reel]');
         if (likeReelBtn) {
           const me = requireAuth('like reels'); if (!me) return;
-          const r = state.reels.find((x) => x.id === likeReelBtn.dataset.likeReel); if (!r) return;
-          r.likes = r.likes.includes(me.id) ? r.likes.filter((id) => id !== me.id) : [...r.likes, me.id];
-          saveState(); renderReels(); if (window.lucide) window.lucide.createIcons(); return;
+          try {
+            const data = await spiciApi(`/api/reels/${encodeURIComponent(likeReelBtn.dataset.likeReel)}/like`, { method: 'POST' });
+            applyServerSnapshot(data.state);
+            saveState(); renderReels(); if (window.lucide) window.lucide.createIcons();
+          } catch (err) { showToast(err.message || 'Failed to like reel.', 'error'); }
+          return;
         }
         if (t.closest('#reel-prev-btn')) { stopAmbientAudio(); state.currentReelIndex -= 1; renderReels(); if (window.lucide) window.lucide.createIcons(); return; }
         if (t.closest('#reel-next-btn')) { stopAmbientAudio(); state.currentReelIndex += 1; renderReels(); if (window.lucide) window.lucide.createIcons(); return; }
@@ -2894,10 +3137,18 @@
           if (window.lucide) window.lucide.createIcons();
           return;
         }
+        if (t.closest('#profile-back-btn')) {
+          state.viewingProfileId = null;
+          state.appTab = 'feed';
+          saveState();
+          renderAll();
+          return;
+        }
         if (t.closest('#share-profile-btn')) {
-          const me = getCurrentUser(); if (!me) return;
-          copyTextSafe(`${window.location.href.split('#')[0]}#/profile/${me.username}`);
-          showToast(`Profile link copied (@${me.username})!`);
+          const target = (state.viewingProfileId && getUserById(state.viewingProfileId)) || getCurrentUser();
+          if (!target) return;
+          copyTextSafe(`${window.location.href.split('#')[0]}#/profile/${target.username}`);
+          showToast(`Profile link copied (@${target.username})!`);
           return;
         }
         if (t.closest('#open-add-highlight-btn')) {
@@ -2905,15 +3156,18 @@
           document.getElementById('create-highlight-modal').classList.remove('hidden');
           return;
         }
-        const hlBtn = t.closest('[data-highlight-index]');
+        const hlBtn = t.closest('[data-highlight-id], [data-highlight-index]');
         if (hlBtn) {
-          const h = (state.highlights || [])[Number(hlBtn.dataset.highlightIndex)];
-          const me = getCurrentUser() || state.users[0];
+          const hlId = hlBtn.dataset.highlightId;
+          const h = hlId
+            ? (state.highlights || []).find((item) => item.id === hlId)
+            : (state.highlights || [])[Number(hlBtn.dataset.highlightIndex)];
+          const owner = getUserById(hlBtn.dataset.highlightOwner) || getUserById(h && h.userId) || getCurrentUser() || state.users[0];
           if (!h) return;
           document.getElementById('story-modal-img').src = h.image || VISUALS.mandala;
-          document.getElementById('story-modal-avatar').textContent = getInitials(me.name);
+          document.getElementById('story-modal-avatar').textContent = getInitials(owner.name);
           document.getElementById('story-modal-author').textContent = h.title;
-          document.getElementById('story-modal-time').textContent = `@${me.username} • Highlight`;
+          document.getElementById('story-modal-time').textContent = `@${owner.username} • Highlight`;
           document.getElementById('story-modal-tag').textContent = h.tag || 'Highlight';
           document.getElementById('story-modal-text').textContent = h.text;
           document.getElementById('story-modal').classList.remove('hidden');
@@ -3132,11 +3386,15 @@
           const me = getCurrentUser(); if (!me) return;
           const inp = document.getElementById('dm-input');
           const txt = inp.value.trim(); if (!txt) return;
-          const key = dmForm.dataset.dmKey;
-          if (!state.dms[key]) state.dms[key] = [];
-          state.dms[key].push({ fromId: me.id, text: txt, time: 'Just now' });
-          saveState();
-          openDmsModal(state.activeDmPartnerId);
+          const peerId = state.activeDmPartnerId || (dmForm.dataset.dmKey || '').split('::').find((id) => id !== me.id);
+          if (!peerId) return;
+          spiciApi('/api/dms', { method: 'POST', body: { peerId, text: txt } })
+            .then((data) => {
+              applyServerSnapshot(data.state);
+              saveState();
+              openDmsModal(peerId);
+            })
+            .catch((err) => showToast(err.message || 'Failed to send DM.', 'error'));
           return;
         }
 
@@ -3147,12 +3405,12 @@
           const qid = ansForm.dataset.queryId;
           const inp = ansForm.querySelector('input');
           const ans = inp.value.trim(); if (!ans) return;
-          const q = state.queries.find((x) => x.id === qid);
-          if (q) {
-            q.answer = ans;
-            state.answeredQueries.unshift({ id: 'aq-' + Date.now(), topic: q.topic, question: q.message, answer: ans, answeredAt: '29/11/2026' });
-            saveState(); showToast('Answer published to Community Archive!'); renderAll();
-          }
+          spiciApi(`/api/queries/${encodeURIComponent(qid)}/answer`, { method: 'POST', body: { answer: ans } })
+            .then((data) => {
+              applyServerSnapshot(data.state);
+              saveState(); showToast('Answer published to Community Archive!'); renderAll();
+            })
+            .catch((err) => showToast(err.message || 'Failed to publish answer.', 'error'));
           return;
         }
 
@@ -3163,12 +3421,13 @@
           const inp = reelForm.querySelector('input');
           const txt = inp.value.trim(); if (!txt) return;
           const flag = checkContentSafety(txt); if (flag) { showToast(flag, 'error'); return; }
-          const r = state.reels.find((item) => item.id === reelForm.dataset.reelComment);
-          if (!r) return;
-          if (!Array.isArray(r.comments)) r.comments = [];
-          r.comments.push({ authorId: me.id, text: txt });
-          inp.value = '';
-          saveState(); renderReels(); if (window.lucide) window.lucide.createIcons();
+          spiciApi(`/api/reels/${encodeURIComponent(reelForm.dataset.reelComment)}/comment`, { method: 'POST', body: { text: txt } })
+            .then((data) => {
+              applyServerSnapshot(data.state);
+              inp.value = '';
+              saveState(); renderReels(); if (window.lucide) window.lucide.createIcons();
+            })
+            .catch((err) => showToast(err.message || 'Failed to comment.', 'error'));
           return;
         }
 
@@ -3180,18 +3439,22 @@
         const input = form.querySelector('input');
         const text = input.value.trim(); if (!text) return;
         const flag = checkContentSafety(text); if (flag) { showToast(flag, 'error'); return; }
-        const p = state.posts.find((x) => x.id === form.dataset.commentPost); if (!p) return;
-        p.comments.push({ id: 'c-' + Date.now(), authorId: me.id, text, time: 'now' });
-        if (/@spici\b/i.test(text)) {
-          const aiReply = generateSpiciBotReply(text, null, p);
-          p.comments.push({ id: 'c-ai-' + Date.now(), authorId: 'spici_ai', text: aiReply.text + (aiReply.sources.length ? ` [Sources: ${aiReply.sources.join(', ')}]` : ''), time: 'now' });
-        }
-        if (p.authorId !== me.id) {
-          state.notifications.unshift({ id: 'n-' + Date.now(), userId: p.authorId, fromId: me.id, type: 'comment', text: 'replied to your reflection', time: 'Just now', read: false });
-        }
-        input.value = '';
-        saveState(); renderAll();
-        if (!document.getElementById('post-modal').classList.contains('hidden')) openPostModal(p.id);
+        const postId = form.dataset.commentPost;
+        const p = state.posts.find((x) => x.id === postId); if (!p) return;
+        spiciApi(`/api/posts/${encodeURIComponent(postId)}/comment`, { method: 'POST', body: { text } })
+          .then(async (data) => {
+            applyServerSnapshot(data.state);
+            if (/@spici\b/i.test(text)) {
+              const aiReply = generateSpiciBotReply(text, null, p);
+              const aiText = aiReply.text + (aiReply.sources.length ? ` [Sources: ${aiReply.sources.join(', ')}]` : '');
+              const d2 = await spiciApi(`/api/posts/${encodeURIComponent(postId)}/comment`, { method: 'POST', body: { text: aiText, asAi: true } });
+              applyServerSnapshot(d2.state);
+            }
+            input.value = '';
+            saveState(); renderAll();
+            if (!document.getElementById('post-modal').classList.contains('hidden')) openPostModal(postId);
+          })
+          .catch((err) => showToast(err.message || 'Could not post reply.', 'error'));
       });
 
       // ---------- DIRECT ELEMENT LISTENERS ----------
@@ -3199,7 +3462,7 @@
       on('open-notifications-btn', 'click', openNotificationsModal);
       on('open-dms-btn', 'click', () => openDmsModal());
       on('header-user-btn', 'click', () => {
-        if (getCurrentUser()) { state.mode = 'app'; state.appViewState = 'workspace'; state.appTab = 'dashboard'; saveState(); if (PAGE_KIND !== 'home') { window.location.href = 'index.html#app'; return; } renderAll(); }
+        if (getCurrentUser()) { state.viewingProfileId = null; state.mode = 'app'; state.appViewState = 'workspace'; state.appTab = 'dashboard'; state.dashboardTab = 'posts'; saveState(); if (PAGE_KIND !== 'home') { window.location.href = 'index.html#app'; return; } renderAll(); }
         else switchMode('website', 'signin');
       });
       on('mobile-menu-toggle', 'click', () => { const d = document.getElementById('mobile-nav-drawer'); if (d) d.classList.toggle('hidden'); });
@@ -3216,13 +3479,16 @@
       });
 
       // Q12 Weekly Spici Letter
-      on('newsletter-form', 'submit', (e) => {
+      on('newsletter-form', 'submit', async (e) => {
         e.preventDefault();
         const emailEl = document.getElementById('newsletter-email');
         const email = emailEl ? emailEl.value.trim().toLowerCase() : '';
         if (!email) return;
-        if (!state.newsletterSubscribers.includes(email)) state.newsletterSubscribers.push(email);
-        e.target.reset(); saveState(); showToast('Subscribed to Weekly Spici Letter!');
+        try {
+          const data = await spiciApi('/api/newsletter', { method: 'POST', body: { email } });
+          applyServerSnapshot(data.state);
+          e.target.reset(); saveState(); showToast('Subscribed to Weekly Spici Letter!');
+        } catch (err) { showToast(err.message || 'Invalid email.', 'error'); }
       });
 
       // Blogs search & Q14 Curated Writer Gate
@@ -3236,23 +3502,38 @@
         const m = document.getElementById('write-blog-modal');
         if (m) m.classList.remove('hidden');
       });
-      on('write-blog-form', 'submit', (e) => {
+      on('write-blog-form', 'submit', async (e) => {
         e.preventDefault();
-        const me = getCurrentUser();
         const title = document.getElementById('new-blog-title').value.trim();
         const cat = document.getElementById('new-blog-cat').value;
         const imgKey = document.getElementById('new-blog-img').value;
         const body = document.getElementById('new-blog-body').value.trim();
         const refs = document.getElementById('new-blog-refs').value.split(',').map((s) => s.trim()).filter(Boolean);
         if (!title || !body) return;
-        const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-        state.blogs.unshift({ id: 'blog-' + Date.now(), slug, title, category: cat, author: me ? me.name : 'Vanam Shiva Kumar', date: '29 Nov 2026', readTime: '3 min', image: VISUALS[imgKey] || VISUALS.lotus, likes: 1, likedByMe: true, summary: body.slice(0, 140), excerpt: body.slice(0, 110), content: body.split(/\n+/).filter(Boolean), references: refs });
-        e.target.reset(); closeModal('write-blog-modal'); saveState(); showToast('Article published!'); renderAll();
+        try {
+          const data = await spiciApi('/api/blogs', {
+            method: 'POST',
+            body: {
+              title,
+              category: cat,
+              image: imgKey ? 'visual:' + imgKey : 'visual:lotus',
+              summary: body.slice(0, 140),
+              content: body.split(/\n+/).filter(Boolean),
+              references: refs
+            }
+          });
+          applyServerSnapshot(data.state);
+          e.target.reset(); closeModal('write-blog-modal'); saveState(); showToast('Article published!'); renderAll();
+        } catch (err) { showToast(err.message || 'Could not publish article.', 'error'); }
       });
 
-      on('blog-modal-like-btn', 'click', () => {
+      on('blog-modal-like-btn', 'click', async () => {
         const b = state.blogs.find((x) => x.id === activeBlogModalId); if (!b) return;
-        b.likedByMe = !b.likedByMe; b.likes += b.likedByMe ? 1 : -1; saveState(); openBlogModal(b.id);
+        try {
+          const data = await spiciApi(`/api/blogs/${encodeURIComponent(b.id)}/like`, { method: 'POST' });
+          applyServerSnapshot(data.state);
+          saveState(); openBlogModal(b.id);
+        } catch (err) { showToast(err.message || 'Failed to update like.', 'error'); }
       });
       on('blog-modal-summary-btn', 'click', () => {
         const w = document.getElementById('blog-summary-wrap');
@@ -3264,12 +3545,24 @@
         copyTextSafe(url);
         showToast('Article share link copied for WhatsApp / LinkedIn!');
       });
-      on('blog-modal-share-btn', 'click', () => {
+      on('blog-modal-share-btn', 'click', async () => {
         const me = requireAuth('share blogs'); if (!me) return;
         const b = state.blogs.find((x) => x.id === activeBlogModalId); if (!b) return;
         const cat = b.category.includes('Science') || b.category.includes('R&D') ? 'Science' : 'Spirituality';
-        state.posts.unshift({ id: 'post-' + Date.now(), authorId: me.id, category: cat, mood: 'Inspired', text: `Shared Article: "${b.title}" — ${b.excerpt} #spici`, image: b.image, sourceUrl: '', plainSummary: b.summary || '', edited: false, dateKey: getDateKeyOffset(0), createdAt: 'Today • Just now', reactions: { resonates: [], insightful: [], curious: [] }, savedBy: [], comments: [] });
-        saveState(); closeModal('blog-modal'); showToast('Shared to Spici App Feed!'); enterRealm(cat, 'feed');
+        try {
+          const data = await spiciApi('/api/posts', {
+            method: 'POST',
+            body: {
+              category: cat,
+              mood: 'Inspired',
+              text: `Shared Article: "${b.title}" — ${b.excerpt} #spici`,
+              image: b.image,
+              plainSummary: b.summary || ''
+            }
+          });
+          applyServerSnapshot(data.state);
+          saveState(); closeModal('blog-modal'); showToast('Shared to Spici App Feed!'); enterRealm(cat, 'feed');
+        } catch (err) { showToast(err.message || 'Could not share article.', 'error'); }
       });
 
       // Auth Tabs, Live Google-Style Password Meter, Photo Upload & Live Email OTP / DB Auth
@@ -3309,27 +3602,21 @@
         const meter = document.getElementById('reg-password-meter');
         const fb = document.getElementById('reg-password-feedback');
         if (meter) {
-          const pct = [0, 25, 50, 75, 100][check.score] || 0;
+          const pct = [0, 25, 60, 80, 100][check.score] || 0;
           meter.style.width = pct + '%';
-          meter.className = 'h-full rounded-full transition-all duration-300 ' + (check.ok ? 'bg-emerald-400' : check.score >= 2 ? 'bg-amber-400' : 'bg-rose-500');
+          meter.className = 'h-full rounded-full transition-all duration-300 ' + (check.score >= 4 ? 'bg-emerald-400' : check.ok ? 'bg-cyan-400' : 'bg-rose-500');
         }
         if (fb) {
-          fb.textContent = check.message;
-          fb.className = 'text-[11px] font-medium ' + (check.ok ? 'text-emerald-300' : 'text-amber-300');
+          fb.textContent = e.target.value ? check.message : 'Minimum 6 characters. Encrypted & saved immediately in backend SQLite.';
+          fb.className = 'text-[11px] font-medium ' + (!e.target.value ? 'text-slate-400' : check.ok ? 'text-emerald-300' : 'text-amber-300');
         }
       });
 
-      on('login-password', 'input', (e) => {
-        const check = validateStrongPassword(e.target.value);
+      on('login-password', 'input', () => {
         const fb = document.getElementById('login-password-feedback');
         if (fb) {
-          if (!e.target.value) {
-            fb.textContent = 'Use a strong password (8+ chars with letters, a number & a symbol).';
-            fb.className = 'text-[11px] text-slate-400';
-          } else {
-            fb.textContent = check.ok ? 'Strong password ✓' : 'Weak password — Try a strong password (8+ chars with letters, a number & a symbol).';
-            fb.className = 'text-[11px] font-medium ' + (check.ok ? 'text-emerald-300' : 'text-amber-300');
-          }
+          fb.textContent = 'Sign in with your saved username or email and password.';
+          fb.className = 'text-[11px] text-slate-400';
         }
       });
 
@@ -3343,9 +3630,11 @@
         } catch (e) {}
         if (pendingPostLoginRealm === 'Science' || pendingPostLoginRealm === 'Spirituality') nextRealm = pendingPostLoginRealm;
         pendingPostLoginRealm = '';
+        state.viewingProfileId = null;
         state.mode = 'app';
         state.appViewState = 'workspace';
         state.appTab = 'feed';
+        state.dashboardTab = 'posts';
         state.activeRealm = nextRealm;
         saveState();
         renderAll();
@@ -3354,216 +3643,211 @@
 
       on('login-form', 'submit', async (e) => {
         e.preventDefault();
-        const idf = document.getElementById('login-identifier').value.trim().toLowerCase().replace(/^@/, '');
+        const idf = document.getElementById('login-identifier').value.trim().replace(/^@/, '');
         const pw = document.getElementById('login-password').value;
         const err = document.getElementById('login-error');
-        const cfg = getCloudConfig();
+        const submitBtn = document.getElementById('login-submit-btn');
+        err.classList.add('hidden');
+        if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Signing in...'; }
 
-        if (cfg) {
-          try {
-            let emailForLogin = idf;
-            if (!idf.includes('@')) {
-              const rows = await spiciCloudRequest(`/rest/v1/profiles?username=eq.${encodeURIComponent(idf)}&select=email`);
-              if (!Array.isArray(rows) || !rows.length) throw new Error('Username or password does not match. Please retry again.');
-              emailForLogin = rows[0].email;
+        try {
+          const data = await spiciApi('/api/auth/login', {
+            method: 'POST',
+            body: { identifier: idf, password: pw }
+          });
+          applyServerSnapshot(data.state, data.user);
+          e.target.reset();
+          showToast(`Welcome back, ${data.user.name}!`);
+          completeAuthIntoApp(data.user);
+        } catch (loginErr) {
+          err.textContent = loginErr.message || 'Invalid username/email or password.';
+          err.classList.remove('hidden');
+        } finally {
+          if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Sign In & Open Feed'; }
+        }
+      });
+
+      function renderOtpDeliveryNotice(data, email) {
+        const hintEl = document.getElementById('verify-email-hint');
+        const boxEl = document.getElementById('verify-email-sandbox-box');
+        const noteEl = document.getElementById('verify-sandbox-otp-note');
+        const linkEl = document.getElementById('verify-email-preview-link');
+        if (hintEl) {
+          hintEl.textContent = data.deliveryMode === 'smtp'
+            ? `We sent a 6-digit OTP to ${email}. Enter it below to complete registration and open your Feed.`
+            : `Verification email prepared for ${email}. Enter the 6-digit OTP below to activate your account & log in.`;
+        }
+        if (boxEl && noteEl && linkEl) {
+          if (data.deliveryMode !== 'smtp' && (data.sandboxOtp || data.previewUrl)) {
+            boxEl.classList.remove('hidden');
+            noteEl.textContent = data.sandboxOtp
+              ? `SMTP Sandbox Mode (set SMTP_USER & SMTP_PASS in .env for live Gmail delivery) — Your email OTP: ${data.sandboxOtp}`
+              : 'SMTP Sandbox Mode (set SMTP_USER & SMTP_PASS in .env for live Gmail delivery).';
+            if (data.previewUrl) {
+              linkEl.href = data.previewUrl;
+              linkEl.classList.remove('hidden');
+            } else {
+              linkEl.classList.add('hidden');
             }
-            const auth = await spiciCloudRequest('/auth/v1/token?grant_type=password', {
-              method: 'POST',
-              body: { email: emailForLogin, password: pw }
-            });
-            state.cloudAccessToken = auth.access_token || '';
-            const uid = auth.user && auth.user.id ? auth.user.id : 'u_' + Date.now();
-            const profs = await spiciCloudRequest(`/rest/v1/profiles?id=eq.${encodeURIComponent(uid)}&select=*`, { token: state.cloudAccessToken }).catch(() => []);
-            const prof = (Array.isArray(profs) && profs[0]) || (auth.user && auth.user.user_metadata) || {};
-            let user = state.users.find((u) => u.id === uid || u.email.toLowerCase() === emailForLogin);
-            if (!user) {
-              user = {
-                id: uid,
-                name: prof.name || emailForLogin.split('@')[0],
-                username: prof.username || idf,
-                email: emailForLogin,
-                phone: prof.phone || '',
-                avatarUrl: prof.avatar_url || '',
-                passwordHash: '',
-                verified: true,
-                role: 'member',
-                streak: prof.streak || 1,
-                focus: prof.focus || 'Both',
-                bio: prof.bio || 'Exploring Spirituality & Science.',
-                avatarColor: 'from-amber-400 to-cyan-400',
-                following: [],
-                followers: []
-              };
-              state.users.push(user);
-            }
-            err.classList.add('hidden');
-            e.target.reset();
-            showToast(`Welcome, ${user.name}!`);
-            completeAuthIntoApp(user);
-            syncCloudFeedAndReels();
-            return;
-          } catch (cloudErr) {
-            err.textContent = 'Username or password does not match. Please retry again.';
-            err.classList.remove('hidden');
-            return;
+          } else {
+            boxEl.classList.add('hidden');
           }
         }
-
-        const h1 = await hashPassword(pw);
-        const h2 = simpleHashSync(pw);
-        const user = state.users.find((u) => (u.username.toLowerCase() === idf || u.email.toLowerCase() === idf) && (u.passwordHash === h1 || u.passwordHash === h2));
-        if (!user) {
-          err.textContent = 'Username or password does not match. Please retry again.';
-          err.classList.remove('hidden');
-          return;
-        }
-        err.classList.add('hidden');
-        e.target.reset();
-        showToast(`Welcome, ${user.name}!`);
-        completeAuthIntoApp(user);
-      });
+      }
 
       on('register-form', 'submit', async (e) => {
         e.preventDefault();
         if (document.getElementById('reg-honeypot').value) return; // Q33 bot trap
         const name = document.getElementById('reg-name').value.trim();
-        const username = document.getElementById('reg-username').value.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+        const username = document.getElementById('reg-username').value.trim().replace(/^@/, '').replace(/[^a-zA-Z0-9_]/g, '');
         const email = document.getElementById('reg-email').value.trim().toLowerCase();
         const phoneEl = document.getElementById('reg-phone');
         const phone = phoneEl ? phoneEl.value.trim() : '';
         const password = document.getElementById('reg-password').value;
-        const focus = document.getElementById('reg-focus').value;
+        const focus = (document.getElementById('reg-focus').value || 'Both').trim();
         const bio = document.getElementById('reg-bio').value.trim() || 'Exploring Spirituality & Science.';
         const err = document.getElementById('register-error');
+        const submitBtn = document.getElementById('register-submit-btn');
 
-        const pwCheck = validateStrongPassword(password);
-        if (!pwCheck.ok) {
-          err.textContent = pwCheck.message;
+        if (username.length < 3) {
+          err.textContent = 'Username must be at least 3 letters/numbers (underscores allowed).';
           err.classList.remove('hidden');
           return;
         }
-        if (!focus) {
-          err.textContent = 'Please select your Focus (Spirituality, Science, or Both).';
+        if (password.length < 6) {
+          err.textContent = 'Password must be at least 6 characters.';
           err.classList.remove('hidden');
           return;
         }
-        if (username.length < 3 || state.users.some((u) => u.username === username || u.email === email)) {
-          err.textContent = 'Choose a unique username (3+ chars) and email.';
-          err.classList.remove('hidden');
-          return;
-        }
+
         err.classList.add('hidden');
+        if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Sending OTP to your email...'; }
 
-        const cfg = getCloudConfig();
-        const pwHash = await hashPassword(password);
-
-        if (cfg) {
-          try {
-            await spiciCloudRequest('/auth/v1/signup', {
-              method: 'POST',
-              body: { email, password, data: { name, username, focus, bio, phone } }
-            });
-            pendingRegistration = { id: '', name, username, email, phone, passwordHash: pwHash, avatarUrl: pendingRegPhotoDataUrl, photoFile: pendingRegPhotoFile, verified: true, role: 'member', streak: 1, focus, bio, avatarColor: 'from-amber-400 to-cyan-400', following: [], followers: ['shiva_spici'], cloudMode: true };
-            document.getElementById('register-form').classList.add('hidden');
-            document.getElementById('verify-email-hint').textContent = `Enter the 6-digit verification OTP sent to ${email}.`;
-            document.getElementById('verify-email-step').classList.remove('hidden');
-            return;
-          } catch (cloudErr) {
-            err.textContent = cloudErr.message || 'Could not send email verification. Please retry again.';
-            err.classList.remove('hidden');
-            return;
-          }
+        try {
+          const data = await spiciApi('/api/auth/register', {
+            method: 'POST',
+            body: {
+              name,
+              username,
+              email,
+              phone,
+              password,
+              focus,
+              bio,
+              avatarUrl: pendingRegPhotoDataUrl || ''
+            }
+          });
+          pendingRegistration = { email, username, name };
+          document.getElementById('register-form').classList.add('hidden');
+          const otpErr = document.getElementById('verify-otp-error');
+          if (otpErr) otpErr.classList.add('hidden');
+          document.getElementById('verify-code-input').value = '';
+          renderOtpDeliveryNotice(data, email);
+          document.getElementById('verify-email-step').classList.remove('hidden');
+          document.getElementById('verify-code-input').focus();
+          showToast(`OTP sent to ${email}!`);
+        } catch (regErr) {
+          err.textContent = regErr.message || 'Could not send verification OTP. Please try again.';
+          err.classList.remove('hidden');
+        } finally {
+          if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Send OTP to Email'; }
         }
-
-        const otp = String(Math.floor(100000 + Math.random() * 900000));
-        pendingRegistration = { id: username + '_' + Date.now(), name, username, email, phone, passwordHash: pwHash, avatarUrl: pendingRegPhotoDataUrl, verified: true, role: 'member', streak: 1, focus, bio, avatarColor: 'from-amber-400 to-cyan-400', following: [], followers: ['shiva_spici'], otp };
-        document.getElementById('register-form').classList.add('hidden');
-        document.getElementById('verify-email-hint').textContent = `Local verification code for ${email}: ${otp} (connect Supabase URL & Anon Key for live inbox OTP)`;
-        document.getElementById('verify-email-step').classList.remove('hidden');
       });
 
-      on('confirm-verify-btn', 'click', async () => {
-        if (!pendingRegistration) return;
-        const entered = document.getElementById('verify-code-input').value.trim();
-        if (pendingRegistration.cloudMode) {
-          try {
-            const verifyRes = await spiciCloudRequest('/auth/v1/verify', {
-              method: 'POST',
-              body: { email: pendingRegistration.email, token: entered, type: 'signup' }
-            });
-            state.cloudAccessToken = verifyRes.access_token || '';
-            const uid = (verifyRes.user && verifyRes.user.id) || pendingRegistration.username + '_' + Date.now();
-            let avatarUrl = pendingRegistration.avatarUrl || '';
-            if (pendingRegistration.photoFile) {
-              try { avatarUrl = await uploadCloudMedia(pendingRegistration.photoFile, 'avatars'); } catch (e) {}
-            }
-            const newUser = {
-              id: uid,
-              name: pendingRegistration.name,
-              username: pendingRegistration.username,
-              email: pendingRegistration.email,
-              phone: pendingRegistration.phone || '',
-              avatarUrl,
-              passwordHash: '',
-              verified: true,
-              role: 'member',
-              streak: 1,
-              focus: pendingRegistration.focus,
-              bio: pendingRegistration.bio,
-              avatarColor: 'from-amber-400 to-cyan-400',
-              following: [],
-              followers: []
-            };
-            await spiciCloudRequest('/rest/v1/profiles', {
-              method: 'POST',
-              token: state.cloudAccessToken,
-              body: { id: uid, username: newUser.username, name: newUser.name, email: newUser.email, phone: newUser.phone, focus: newUser.focus, bio: newUser.bio, avatar_url: avatarUrl }
-            }).catch(() => {});
-            state.users.push(newUser);
-            pendingRegistration = null;
-            pendingRegPhotoDataUrl = '';
-            pendingRegPhotoFile = null;
-            document.getElementById('verify-code-input').value = '';
-            document.getElementById('verify-email-step').classList.add('hidden');
-            showToast(`Email verified & saved! Welcome @${newUser.username}`);
-            completeAuthIntoApp(newUser);
-            return;
-          } catch (cloudErr) {
-            showToast('Invalid or expired OTP code. Please retry again.', 'error');
-            return;
+      on('verify-email-form', 'submit', async (e) => {
+        e.preventDefault();
+        if (!pendingRegistration || !pendingRegistration.email) return;
+        const otp = document.getElementById('verify-code-input').value.trim();
+        const otpErr = document.getElementById('verify-otp-error');
+        const verifyBtn = document.getElementById('confirm-verify-btn');
+        if (otpErr) otpErr.classList.add('hidden');
+        if (!/^\d{6}$/.test(otp)) {
+          if (otpErr) {
+            otpErr.textContent = 'Please enter the exact 6-digit code sent to your email.';
+            otpErr.classList.remove('hidden');
           }
+          return;
         }
-        if (entered !== pendingRegistration.otp) { showToast('Code does not match. Please retry again.', 'error'); return; }
-        const { otp, photoFile, ...newUser } = pendingRegistration;
-        const founder = getUserById('shiva_spici');
-        if (founder) founder.following.push(newUser.id);
-        state.users.push(newUser);
-        pendingRegistration = null;
-        pendingRegPhotoDataUrl = '';
-        pendingRegPhotoFile = null;
-        document.getElementById('verify-code-input').value = '';
+
+        if (verifyBtn) { verifyBtn.disabled = true; verifyBtn.textContent = 'Verifying...'; }
+        try {
+          const data = await spiciApi('/api/auth/register/verify-otp', {
+            method: 'POST',
+            body: { email: pendingRegistration.email, otp }
+          });
+          applyServerSnapshot(data.state, data.user);
+          pendingRegistration = null;
+          pendingRegPhotoDataUrl = '';
+          pendingRegPhotoFile = null;
+          const regForm = document.getElementById('register-form');
+          if (regForm) regForm.reset();
+          const prev = document.getElementById('reg-photo-preview');
+          if (prev) prev.innerHTML = '<i data-lucide="camera" class="h-5 w-5"></i>';
+          document.getElementById('verify-code-input').value = '';
+          document.getElementById('verify-email-step').classList.add('hidden');
+          showToast(`Email verified! Welcome @${data.user.username}`);
+          completeAuthIntoApp(data.user);
+        } catch (verifyErr) {
+          if (otpErr) {
+            otpErr.textContent = verifyErr.message || 'Incorrect OTP code. Please try again.';
+            otpErr.classList.remove('hidden');
+          }
+          showToast(verifyErr.message || 'Incorrect OTP code.', 'error');
+        } finally {
+          if (verifyBtn) { verifyBtn.disabled = false; verifyBtn.textContent = 'Verify OTP & Log In'; }
+        }
+      });
+
+      on('resend-otp-btn', 'click', async () => {
+        if (!pendingRegistration || !pendingRegistration.email) return;
+        const resendBtn = document.getElementById('resend-otp-btn');
+        const otpErr = document.getElementById('verify-otp-error');
+        if (otpErr) otpErr.classList.add('hidden');
+        if (resendBtn) { resendBtn.disabled = true; resendBtn.textContent = 'Sending...'; }
+        try {
+          const data = await spiciApi('/api/auth/register/resend-otp', {
+            method: 'POST',
+            body: { email: pendingRegistration.email }
+          });
+          renderOtpDeliveryNotice(data, pendingRegistration.email);
+          showToast(`New OTP sent to ${pendingRegistration.email}!`);
+        } catch (err) {
+          if (otpErr) {
+            otpErr.textContent = err.message || 'Could not resend OTP.';
+            otpErr.classList.remove('hidden');
+          }
+          showToast(err.message || 'Could not resend OTP.', 'error');
+        } finally {
+          if (resendBtn) { resendBtn.disabled = false; resendBtn.textContent = 'Resend OTP'; }
+        }
+      });
+
+      on('back-to-register-btn', 'click', () => {
         document.getElementById('verify-email-step').classList.add('hidden');
-        showToast(`Verified! Welcome @${newUser.username}`);
-        completeAuthIntoApp(newUser);
+        document.getElementById('register-form').classList.remove('hidden');
       });
 
       // Q15 Queries form + Q16 Search
-      on('query-form', 'submit', (e) => {
+      on('query-form', 'submit', async (e) => {
         e.preventDefault();
         if (document.getElementById('query-honeypot').value) return;
         const name = document.getElementById('query-name').value.trim();
         const email = document.getElementById('query-email').value.trim();
         const topic = document.getElementById('query-topic').value;
         const message = document.getElementById('query-message').value.trim();
-        state.queries.unshift({ id: 'q-' + Date.now(), name, email, topic, message, createdAt: '29/11/2026', answer: '' });
-        e.target.reset(); saveState();
-        const banner = document.getElementById('query-receipt-banner');
-        if (banner) {
-          banner.textContent = `Confirmation: Thank you, ${name}! Your query on "${topic}" is queued for Vanam Shiva Kumar (official email: spicirnd@gmail.com • reply destination: ${email}).`;
-          banner.classList.remove('hidden');
-        }
-        showToast('Query received!');
-        renderQueries();
+        try {
+          const data = await spiciApi('/api/queries', { method: 'POST', body: { name, email, topic, message } });
+          applyServerSnapshot(data.state);
+          e.target.reset(); saveState();
+          const banner = document.getElementById('query-receipt-banner');
+          if (banner) {
+            banner.textContent = `Confirmation: Thank you, ${name}! Your query on "${topic}" is saved and queued for Vanam Shiva Kumar (reply destination: ${email}).`;
+            banner.classList.remove('hidden');
+          }
+          showToast('Query received!');
+          renderQueries();
+          renderAll();
+        } catch (err) { showToast(err.message || 'Could not submit query.', 'error'); }
       });
       on('answered-queries-search', 'input', (e) => { state.answeredQuerySearch = e.target.value; renderQueries(); });
 
@@ -3597,14 +3881,24 @@
         const p = document.getElementById('post-upload-preview'); if (p) p.classList.add('hidden');
       });
 
-      on('save-draft-btn', 'click', () => {
+      on('save-draft-btn', 'click', async () => {
         const me = requireAuth('save private drafts'); if (!me) return;
         const text = document.getElementById('post-text-input').value.trim();
         if (!text) { showToast('Write a draft first.', 'error'); return; }
-        state.drafts.unshift({ id: 'draft-' + Date.now(), authorId: me.id, category: document.getElementById('post-category-input').value, mood: document.getElementById('post-mood-input').value, text, updatedAt: 'Just now' });
-        document.getElementById('post-text-input').value = '';
-        closeModal('create-post-modal');
-        saveState(); showToast('Saved to Private Drafts in Profile!'); renderAll();
+        try {
+          const data = await spiciApi('/api/drafts', {
+            method: 'POST',
+            body: {
+              category: document.getElementById('post-category-input').value,
+              mood: document.getElementById('post-mood-input').value,
+              text
+            }
+          });
+          applyServerSnapshot(data.state);
+          document.getElementById('post-text-input').value = '';
+          closeModal('create-post-modal');
+          saveState(); showToast('Saved to Private Drafts in Profile!'); renderAll();
+        } catch (err) { showToast(err.message || 'Failed to save draft.', 'error'); }
       });
 
       on('publish-post-btn', 'click', async () => {
@@ -3617,38 +3911,43 @@
         const mood = document.getElementById('post-mood-input').value;
         const sourceUrl = cat === 'Science' ? document.getElementById('post-source-input').value.trim() : '';
         const v = visSel ? visSel.value : 'none';
-        let img = v === 'upload' ? pendingUploadedImage : VISUALS[v] || '';
-        const postId = 'post-' + Date.now();
-        if (getCloudConfig()) {
-          try {
-            if (v === 'upload' && pendingUploadedImageFile) {
-              img = await uploadCloudMedia(pendingUploadedImageFile, 'posts');
+        const img = v === 'upload' ? pendingUploadedImage : (v && v !== 'none' ? 'visual:' + v : '');
+        try {
+          const data = await spiciApi('/api/posts', {
+            method: 'POST',
+            body: {
+              category: cat,
+              mood,
+              text,
+              image: img,
+              sourceUrl,
+              plainSummary: cat === 'Science' ? text.slice(0, 140) : ''
             }
-            await spiciCloudRequest('/rest/v1/posts', {
-              method: 'POST',
-              token: state.cloudAccessToken || '',
-              body: { id: postId, author_id: me.id, category: cat, mood, text, image_url: img, source_url: sourceUrl, date_key: getDateKeyOffset(0), created_label: 'Today • Just now' }
-            });
-          } catch (cloudErr) {}
-        }
-        state.posts.unshift({ id: postId, authorId: me.id, category: cat, mood, text, image: img, sourceUrl, plainSummary: cat === 'Science' ? text.slice(0, 140) : '', edited: false, dateKey: getDateKeyOffset(0), createdAt: 'Today • Just now', reactions: { resonates: [], insightful: [], curious: [] }, savedBy: [], comments: [] });
-        me.streak = (me.streak || 0) + 1;
-        textEl.value = ''; document.getElementById('post-source-input').value = ''; pendingUploadedImage = ''; pendingUploadedImageFile = null;
-        if (visSel) visSel.value = 'none';
-        const prev = document.getElementById('post-upload-preview'); if (prev) prev.classList.add('hidden');
-        closeModal('create-post-modal');
-        saveState(); showToast('Reflection published!'); renderAll();
+          });
+          applyServerSnapshot(data.state);
+          textEl.value = ''; document.getElementById('post-source-input').value = ''; pendingUploadedImage = ''; pendingUploadedImageFile = null;
+          if (visSel) visSel.value = 'none';
+          const prev = document.getElementById('post-upload-preview'); if (prev) prev.classList.add('hidden');
+          closeModal('create-post-modal');
+          saveState(); showToast('Reflection published!'); renderAll();
+        } catch (err) { showToast(err.message || 'Failed to publish post.', 'error'); }
       });
 
       // Q19 Save Edited Post
-      on('edit-post-form', 'submit', (e) => {
+      on('edit-post-form', 'submit', async (e) => {
         e.preventDefault();
         const pid = document.getElementById('edit-post-id').value;
-        const p = state.posts.find((x) => x.id === pid); if (!p) return;
-        p.text = document.getElementById('edit-post-text').value.trim() || p.text;
-        p.sourceUrl = document.getElementById('edit-post-source').value.trim();
-        p.edited = true;
-        saveState(); closeModal('edit-post-modal'); showToast('Post updated!'); renderAll();
+        const text = document.getElementById('edit-post-text').value.trim();
+        const sourceUrl = document.getElementById('edit-post-source').value.trim();
+        if (!text) return;
+        try {
+          const data = await spiciApi(`/api/posts/${encodeURIComponent(pid)}`, {
+            method: 'PUT',
+            body: { text, sourceUrl }
+          });
+          applyServerSnapshot(data.state);
+          saveState(); closeModal('edit-post-modal'); showToast('Post updated!'); renderAll();
+        } catch (err) { showToast(err.message || 'Failed to update post.', 'error'); }
       });
 
       // Q22 Reels video/audio mode + Cloud Video Upload
@@ -3669,63 +3968,58 @@
         if (window.lucide) window.lucide.createIcons();
       });
 
-      on('create-story-form', 'submit', (e) => {
+      on('create-story-form', 'submit', async (e) => {
         e.preventDefault();
         const me = requireAuth('share a story'); if (!me) return;
         const text = document.getElementById('story-text-input').value.trim(); if (!text) return;
-        if (!Array.isArray(state.stories)) state.stories = [];
-        state.stories.unshift({
-          userId: me.id,
-          tag: document.getElementById('story-tag-input').value,
-          text,
-          image: VISUALS[document.getElementById('story-visual-input').value] || VISUALS.mandala,
-          time: 'Just now'
-        });
-        e.target.reset(); closeModal('create-story-modal'); saveState(); showToast('Story shared on Home strip!'); renderAll();
+        const vKey = document.getElementById('story-visual-input').value || 'mandala';
+        try {
+          const data = await spiciApi('/api/stories', {
+            method: 'POST',
+            body: { tag: document.getElementById('story-tag-input').value, text, image: 'visual:' + vKey }
+          });
+          applyServerSnapshot(data.state);
+          e.target.reset(); closeModal('create-story-modal'); saveState(); showToast('Story shared on Home strip!'); renderAll();
+        } catch (err) { showToast(err.message || 'Could not share story.', 'error'); }
       });
 
-      on('create-highlight-form', 'submit', (e) => {
+      on('create-highlight-form', 'submit', async (e) => {
         e.preventDefault();
         const me = requireAuth('add a highlight'); if (!me) return;
         const title = document.getElementById('highlight-title-input').value.trim();
         const note = document.getElementById('highlight-note-input').value.trim();
         if (!title || !note) return;
-        if (!Array.isArray(state.highlights)) state.highlights = [];
-        state.highlights.unshift({
-          id: 'hl-' + Date.now(),
-          title,
-          tag: 'Highlight • ' + title,
-          text: note,
-          image: VISUALS[document.getElementById('highlight-visual-input').value] || VISUALS.lotus
-        });
-        e.target.reset(); closeModal('create-highlight-modal'); saveState(); showToast('Added to Profile Highlights!'); renderDashboard(); if (window.lucide) window.lucide.createIcons();
+        const vKey = document.getElementById('highlight-visual-input').value || 'lotus';
+        try {
+          const data = await spiciApi('/api/highlights', {
+            method: 'POST',
+            body: { title, tag: 'Highlight • ' + title, text: note, image: 'visual:' + vKey }
+          });
+          applyServerSnapshot(data.state);
+          e.target.reset(); closeModal('create-highlight-modal'); saveState(); showToast('Added to Profile Highlights!'); renderDashboard(); if (window.lucide) window.lucide.createIcons();
+        } catch (err) { showToast(err.message || 'Could not add highlight.', 'error'); }
       });
 
-      on('go-live-form', 'submit', (e) => {
+      on('go-live-form', 'submit', async (e) => {
         e.preventDefault();
         const me = requireAuth('go live'); if (!me) return;
         const realm = document.getElementById('live-realm-input').value;
         const topic = document.getElementById('live-topic-input').value.trim();
         if (!topic) return;
-        state.posts.unshift({
-          id: 'post-' + Date.now(),
-          authorId: me.id,
-          category: realm,
-          mood: 'Inspired',
-          text: `🔴 LIVE NOW (${realm}): ${topic} — Join in and share your quiet reflections! #live #${realm.toLowerCase()}`,
-          image: '',
-          sourceUrl: '',
-          plainSummary: '',
-          edited: false,
-          dateKey: getDateKeyOffset(0),
-          createdAt: 'Live Now',
-          reactions: { resonates: [], insightful: [], curious: [] },
-          savedBy: [],
-          comments: []
-        });
-        e.target.reset(); closeModal('go-live-modal');
-        state.appTab = 'feed';
-        saveState(); showToast('Live session started and shared to Home!'); renderAll();
+        try {
+          const data = await spiciApi('/api/posts', {
+            method: 'POST',
+            body: {
+              category: realm,
+              mood: 'Inspired',
+              text: `🔴 LIVE NOW (${realm}): ${topic} — Join in and share your quiet reflections! #live #${realm.toLowerCase()}`
+            }
+          });
+          applyServerSnapshot(data.state);
+          e.target.reset(); closeModal('go-live-modal');
+          state.appTab = 'feed';
+          saveState(); showToast('Live session started and shared to Home!'); renderAll();
+        } catch (err) { showToast(err.message || 'Could not start live session.', 'error'); }
       });
       on('open-create-reel-btn', 'click', () => { if (requireAuth('create a reel')) document.getElementById('reel-create-modal').classList.remove('hidden'); });
       on('create-reel-form', 'submit', async (e) => {
@@ -3736,44 +4030,42 @@
         const title = document.getElementById('reel-title-input').value.trim();
         const caption = document.getElementById('reel-caption-input').value.trim();
         const credit = document.getElementById('reel-credit-input').value.trim();
-        const image = VISUALS[document.getElementById('reel-visual-input').value] || VISUALS.lotus;
-        let videoUrl = mode === 'video' ? pendingReelVideoUrl : '';
-        const reelId = 'reel-' + Date.now();
-        if (getCloudConfig()) {
-          try {
-            if (mode === 'video' && pendingReelVideoFile) {
-              videoUrl = await uploadCloudMedia(pendingReelVideoFile, 'reels');
-            }
-            await spiciCloudRequest('/rest/v1/reels', {
-              method: 'POST',
-              token: state.cloudAccessToken || '',
-              body: { id: reelId, author_id: me.id, realm, mode, title, caption, credit, image_url: image, video_url: videoUrl }
-            });
-          } catch (cloudErr) {}
-        }
-        state.reels.unshift({ id: reelId, authorId: me.id, realm, mode, title, caption, credit, image, videoUrl, likes: [], comments: [] });
-        pendingReelVideoUrl = '';
-        pendingReelVideoFile = null;
-        state.currentReelIndex = 0; e.target.reset(); closeModal('reel-create-modal'); saveState(); showToast('Reel published!'); renderReels(); if (window.lucide) window.lucide.createIcons();
+        const vKey = document.getElementById('reel-visual-input').value || 'lotus';
+        const videoUrl = mode === 'video' ? pendingReelVideoUrl : '';
+        try {
+          const data = await spiciApi('/api/reels', {
+            method: 'POST',
+            body: { realm, mode, title, caption, credit, image: 'visual:' + vKey, videoUrl }
+          });
+          applyServerSnapshot(data.state);
+          pendingReelVideoUrl = '';
+          pendingReelVideoFile = null;
+          state.currentReelIndex = 0; e.target.reset(); closeModal('reel-create-modal'); saveState(); showToast('Reel published!'); renderReels(); if (window.lucide) window.lucide.createIcons();
+        } catch (err) { showToast(err.message || 'Could not publish reel.', 'error'); }
       });
 
       // Profile Edit & Q34 DPDP Permanent Account Deletion
-      on('edit-profile-form', 'submit', (e) => {
+      on('edit-profile-form', 'submit', async (e) => {
         e.preventDefault();
         const me = getCurrentUser(); if (!me) return;
-        me.name = document.getElementById('edit-name').value.trim() || me.name;
-        me.focus = document.getElementById('edit-focus').value.trim() || me.focus;
-        me.bio = document.getElementById('edit-bio').value.trim();
-        saveState(); closeModal('edit-profile-modal'); showToast('Profile updated!'); renderAll();
+        const name = document.getElementById('edit-name').value.trim() || me.name;
+        const focus = document.getElementById('edit-focus').value.trim() || me.focus;
+        const bio = document.getElementById('edit-bio').value.trim();
+        try {
+          const data = await spiciApi('/api/auth/profile', { method: 'PUT', body: { name, focus, bio } });
+          applyServerSnapshot(data.state, data.user);
+          saveState(); closeModal('edit-profile-modal'); showToast('Profile updated!'); renderAll();
+        } catch (err) { showToast(err.message || 'Could not update profile.', 'error'); }
       });
 
-      on('confirm-delete-account-btn', 'click', () => {
+      on('confirm-delete-account-btn', 'click', async () => {
         const me = getCurrentUser(); if (!me) return;
-        state.posts = state.posts.filter((p) => p.authorId !== me.id);
-        state.drafts = state.drafts.filter((d) => d.authorId !== me.id);
-        state.users = state.users.filter((u) => u.id !== me.id);
-        state.currentUserId = null;
-        saveState(); closeModal('delete-account-modal'); showToast('Account & personal data permanently deleted.'); switchMode('website', 'home');
+        try {
+          const data = await spiciApi('/api/auth/account', { method: 'DELETE' });
+          applyServerSnapshot(data.state, null);
+          state.currentUserId = null;
+          saveState(); closeModal('delete-account-modal'); showToast('Account & personal data permanently deleted.'); switchMode('website', 'home');
+        } catch (err) { showToast(err.message || 'Could not delete account.', 'error'); }
       });
 
       on('theme-toggle-btn', 'click', () => {
@@ -3785,6 +4077,7 @@
       });
 
       // Multi-page URL hash & query route initialization
+      const initialHash = window.location.hash;
       if (PAGE_KIND !== 'home') {
         state.mode = 'website';
         state.webPage = PAGE_KIND;
@@ -3793,26 +4086,35 @@
           const topicSel = document.getElementById('query-topic');
           if (qp && topicSel) topicSel.value = qp;
         }
-      } else if (window.location.hash === '#signin') {
+      } else if (initialHash === '#signin') {
         state.mode = 'website';
         state.webPage = 'signin';
-      } else if (window.location.hash === '#app') {
-        if (getCurrentUser()) { state.mode = 'app'; state.appViewState = 'workspace'; }
-        else { state.mode = 'website'; state.webPage = 'signin'; }
-      } else if (window.location.hash && window.location.hash.startsWith('#/blogs/')) {
-        window.location.href = 'blog.html' + window.location.hash;
+      } else if (initialHash && initialHash.startsWith('#/blogs/')) {
+        window.location.href = 'blog.html' + initialHash;
         return;
       }
 
-      if (window.location.hash && window.location.hash.startsWith('#/blogs/') && document.getElementById('blog-modal')) {
-        const slug = window.location.hash.replace('#/blogs/', '');
+      if (initialHash && initialHash.startsWith('#/blogs/') && document.getElementById('blog-modal')) {
+        const slug = initialHash.replace('#/blogs/', '');
         const found = state.blogs.find((b) => b.slug === slug || b.id === slug);
-        if (found) { renderAll(); openBlogModal(found.id); return; }
+        if (found) { renderAll(); openBlogModal(found.id); }
       }
 
       renderAll();
-      if (getCloudConfig()) {
-        syncCloudFeedAndReels();
-        setInterval(syncCloudFeedAndReels, 20000);
+
+      // Connect real-time backend session & SSE database stream
+      syncFromBackend({ initialHash });
+      if (typeof window.EventSource === 'function') {
+        sseSource = new EventSource('/api/events');
+        sseSource.onmessage = (evt) => {
+          try {
+            const payload = JSON.parse(evt.data || '{}');
+            if (payload.type === 'connected') return;
+          } catch (e) {}
+          clearTimeout(sseSyncTimer);
+          sseSyncTimer = setTimeout(() => {
+            syncFromBackend({ fromRealtime: true });
+          }, 120);
+        };
       }
     })();
