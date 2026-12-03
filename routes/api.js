@@ -69,14 +69,30 @@ router.get('/state', (req, res) => {
   });
 });
 
-// ── Database Management Overview ────────────────────────────────────────────
+// ── Database Management Overview (masks raw bcrypt hash; private fields require Founder session in prod)
 router.get('/db/overview', (req, res) => {
+  const userUuid = (req.session && req.session.userUuid) || null;
+  const viewer = userUuid ? db.findByUuid(userUuid) : null;
+  const isProd = Boolean(process.env.RENDER || process.env.NODE_ENV === 'production');
+  const includePrivate = !isProd || Boolean(viewer && ['admin', 'founder'].includes(viewer.role));
   return res.json({
     success: true,
-    ...db.getDbOverview(),
+    ...db.getDbOverview(includePrivate),
     liveClients: realtime.getClientCount(),
     serverTime: new Date().toISOString()
   });
+});
+
+// Founder-only downloadable JSON snapshot (all user profiles, posts, media URLs, follow graphs)
+router.get('/admin/backup', requireAdmin, (req, res) => {
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    exportedBy: req.currentUser.username,
+    overview: db.getDbOverview(true),
+    snapshot: db.getFullStateSnapshot(req.currentUser.uuid)
+  };
+  res.setHeader('Content-Disposition', `attachment; filename="spici-backup-${Date.now()}.json"`);
+  return res.json(payload);
 });
 
 // ── Posts CRUD ──────────────────────────────────────────────────────────────
@@ -144,7 +160,7 @@ router.put('/posts/:id', requireAuth, (req, res) => {
 });
 
 router.delete('/posts/:id', requireAuth, (req, res) => {
-  const isAdmin = req.currentUser.role === 'admin' || req.currentUser.uuid === 'shiva_spici';
+  const isAdmin = ['admin', 'founder'].includes(req.currentUser.role) || req.currentUser.uuid === 'shiva_spici';
   const ok = db.deletePost(req.params.id, req.currentUser.uuid, isAdmin);
   if (!ok) {
     return res.status(403).json({ success: false, error: 'Not authorized to delete this post.' });

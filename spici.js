@@ -855,6 +855,18 @@
         return `<span class="flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${esc(user.avatarColor || 'from-amber-400 to-cyan-400')} font-bold text-white ${sizeClass} ${extraClass}">${esc(getInitials(user.name))}</span>`;
       }
 
+      function renderUserBadgeHTML(u, compact = false) {
+        if (!u) return '';
+        const isFirstFounder = u.userNumber === 1 || u.role === 'founder';
+        const founderBadge = isFirstFounder
+          ? (compact
+            ? '<span class="inline-flex items-center gap-0.5 rounded-full bg-amber-100 border border-amber-300 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 shrink-0" title="#1 First User • Founder">👑 #1</span>'
+            : '<span class="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-300 px-2 py-0.5 text-[10px] font-bold text-amber-800 shrink-0">👑 #1 First User</span>')
+          : '';
+        const verifiedTick = u.verified ? '<span class="text-cyan-500 text-xs font-bold shrink-0" title="Verified">✓</span>' : '';
+        return [founderBadge, verifiedTick].filter(Boolean).join(' ');
+      }
+
       function showToast(msg, type) {
         const container = document.getElementById('toast-container');
         if (!container) return;
@@ -1174,7 +1186,7 @@
         const fp = state.posts.find((p) => p.id === state.featuredPostId) || state.posts[0];
         const fBox = document.getElementById('home-featured-reflection');
         if (fp && fBox) {
-          const author = getUserById(fp.authorId) || state.users[0];
+          const author = getUserById(fp.authorId) || state.users[0] || { name: 'Member', username: 'member' };
           const totalReacts = (fp.reactions.resonates.length + fp.reactions.insightful.length + fp.reactions.curious.length);
           fBox.innerHTML = `
             <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -1307,8 +1319,8 @@
         card.innerHTML = `
           <button type="button" data-open-member="${esc(me.id)}" class="flex w-full items-center gap-2.5 text-left">
             ${renderAvatarHTML(me, 'h-9 w-9 text-xs')}
-            <div class="min-w-0">
-              <p class="truncate text-xs font-bold text-white">${esc(me.name)}</p>
+            <div class="min-w-0 flex-1">
+              <p class="flex items-center gap-1.5 truncate text-xs font-bold text-white">${esc(me.name)} ${renderUserBadgeHTML(me, true)}</p>
               <p class="truncate text-[11px] text-slate-400">@${esc(me.username)} • 🔥 ${me.streak || 1}d</p>
             </div>
           </button>
@@ -1322,16 +1334,16 @@
 
       function renderRightRailSuggestions() {
         const me = getCurrentUser();
-        document.getElementById('right-rail-suggestions').innerHTML = state.users
-          .filter((u) => (!me || u.id !== me.id) && !state.blockedUsers.includes(u.id))
+        const others = state.users.filter((u) => (!me || u.id !== me.id) && !state.blockedUsers.includes(u.id));
+        document.getElementById('right-rail-suggestions').innerHTML = others.length ? others
           .map((u) => {
             const followsYou = me && me.followers.includes(u.id);
             return `
               <div class="flex items-center justify-between gap-2">
                 <button type="button" data-open-member="${esc(u.id)}" class="flex min-w-0 items-center gap-2 text-left">
-                  <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${esc(u.avatarColor)} text-[10px] font-bold text-white">${esc(getInitials(u.name))}</div>
+                  ${renderAvatarHTML(u, 'h-8 w-8 text-[10px]')}
                   <div class="min-w-0">
-                    <p class="truncate text-xs font-bold text-white hover:text-amber-300">${esc(u.name)}</p>
+                    <p class="flex items-center gap-1 truncate text-xs font-bold text-white hover:text-amber-300">${esc(u.name)} ${renderUserBadgeHTML(u, true)}</p>
                     <p class="truncate text-[10px] text-slate-400">@${esc(u.username)} ${followsYou ? '<span class="text-amber-300">• Follows you</span>' : ''}</p>
                   </div>
                 </button>
@@ -1339,23 +1351,20 @@
               </div>
             `;
           })
-          .join('');
+          .join('') : '<p class="text-[11px] text-slate-400">Share Spici so other members can join and connect!</p>';
       }
 
       function renderStories() {
         const strip = document.getElementById('stories-strip');
-        if (!Array.isArray(state.stories) || !state.stories.length) {
-          state.stories = [
-            { userId: 'shiva_spici', tag: 'Spirituality', text: '10 minutes of stillness each morning sharpens every decision.', image: VISUALS.mandala, time: '10m' },
-            { userId: 'arjun_quantum', tag: 'Science', text: 'Observing starlight reminds us how vast curiosity can be.', image: VISUALS.observatory, time: '1h' },
-            { userId: 'ananya_cosmos', tag: 'Science', text: 'Slow breathwork calms the nervous system before deep work.', image: VISUALS.lotus, time: '2h' },
-            { userId: 'meera_mind', tag: 'Spirituality', text: 'Gratitude is the simplest daily upgrade.', image: VISUALS.mandala, time: '3h' }
-          ];
+        const stories = Array.isArray(state.stories) ? state.stories : [];
+        if (!stories.length) {
+          strip.innerHTML = '<p class="py-2 text-xs text-slate-400">No stories yet — share the first live story from your Profile (+ Create)!</p>';
+          strip._storiesData = [];
+          return;
         }
-        const stories = state.stories;
         strip.innerHTML = stories
           .map((s, idx) => {
-            const u = getUserById(s.userId) || state.users[0];
+            const u = getUserById(s.userId) || state.users[0] || { name: 'Member', username: 'member', avatarColor: 'from-slate-500 to-slate-400' };
             return `
               <button type="button" data-story-index="${idx}" class="flex shrink-0 flex-col items-center gap-1 w-14">
                 <div class="story-ring rounded-full">
@@ -1387,7 +1396,7 @@
               <button type="button" data-open-member="${esc(author.id)}" class="flex min-w-0 items-center gap-2.5 text-left">
                 ${renderAvatarHTML(author, 'h-9 w-9 text-xs')}
                 <div class="min-w-0">
-                  <p class="truncate text-xs font-bold text-white hover:text-amber-300">${esc(author.name)} ${author.verified ? '<span class="text-cyan-300" title="Verified">✓</span>' : ''}</p>
+                  <p class="flex items-center gap-1 truncate text-xs font-bold text-white hover:text-amber-300">${esc(author.name)} ${renderUserBadgeHTML(author, true)}</p>
                   <p class="truncate text-[11px] text-slate-400">@${esc(author.username)} • ${esc(post.createdAt)} ${post.edited ? '<span class="italic text-slate-500">(edited)</span>' : ''}</p>
                 </div>
               </button>
@@ -1475,9 +1484,9 @@
           btn.className = active ? 'explore-cat-btn rounded-full bg-amber-400 px-3 py-1 text-xs font-bold text-slate-950' : 'explore-cat-btn rounded-full border border-white/10 px-3 py-1 text-xs font-medium text-slate-300';
         });
         const list = state.posts.filter((p) => isPostVisible(p) && (state.exploreFilter === 'All' || String(p.category).includes(state.exploreFilter)));
-        document.getElementById('explore-grid').innerHTML = list
+        document.getElementById('explore-grid').innerHTML = list.length ? list
           .map((p) => {
-            const a = getUserById(p.authorId) || state.users[0];
+            const a = getUserById(p.authorId) || state.users[0] || { name: 'Member', username: 'member' };
             const totalR = p.reactions ? p.reactions.resonates.length + p.reactions.insightful.length + p.reactions.curious.length : 0;
             return `
               <button type="button" data-open-post="${esc(p.id)}" class="surface overflow-hidden rounded-3xl text-left transition hover:border-amber-300/40">
@@ -1490,21 +1499,24 @@
               </button>
             `;
           })
-          .join('');
+          .join('') : '<p class="col-span-full py-6 text-center text-xs text-slate-400">No explore posts yet.</p>';
 
         const me = getCurrentUser();
-        document.getElementById('explore-people-list').innerHTML = state.users
-          .filter((u) => (!me || u.id !== me.id) && !state.blockedUsers.includes(u.id))
+        const directoryUsers = state.users.filter((u) => (!me || u.id !== me.id) && !state.blockedUsers.includes(u.id));
+        document.getElementById('explore-people-list').innerHTML = directoryUsers.length ? directoryUsers
           .map((u) => `
             <div class="flex items-center justify-between gap-2 rounded-2xl bg-[#05070E] p-3 border border-white/[0.06]">
-              <button type="button" data-open-member="${esc(u.id)}" class="min-w-0 text-left">
-                <p class="truncate text-xs font-bold text-white hover:text-amber-300">${esc(u.name)}</p>
-                <p class="truncate text-[11px] text-slate-400">@${esc(u.username)} • ${esc(u.focus)}</p>
+              <button type="button" data-open-member="${esc(u.id)}" class="flex min-w-0 items-center gap-2.5 text-left">
+                ${renderAvatarHTML(u, 'h-8 w-8 text-[10px]')}
+                <div class="min-w-0">
+                  <p class="flex items-center gap-1 truncate text-xs font-bold text-white hover:text-amber-300">${esc(u.name)} ${renderUserBadgeHTML(u, true)}</p>
+                  <p class="truncate text-[11px] text-slate-400">@${esc(u.username)}${u.bio ? ` • ${esc(u.bio)}` : ''}</p>
+                </div>
               </button>
               ${renderFollowButton(u.id, true)}
             </div>
           `)
-          .join('');
+          .join('') : '<p class="col-span-full py-3 text-center text-xs text-slate-400">Invite others to join Spici so you can follow and connect!</p>';
       }
 
       function renderSearch() {
@@ -1553,11 +1565,15 @@
       function renderReels() {
         const filtered = state.reels.filter((r) => state.activeRealm === 'All' || r.realm === state.activeRealm);
         const pool = filtered.length ? filtered : state.reels;
+        if (!pool.length) {
+          document.getElementById('reel-stage').innerHTML = `<div class="surface rounded-3xl p-8 text-center space-y-3"><h3 class="font-display text-lg font-bold text-white">No Reels Shared Yet</h3><p class="text-xs text-slate-400">Open your Profile and tap <strong>+ Create</strong> to publish the very first Spirituality or Science reel.</p></div>`;
+          return;
+        }
         const idx = ((state.currentReelIndex % pool.length) + pool.length) % pool.length;
         state.currentReelIndex = idx;
         const reel = pool[idx];
         if (!Array.isArray(reel.comments)) reel.comments = [];
-        const author = getUserById(reel.authorId) || state.users[0];
+        const author = getUserById(reel.authorId) || state.users[0] || { id: 'x', name: 'Member', username: 'member' };
         const me = getCurrentUser();
         const liked = me && reel.likes.includes(me.id);
 
@@ -1578,7 +1594,7 @@
                 <div class="pointer-events-auto flex items-end justify-between gap-3">
                   <div class="space-y-1.5 flex-1">
                     <div class="flex items-center gap-2">
-                      <button type="button" data-open-member="${esc(author.id)}" class="text-xs font-bold text-white hover:text-amber-300">@${esc(author.username)}</button>
+                      <button type="button" data-open-member="${esc(author.id)}" class="flex items-center gap-1 text-xs font-bold text-white hover:text-amber-300">@${esc(author.username)} ${renderUserBadgeHTML(author, true)}</button>
                       ${renderFollowButton(author.id, true)}
                     </div>
                     <h3 class="font-display text-lg font-bold text-white">${esc(reel.title)}</h3>
@@ -1627,18 +1643,7 @@
           state.dashboardTab = 'posts';
         }
 
-        if (!Array.isArray(state.highlights) || !state.highlights.length) {
-          state.highlights = [
-            { id: 'hl-1', userId: 'global', title: 'Stillness', tag: 'Highlight • Spirituality', text: 'Daily morning silence & breath calibration before opening any device.', image: VISUALS.mandala },
-            { id: 'hl-2', userId: 'global', title: 'Cosmos', tag: 'Highlight • Science', text: 'Favorite notes from astronomy, light spectra, and quantum coherence.', image: VISUALS.observatory },
-            { id: 'hl-3', userId: 'global', title: 'R&D Log', tag: 'Highlight • Spici Lab', text: 'Building human-centered calm tech & Spici AI from India.', image: VISUALS.lotus }
-          ];
-        }
-
-        const userSpecificHighlights = state.highlights.filter((h) => h.userId === profileUser.id);
-        const visibleHighlights = userSpecificHighlights.length
-          ? userSpecificHighlights
-          : state.highlights.filter((h) => h.userId === 'global' || !h.userId);
+        const visibleHighlights = state.highlights.filter((h) => h.userId === profileUser.id);
 
         const profilePosts = state.posts.filter((p) => p.authorId === profileUser.id);
         const profileReels = state.reels.filter((r) => r.authorId === profileUser.id);
@@ -1666,8 +1671,7 @@
                   </button>
                 ` : ''}
                 <h2 class="font-display truncate text-lg font-bold text-white">@${esc(profileUser.username)}</h2>
-                ${(profileUser.userNumber === 1 || profileUser.role === 'founder') ? '<span class="rounded-full bg-amber-100 border border-amber-300 px-2 py-0.5 text-[10px] font-bold text-amber-800">#1 First User</span>' : ''}
-                ${profileUser.verified ? '<span class="text-cyan-300 text-sm" title="Verified">✓</span>' : ''}
+                ${renderUserBadgeHTML(profileUser, false)}
                 <span class="rounded-full bg-amber-400/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">🔥 ${profileUser.streak || 1}d</span>
                 ${followStatus === 'follow-back' ? '<span class="rounded-full bg-cyan-400/15 px-2 py-0.5 text-[10px] font-semibold text-cyan-300">Follows you</span>' : ''}
                 ${followStatus === 'mutual' ? '<span class="rounded-full bg-emerald-400/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">Mutual</span>' : ''}
@@ -1862,11 +1866,11 @@
                 : `<div class="grid gap-4 sm:grid-cols-2">
                     <div class="surface rounded-3xl p-4 space-y-2.5">
                       <h3 class="text-[11px] font-bold uppercase tracking-wider text-amber-300">${isOwnProfile ? '' : `@${esc(profileUser.username)}'s `}Followers (${profileUser.followers.length})</h3>
-                      ${profileUser.followers.map((fid) => { const u = getUserById(fid); return u ? `<div class="flex items-center justify-between gap-2"><button type="button" data-open-member="${esc(u.id)}" class="flex min-w-0 items-center gap-2 text-left">${renderAvatarHTML(u, 'h-6 w-6 text-[9px]')}<span class="truncate text-xs text-white hover:text-amber-300">@${esc(u.username)}</span></button>${renderFollowButton(u.id, true)}</div>` : ''; }).join('') || '<p class="text-xs text-slate-500">No followers yet.</p>'}
+                      ${profileUser.followers.map((fid) => { const u = getUserById(fid); return u ? `<div class="flex items-center justify-between gap-2"><button type="button" data-open-member="${esc(u.id)}" class="flex min-w-0 items-center gap-2 text-left">${renderAvatarHTML(u, 'h-6 w-6 text-[9px]')}<span class="truncate text-xs text-white hover:text-amber-300">@${esc(u.username)}</span>${renderUserBadgeHTML(u, true)}</button>${renderFollowButton(u.id, true)}</div>` : ''; }).join('') || '<p class="text-xs text-slate-500">No followers yet.</p>'}
                     </div>
                     <div class="surface rounded-3xl p-4 space-y-2.5">
                       <h3 class="text-[11px] font-bold uppercase tracking-wider text-cyan-300">${isOwnProfile ? '' : `@${esc(profileUser.username)}'s `}Following (${profileUser.following.length})</h3>
-                      ${profileUser.following.map((fid) => { const u = getUserById(fid); return u ? `<div class="flex items-center justify-between gap-2"><button type="button" data-open-member="${esc(u.id)}" class="flex min-w-0 items-center gap-2 text-left">${renderAvatarHTML(u, 'h-6 w-6 text-[9px]')}<span class="truncate text-xs text-white hover:text-cyan-300">@${esc(u.username)}</span></button>${renderFollowButton(u.id, true)}</div>` : ''; }).join('') || '<p class="text-xs text-slate-500">Not following anyone yet.</p>'}
+                      ${profileUser.following.map((fid) => { const u = getUserById(fid); return u ? `<div class="flex items-center justify-between gap-2"><button type="button" data-open-member="${esc(u.id)}" class="flex min-w-0 items-center gap-2 text-left">${renderAvatarHTML(u, 'h-6 w-6 text-[9px]')}<span class="truncate text-xs text-white hover:text-cyan-300">@${esc(u.username)}</span>${renderUserBadgeHTML(u, true)}</button>${renderFollowButton(u.id, true)}</div>` : ''; }).join('') || '<p class="text-xs text-slate-500">Not following anyone yet.</p>'}
                     </div>
                     ${(isOwnProfile && (state.mutedUsers.length || state.blockedUsers.length)) ? `<div class="sm:col-span-2 surface rounded-3xl p-4 space-y-2"><h3 class="text-[11px] font-bold uppercase tracking-wider text-rose-300">Muted &amp; Blocked Accounts</h3><button type="button" id="clear-safety-lists-btn" class="rounded-full border border-white/15 px-3 py-1 text-xs text-slate-200 hover:border-cyan-400">Reset Muted (${state.mutedUsers.length}) &amp; Blocked (${state.blockedUsers.length})</button></div>` : ''}
                   </div>`
@@ -1880,7 +1884,7 @@
         const box = document.getElementById('admin-panel-content');
         const me = getCurrentUser();
         if (!me || me.role !== 'founder') {
-          box.innerHTML = `<div class="surface rounded-3xl p-6 text-center text-xs text-slate-400">Founder Moderation Panel is restricted to @shiva_spici.</div>`;
+          box.innerHTML = `<div class="surface rounded-3xl p-6 text-center text-xs text-slate-400">Founder Moderation Panel is restricted to the #1 Founder account.</div>`;
           return;
         }
         const totalComments = state.posts.reduce((s, p) => s + p.comments.length, 0);
@@ -1891,11 +1895,12 @@
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 class="font-display text-xl font-bold text-white">Founder Moderation &amp; Impact Panel</h2>
-                <p class="text-xs text-slate-400">Private admin controls for Vanam Shiva Kumar (@shiva_spici)</p>
+                <p class="text-xs text-slate-400">Private admin controls for ${esc(me.name)} (@${esc(me.username)})</p>
               </div>
               <div class="flex items-center gap-2">
+                <a href="/api/admin/backup" target="_blank" class="rounded-full border border-emerald-400/40 bg-emerald-400/15 px-3 py-1 text-[11px] font-bold text-emerald-200 hover:bg-emerald-400/25">Download Backup</a>
                 <a href="db-admin.html" class="rounded-full border border-cyan-400/40 bg-cyan-400/15 px-3 py-1 text-[11px] font-bold text-cyan-200 hover:bg-cyan-400/25">Live DB Console &rarr;</a>
-                <span class="rounded-full bg-amber-400/15 px-3 py-1 text-[10px] font-bold text-amber-300">Founder Only</span>
+                <span class="rounded-full bg-amber-400/15 px-3 py-1 text-[10px] font-bold text-amber-300">👑 #1 Founder</span>
               </div>
             </div>
             <div class="grid grid-cols-2 gap-2.5 text-center sm:grid-cols-4">
@@ -3171,7 +3176,7 @@
           const h = hlId
             ? (state.highlights || []).find((item) => item.id === hlId)
             : (state.highlights || [])[Number(hlBtn.dataset.highlightIndex)];
-          const owner = getUserById(hlBtn.dataset.highlightOwner) || getUserById(h && h.userId) || getCurrentUser() || state.users[0];
+          const owner = getUserById(hlBtn.dataset.highlightOwner) || getUserById(h && h.userId) || getCurrentUser() || state.users[0] || { name: 'Member', username: 'member' };
           if (!h) return;
           document.getElementById('story-modal-img').src = h.image || VISUALS.mandala;
           document.getElementById('story-modal-avatar').textContent = getInitials(owner.name);

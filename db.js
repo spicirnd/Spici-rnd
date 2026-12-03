@@ -1,11 +1,16 @@
 const Database = require('better-sqlite3');
 const bcrypt = require('bcryptjs');
+const fs = require('fs');
 const path = require('path');
 
-const DB_PATH = path.join(__dirname, 'spici_users.db');
+const DB_PATH = process.env.DATABASE_PATH
+  ? path.resolve(process.env.DATABASE_PATH)
+  : path.join(__dirname, 'spici_users.db');
+fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 const db = new Database(DB_PATH);
 
 db.pragma('journal_mode = WAL');
+db.pragma('synchronous = FULL');
 db.pragma('foreign_keys = ON');
 
 // ── Schema Initialization & Migration ─────────────────────────────────────────
@@ -1072,19 +1077,43 @@ module.exports = {
     return db.prepare('DELETE FROM pending_otps WHERE email = ? COLLATE NOCASE').run(email);
   },
 
-  // Database Management Console Overview
-  getDbOverview() {
-    const users = db.prepare(`
+  // Database Management Console Overview (masks raw bcrypt hash; PII restricted when unauthenticated in prod)
+  getDbOverview(includePrivate = true) {
+    const rawUsers = db.prepare(`
       SELECT id, uuid, display_name, username, email, phone, country, city, gender, bio, education, focus, role,
-             avatar_url, password_hash, streak, verified, created_at, updated_at, last_login, is_active
+             avatar_url, streak, verified, created_at, updated_at, last_login, is_active
       FROM users ORDER BY id ASC
     `).all();
+    const users = rawUsers.map((u) => (includePrivate ? {
+      ...u,
+      password_status: 'bcrypt-encrypted'
+    } : {
+      id: u.id,
+      uuid: u.uuid,
+      display_name: u.display_name,
+      username: u.username,
+      email: '🔒 Login as Founder',
+      phone: '🔒',
+      country: u.country || 'India',
+      city: '🔒',
+      gender: u.gender || '',
+      bio: u.bio || '',
+      education: '',
+      focus: u.focus || 'Both',
+      role: u.role,
+      streak: u.streak,
+      verified: u.verified,
+      created_at: u.created_at,
+      last_login: u.last_login,
+      is_active: u.is_active,
+      password_status: 'bcrypt-encrypted'
+    }));
     const loginHistory = db.prepare(`
       SELECT lh.id, lh.action, lh.ip_address, lh.user_agent, lh.logged_at, u.username, u.display_name
       FROM login_history lh
       JOIN users u ON u.id = lh.user_id
       ORDER BY lh.id DESC LIMIT 40
-    `).all();
+    `).all().map((l) => (includePrivate ? l : { ...l, ip_address: '🔒' }));
     const posts = db.prepare('SELECT id, author_id, category, mood, text, date_key, created_at_label FROM posts ORDER BY created_ts DESC LIMIT 40').all();
     const stats = {
       users: db.prepare('SELECT COUNT(*) AS c FROM users').get().c,
@@ -1096,7 +1125,7 @@ module.exports = {
       queries: db.prepare('SELECT COUNT(*) AS c FROM queries').get().c,
       pendingOtps: db.prepare('SELECT COUNT(*) AS c FROM pending_otps WHERE expires_ts >= ?').get(Date.now()).c
     };
-    return { users, loginHistory, posts, stats };
+    return { users, loginHistory, posts, stats, adminAuthorized: Boolean(includePrivate) };
   },
 
   close() {

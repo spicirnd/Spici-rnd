@@ -28,6 +28,9 @@
         <span id="live-clients-badge" class="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs text-slate-300">
           0 live tabs
         </span>
+        <a id="backup-btn" href="/api/admin/backup" target="_blank" class="hidden rounded-xl border border-emerald-400/35 bg-emerald-400/10 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-400/20">
+          Backup JSON
+        </a>
         <button id="refresh-btn" type="button" class="rounded-xl bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:brightness-110">
           Refresh Now
         </button>
@@ -70,10 +73,14 @@
 
     <!-- Users Table -->
     <section class="rounded-3xl border border-white/10 bg-white/[0.03] p-5">
+      <div id="admin-auth-notice" class="hidden mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/30 bg-amber-400/10 px-4 py-2.5 text-xs text-amber-200">
+        <span>Private emails, phone numbers, and city details are protected. Log in as Founder on Spici to inspect full records.</span>
+        <a href="index.html#signin" class="rounded-full bg-amber-400 px-3 py-1 text-[11px] font-bold text-slate-950">Login as Founder &rarr;</a>
+      </div>
       <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 class="text-base font-bold text-white">Registered Users (`users` table)</h2>
-          <p class="text-xs text-slate-400">Passwords are encrypted with bcrypt before saving to SQLite. New registrations appear immediately.</p>
+          <p class="text-xs text-slate-400">Passwords are encrypted with bcrypt one-way hashing (`bcrypt-encrypted`) and never exposed over HTTP. New signups sync immediately.</p>
         </div>
         <input id="user-filter" type="search" placeholder="Filter by username, name, or email..." class="w-full max-w-xs rounded-xl border border-white/10 bg-[#060913] px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
       </div>
@@ -161,6 +168,10 @@
         document.getElementById('stat-queries').textContent = stats.queries ?? 0;
         document.getElementById('live-clients-badge').textContent = `${data.liveClients ?? 0} live streams`;
         document.getElementById('last-sync-note').textContent = `Last synced: ${new Date().toLocaleTimeString()}`;
+        const authNotice = document.getElementById('admin-auth-notice');
+        if (authNotice) authNotice.classList.toggle('hidden', data.adminAuthorized !== false);
+        const backupBtn = document.getElementById('backup-btn');
+        if (backupBtn) backupBtn.classList.toggle('hidden', data.adminAuthorized === false);
 
         const q = (document.getElementById('user-filter').value || '').trim().toLowerCase();
         const users = (data.users || []).filter((u) => {
