@@ -1,3 +1,7 @@
+const DATABASE_URL = String(process.env.DATABASE_URL || '').trim();
+if (DATABASE_URL) {
+  module.exports = require('./db-pg').createPgDb(DATABASE_URL);
+} else {
 const Database = require('better-sqlite3');
 const bcrypt = require('bcryptjs');
 const fs = require('fs');
@@ -567,7 +571,7 @@ if (process.env.SEED_DEMO === 'true') {
 }
 
 // ── Query & Mutation Exports ──────────────────────────────────────────────────
-module.exports = {
+const sqliteApi = {
   db,
   getDateKeyOffset,
   formatUserForClient,
@@ -1132,3 +1136,19 @@ module.exports = {
     db.close();
   }
 };
+
+const SYNC_HELPERS = new Set(['getDateKeyOffset', 'formatUserForClient']);
+const exported = {
+  isCloud: false,
+  pool: null,
+  init: async () => {},
+  db
+};
+for (const [k, v] of Object.entries(sqliteApi)) {
+  if (k === 'db') continue;
+  exported[k] = (typeof v === 'function' && !SYNC_HELPERS.has(k))
+    ? async (...args) => sqliteApi[k](...args)
+    : v;
+}
+module.exports = exported;
+}

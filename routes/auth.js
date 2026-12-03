@@ -82,21 +82,21 @@ router.post('/register', async (req, res) => {
       });
     }
 
-    if (db.findByUsername(rawUsername)) {
+    if (await db.findByUsername(rawUsername)) {
       return res.status(409).json({
         success: false,
         error: 'That username is already taken. Try logging in or choose another username.'
       });
     }
 
-    if (db.findByEmail(rawEmail)) {
+    if (await db.findByEmail(rawEmail)) {
       return res.status(409).json({
         success: false,
         error: 'That email is already registered. Please login instead.'
       });
     }
 
-    if (db.findByPhone(phone)) {
+    if (await db.findByPhone(phone)) {
       return res.status(409).json({
         success: false,
         error: 'That mobile number is already registered. Please login instead.'
@@ -123,7 +123,7 @@ router.post('/register', async (req, res) => {
       avatar_url: avatarUrl
     };
 
-    db.savePendingOtp({
+    await db.savePendingOtp({
       email: rawEmail,
       username: rawUsername,
       otp_hash,
@@ -140,7 +140,7 @@ router.post('/register', async (req, res) => {
         otp
       });
     } catch (mailErr) {
-      db.deletePendingOtp(rawEmail);
+      await db.deletePendingOtp(rawEmail);
       console.error('SMTP delivery error:', mailErr);
       return res.status(502).json({
         success: false,
@@ -190,7 +190,7 @@ router.post('/register/verify-otp', async (req, res) => {
       });
     }
 
-    const pending = db.getPendingOtpByEmail(rawEmail);
+    const pending = await db.getPendingOtpByEmail(rawEmail);
     if (!pending) {
       return res.status(400).json({
         success: false,
@@ -198,8 +198,8 @@ router.post('/register/verify-otp', async (req, res) => {
       });
     }
 
-    if (Date.now() > pending.expires_ts) {
-      db.deletePendingOtp(rawEmail);
+    if (Date.now() > Number(pending.expires_ts)) {
+      await db.deletePendingOtp(rawEmail);
       return res.status(400).json({
         success: false,
         error: 'This OTP has expired. Please request a new OTP.'
@@ -215,7 +215,7 @@ router.post('/register/verify-otp', async (req, res) => {
 
     const isMatch = await bcrypt.compare(rawOtp, pending.otp_hash);
     if (!isMatch) {
-      db.incrementOtpAttempts(rawEmail);
+      await db.incrementOtpAttempts(rawEmail);
       const remaining = Math.max(0, OTP_MAX_ATTEMPTS - 1 - pending.attempts);
       return res.status(400).json({
         success: false,
@@ -227,16 +227,16 @@ router.post('/register/verify-otp', async (req, res) => {
 
     const payload = JSON.parse(pending.payload_json);
 
-    if (db.findByUsername(payload.username)) {
-      db.deletePendingOtp(rawEmail);
+    if (await db.findByUsername(payload.username)) {
+      await db.deletePendingOtp(rawEmail);
       return res.status(409).json({
         success: false,
         error: 'That username was claimed while verifying. Please register with another username.'
       });
     }
 
-    if (db.findByEmail(payload.email)) {
-      db.deletePendingOtp(rawEmail);
+    if (await db.findByEmail(payload.email)) {
+      await db.deletePendingOtp(rawEmail);
       return res.status(409).json({
         success: false,
         error: 'This email is already registered. Please login.'
@@ -245,9 +245,9 @@ router.post('/register/verify-otp', async (req, res) => {
 
     const uuid = 'u_' + uuidv4().replace(/-/g, '').slice(0, 12);
     const avatar_color = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)];
-    const isFirstUser = db.getUserCount() === 0;
+    const isFirstUser = (await db.getUserCount()) === 0;
 
-    db.createUser({
+    await db.createUser({
       uuid,
       username: payload.username,
       email: payload.email,
@@ -269,11 +269,11 @@ router.post('/register/verify-otp', async (req, res) => {
       followers_json: '[]'
     });
 
-    db.deletePendingOtp(rawEmail);
+    await db.deletePendingOtp(rawEmail);
 
-    const user = db.findByUuid(uuid);
-    db.updateLastLogin(user.id);
-    db.logLogin(user.id, 'register', req.ip, req.headers['user-agent'] || '');
+    const user = await db.findByUuid(uuid);
+    await db.updateLastLogin(user.id);
+    await db.logLogin(user.id, 'register', req.ip, req.headers['user-agent'] || '');
 
     req.session.userUuid = user.uuid;
 
@@ -287,7 +287,7 @@ router.post('/register/verify-otp', async (req, res) => {
       success: true,
       message: `Email verified! Welcome to Spici, ${user.display_name}!`,
       user: db.formatUserForClient(user, true),
-      state: db.getFullStateSnapshot(user.uuid)
+      state: await db.getFullStateSnapshot(user.uuid)
     });
   } catch (err) {
     console.error('Verify OTP error:', err);
@@ -306,7 +306,7 @@ router.post('/register/resend-otp', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Email is required to resend OTP.' });
     }
 
-    const pending = db.getPendingOtpByEmail(rawEmail);
+    const pending = await db.getPendingOtpByEmail(rawEmail);
     if (!pending) {
       return res.status(404).json({
         success: false,
@@ -319,7 +319,7 @@ router.post('/register/resend-otp', async (req, res) => {
     const otp_hash = await bcrypt.hash(otp, 8);
     const expires_ts = Date.now() + OTP_TTL_MS;
 
-    db.savePendingOtp({
+    await db.savePendingOtp({
       email: rawEmail,
       username: payload.username,
       otp_hash,
@@ -373,7 +373,7 @@ router.post('/login', async (req, res) => {
       });
     }
 
-    const user = db.findByLogin(rawLogin);
+    const user = await db.findByLogin(rawLogin);
     if (!user) {
       return res.status(401).json({
         success: false,
@@ -396,8 +396,8 @@ router.post('/login', async (req, res) => {
       });
     }
 
-    db.updateLastLogin(user.id);
-    db.logLogin(user.id, 'login', req.ip, req.headers['user-agent'] || '');
+    await db.updateLastLogin(user.id);
+    await db.logLogin(user.id, 'login', req.ip, req.headers['user-agent'] || '');
 
     req.session.userUuid = user.uuid;
     if (req.session.cookie) {
@@ -415,12 +415,12 @@ router.post('/login', async (req, res) => {
 
     realtime.broadcast('sync', { event: 'login', username: user.username, uuid: user.uuid });
 
-    const fresh = db.findByUuid(user.uuid);
+    const fresh = await db.findByUuid(user.uuid);
     return res.json({
       success: true,
       message: `Welcome back, ${fresh.display_name}!`,
       user: db.formatUserForClient(fresh, true),
-      state: db.getFullStateSnapshot(fresh.uuid)
+      state: await db.getFullStateSnapshot(fresh.uuid)
     });
   } catch (err) {
     console.error('Login error:', err);
@@ -432,32 +432,36 @@ router.post('/login', async (req, res) => {
 });
 
 // ── GET /api/auth/suggest-usernames?name=... ────────────────────────────────
-router.get('/suggest-usernames', (req, res) => {
-  const rawName = String(req.query.name || '').trim().toLowerCase();
-  const words = rawName.replace(/[^a-z0-9\s]+/g, ' ').trim().split(/\s+/).filter(Boolean);
-  if (!words.length) return res.json({ success: true, suggestions: [] });
+router.get('/suggest-usernames', async (req, res) => {
+  try {
+    const rawName = String(req.query.name || '').trim().toLowerCase();
+    const words = rawName.replace(/[^a-z0-9\s]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return res.json({ success: true, suggestions: [] });
 
-  const first = words[0];
-  const last = words.length > 1 ? words[words.length - 1] : '';
-  const joined = words.join('');
-  const snake = words.join('_');
-  const pool = [];
-  if (joined.length >= 3) pool.push(joined);
-  if (snake.length >= 3 && snake !== joined) pool.push(snake);
-  if (first.length >= 3 && last) pool.push(`${last}_${first}`);
-  if (first.length >= 2) {
-    pool.push(`${snake}_spici`, `${first}_rnd`, `${joined}26`, `${snake}99`, `${first}_${Math.floor(100 + Math.random() * 900)}`);
-  }
-
-  const unique = [];
-  for (const cand of pool) {
-    const clean = cand.replace(/[^a-z0-9_]/g, '').slice(0, 24);
-    if (clean.length >= 3 && !unique.includes(clean) && !db.findByUsername(clean)) {
-      unique.push(clean);
-      if (unique.length >= 4) break;
+    const first = words[0];
+    const last = words.length > 1 ? words[words.length - 1] : '';
+    const joined = words.join('');
+    const snake = words.join('_');
+    const pool = [];
+    if (joined.length >= 3) pool.push(joined);
+    if (snake.length >= 3 && snake !== joined) pool.push(snake);
+    if (first.length >= 3 && last) pool.push(`${last}_${first}`);
+    if (first.length >= 2) {
+      pool.push(`${snake}_spici`, `${first}_rnd`, `${joined}26`, `${snake}99`, `${first}_${Math.floor(100 + Math.random() * 900)}`);
     }
+
+    const unique = [];
+    for (const cand of pool) {
+      const clean = cand.replace(/[^a-z0-9_]/g, '').slice(0, 24);
+      if (clean.length >= 3 && !unique.includes(clean) && !(await db.findByUsername(clean))) {
+        unique.push(clean);
+        if (unique.length >= 4) break;
+      }
+    }
+    return res.json({ success: true, suggestions: unique });
+  } catch (err) {
+    return res.status(500).json({ success: false, suggestions: [] });
   }
-  return res.json({ success: true, suggestions: unique });
 });
 
 // ── POST /api/auth/forgot-password ──────────────────────────────────────────
@@ -467,7 +471,7 @@ router.post('/forgot-password', async (req, res) => {
     if (!rawLogin) {
       return res.status(400).json({ success: false, error: 'Please enter your username, email ID, or mobile number.' });
     }
-    const user = db.findByLogin(rawLogin);
+    const user = await db.findByLogin(rawLogin);
     if (!user) {
       return res.status(404).json({ success: false, error: 'No account found matching that username, email ID, or mobile number.' });
     }
@@ -477,7 +481,7 @@ router.post('/forgot-password', async (req, res) => {
     const expires_ts = Date.now() + OTP_TTL_MS;
     const resetKey = `reset:${user.email.toLowerCase()}`;
 
-    db.savePendingOtp({
+    await db.savePendingOtp({
       email: resetKey,
       username: `reset_${user.username}`,
       otp_hash,
@@ -525,48 +529,48 @@ router.post('/reset-password', async (req, res) => {
       return res.status(400).json({ success: false, error: 'New password must be at least 8 characters.' });
     }
 
-    const user = db.findByLogin(rawLogin);
+    const user = await db.findByLogin(rawLogin);
     if (!user) {
       return res.status(404).json({ success: false, error: 'Account not found.' });
     }
 
     const resetKey = `reset:${user.email.toLowerCase()}`;
-    const pending = db.getPendingOtpByEmail(resetKey);
+    const pending = await db.getPendingOtpByEmail(resetKey);
     if (!pending) {
       return res.status(400).json({ success: false, error: 'Reset session expired or not found. Please request a new OTP.' });
     }
     if (Date.now() > Number(pending.expires_ts)) {
-      db.deletePendingOtp(resetKey);
+      await db.deletePendingOtp(resetKey);
       return res.status(400).json({ success: false, error: 'OTP expired. Please request a new reset OTP.' });
     }
     if (pending.attempts >= OTP_MAX_ATTEMPTS) {
-      db.deletePendingOtp(resetKey);
+      await db.deletePendingOtp(resetKey);
       return res.status(429).json({ success: false, error: 'Too many invalid attempts. Please request a new OTP.' });
     }
 
     const validOtp = await bcrypt.compare(otp, pending.otp_hash);
     if (!validOtp) {
-      db.incrementOtpAttempts(resetKey);
+      await db.incrementOtpAttempts(resetKey);
       return res.status(400).json({ success: false, error: 'Incorrect OTP code. Please try again.' });
     }
 
     const newHash = await bcrypt.hash(newPassword, 10);
-    db.updatePassword(user.uuid, newHash);
-    db.deletePendingOtp(resetKey);
-    db.updateLastLogin(user.id);
-    db.logLogin(user.id, 'reset_password', req.ip, req.headers['user-agent'] || '');
+    await db.updatePassword(user.uuid, newHash);
+    await db.deletePendingOtp(resetKey);
+    await db.updateLastLogin(user.id);
+    await db.logLogin(user.id, 'reset_password', req.ip, req.headers['user-agent'] || '');
 
     req.session.userUuid = user.uuid;
     await new Promise((resolve, reject) => {
       req.session.save((err) => (err ? reject(err) : resolve()));
     });
 
-    const fresh = db.findByUuid(user.uuid);
+    const fresh = await db.findByUuid(user.uuid);
     return res.json({
       success: true,
       message: 'Password updated! Logged in cleanly.',
       user: db.formatUserForClient(fresh, true),
-      state: db.getFullStateSnapshot(fresh.uuid)
+      state: await db.getFullStateSnapshot(fresh.uuid)
     });
   } catch (err) {
     console.error('Reset password error:', err);
@@ -575,82 +579,97 @@ router.post('/reset-password', async (req, res) => {
 });
 
 // ── GET /api/auth/me ────────────────────────────────────────────────────────
-router.get('/me', (req, res) => {
-  if (!req.session || !req.session.userUuid) {
-    return res.json({ success: false, user: null });
+router.get('/me', async (req, res) => {
+  try {
+    if (!req.session || !req.session.userUuid) {
+      return res.json({ success: false, user: null });
+    }
+    const user = await db.findByUuid(req.session.userUuid);
+    if (!user || !user.is_active) {
+      req.session.userUuid = null;
+      return res.json({ success: false, user: null });
+    }
+    return res.json({
+      success: true,
+      user: db.formatUserForClient(user, true)
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, user: null, error: 'Session lookup failed.' });
   }
-  const user = db.findByUuid(req.session.userUuid);
-  if (!user || !user.is_active) {
-    req.session.userUuid = null;
-    return res.json({ success: false, user: null });
-  }
-  return res.json({
-    success: true,
-    user: db.formatUserForClient(user, true)
-  });
 });
 
 // ── POST /api/auth/logout ───────────────────────────────────────────────────
-router.post('/logout', (req, res) => {
-  const uuid = req.session && req.session.userUuid;
-  if (uuid) {
-    const user = db.findByUuid(uuid);
-    if (user) {
-      db.logLogin(user.id, 'logout', req.ip, req.headers['user-agent'] || '');
-      realtime.broadcast('sync', { event: 'logout', username: user.username });
+router.post('/logout', async (req, res) => {
+  try {
+    const uuid = req.session && req.session.userUuid;
+    if (uuid) {
+      const user = await db.findByUuid(uuid);
+      if (user) {
+        await db.logLogin(user.id, 'logout', req.ip, req.headers['user-agent'] || '');
+        realtime.broadcast('sync', { event: 'logout', username: user.username });
+      }
     }
-  }
-  req.session.destroy((err) => {
-    if (err) {
-      return res.status(500).json({ success: false, error: 'Failed to sign out.' });
-    }
+    await new Promise((resolve, reject) => {
+      req.session.destroy((err) => (err ? reject(err) : resolve()));
+    });
     res.clearCookie('connect.sid');
     return res.json({ success: true, message: 'Signed out successfully.' });
-  });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: 'Failed to sign out.' });
+  }
 });
 
 // ── PUT /api/auth/profile ───────────────────────────────────────────────────
-router.put('/profile', (req, res) => {
-  if (!req.session || !req.session.userUuid) {
-    return res.status(401).json({ success: false, error: 'Please login first.' });
+router.put('/profile', async (req, res) => {
+  try {
+    if (!req.session || !req.session.userUuid) {
+      return res.status(401).json({ success: false, error: 'Please login first.' });
+    }
+    const updated = await db.updateProfile(req.session.userUuid, {
+      display_name: req.body.name !== undefined ? String(req.body.name).trim() : req.body.display_name,
+      focus: req.body.focus !== undefined ? String(req.body.focus).trim() : undefined,
+      bio: req.body.bio !== undefined ? String(req.body.bio).trim() : undefined,
+      gender: req.body.gender !== undefined ? String(req.body.gender).trim() : undefined,
+      country: req.body.country !== undefined ? String(req.body.country).trim() : undefined,
+      city: req.body.city !== undefined ? String(req.body.city).trim() : undefined,
+      education: req.body.education !== undefined ? String(req.body.education).trim() : undefined,
+      avatar_url: req.body.avatarUrl !== undefined ? String(req.body.avatarUrl) : undefined
+    });
+    if (!updated) {
+      return res.status(404).json({ success: false, error: 'User not found.' });
+    }
+    realtime.broadcast('sync', { event: 'profile_updated', uuid: updated.uuid });
+    return res.json({
+      success: true,
+      user: db.formatUserForClient(updated, true),
+      state: await db.getFullStateSnapshot(updated.uuid)
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: 'Failed to update profile.' });
   }
-  const updated = db.updateProfile(req.session.userUuid, {
-    display_name: req.body.name !== undefined ? String(req.body.name).trim() : req.body.display_name,
-    focus: req.body.focus !== undefined ? String(req.body.focus).trim() : undefined,
-    bio: req.body.bio !== undefined ? String(req.body.bio).trim() : undefined,
-    gender: req.body.gender !== undefined ? String(req.body.gender).trim() : undefined,
-    country: req.body.country !== undefined ? String(req.body.country).trim() : undefined,
-    city: req.body.city !== undefined ? String(req.body.city).trim() : undefined,
-    education: req.body.education !== undefined ? String(req.body.education).trim() : undefined,
-    avatar_url: req.body.avatarUrl !== undefined ? String(req.body.avatarUrl) : undefined
-  });
-  if (!updated) {
-    return res.status(404).json({ success: false, error: 'User not found.' });
-  }
-  realtime.broadcast('sync', { event: 'profile_updated', uuid: updated.uuid });
-  return res.json({
-    success: true,
-    user: db.formatUserForClient(updated, true),
-    state: db.getFullStateSnapshot(updated.uuid)
-  });
 });
 
 // ── DELETE /api/auth/account ────────────────────────────────────────────────
-router.delete('/account', (req, res) => {
-  if (!req.session || !req.session.userUuid) {
-    return res.status(401).json({ success: false, error: 'Please sign in first.' });
-  }
-  const uuid = req.session.userUuid;
-  const user = db.findByUuid(uuid);
-  if (!user) {
-    return res.status(404).json({ success: false, error: 'Account not found.' });
-  }
-  db.deleteUserByUuid(uuid);
-  req.session.destroy(() => {
+router.delete('/account', async (req, res) => {
+  try {
+    if (!req.session || !req.session.userUuid) {
+      return res.status(401).json({ success: false, error: 'Please sign in first.' });
+    }
+    const uuid = req.session.userUuid;
+    const user = await db.findByUuid(uuid);
+    if (!user) {
+      return res.status(404).json({ success: false, error: 'Account not found.' });
+    }
+    await db.deleteUserByUuid(uuid);
+    await new Promise((resolve) => {
+      req.session.destroy(() => resolve());
+    });
     res.clearCookie('connect.sid');
     realtime.broadcast('sync', { event: 'account_deleted', uuid });
-    return res.json({ success: true, state: db.getFullStateSnapshot(null) });
-  });
+    return res.json({ success: true, state: await db.getFullStateSnapshot(null) });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: 'Failed to delete account.' });
+  }
 });
 
 module.exports = router;

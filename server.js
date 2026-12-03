@@ -9,12 +9,15 @@ const apiRoutes = require('./routes/api');
 
 const app = express();
 const PORT = process.env.PORT || 8080;
+if (process.env.RENDER || db.isCloud) {
+  app.set('trust proxy', 1);
+}
 
 // ── Middleware ──────────────────────────────────────────────────────────────
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 
-app.use(session({
+const sessionConfig = {
   secret: process.env.SESSION_SECRET || 'spici-rnd-realtime-session-2026',
   resave: false,
   saveUninitialized: false,
@@ -23,7 +26,16 @@ app.use(session({
     httpOnly: true,
     sameSite: 'lax'
   }
-}));
+};
+if (db.isCloud && db.pool) {
+  const PgSession = require('connect-pg-simple')(session);
+  sessionConfig.store = new PgSession({
+    pool: db.pool,
+    tableName: 'user_sessions',
+    createTableIfMissing: true
+  });
+}
+app.use(session(sessionConfig));
 
 // ── API Routes ──────────────────────────────────────────────────────────────
 app.use('/api/auth', authRoutes);
@@ -49,20 +61,28 @@ app.use('/api', (req, res) => {
 });
 
 // ── Start Server ────────────────────────────────────────────────────────────
-const server = app.listen(PORT, () => {
-  console.log('');
-  console.log('  Spici R&D Real-Time Server is LIVE');
-  console.log(`  URL: http://localhost:${PORT}`);
-  console.log(`  DB Console: http://localhost:${PORT}/db-admin.html`);
-  console.log('  SQLite Database: spici_users.db (connected & seeded)');
-  console.log(`  Email OTP Mode: ${mailer.getModeLabel ? mailer.getModeLabel() : (mailer.isSmtpConfigured() ? 'Live SMTP (.env configured)' : 'Ethereal/Sandbox Fallback')}`);
-  console.log('  Realtime SSE Stream: /api/events');
-  console.log('');
-});
-
-process.on('SIGINT', () => {
-  server.close(() => {
-    db.close();
-    process.exit(0);
+async function startServer() {
+  await db.init();
+  const server = app.listen(PORT, () => {
+    console.log('');
+    console.log('  Spici R&D Real-Time Server is LIVE');
+    console.log(`  URL: http://localhost:${PORT}`);
+    console.log(`  DB Console: http://localhost:${PORT}/db-admin.html`);
+    console.log(`  Database: ${db.isCloud ? 'Cloud PostgreSQL (persistent across deploys)' : 'SQLite spici_users.db (local)'}`);
+    console.log(`  Email OTP Mode: ${mailer.getModeLabel ? mailer.getModeLabel() : (mailer.isSmtpConfigured() ? 'Live SMTP (.env configured)' : 'Ethereal/Sandbox Fallback')}`);
+    console.log('  Realtime SSE Stream: /api/events');
+    console.log('');
   });
+
+  process.on('SIGINT', () => {
+    server.close(async () => {
+      await db.close();
+      process.exit(0);
+    });
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Fatal server startup error:', err);
+  process.exit(1);
 });
