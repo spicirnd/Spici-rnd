@@ -2,6 +2,10 @@ const nodemailer = require('nodemailer');
 
 let cachedEtherealAccount = null;
 
+function isBrevoConfigured() {
+  return Boolean(String(process.env.BREVO_API_KEY || '').trim());
+}
+
 function isResendConfigured() {
   return Boolean(String(process.env.RESEND_API_KEY || '').trim());
 }
@@ -13,19 +17,28 @@ function hasSmtpCredentials() {
   );
 }
 
+function isProductionRuntime() {
+  if (String(process.env.ALLOW_SANDBOX_OTP || '').toLowerCase() === 'true') return false;
+  return Boolean(process.env.RENDER || process.env.NODE_ENV === 'production');
+}
+
 function isSmtpConfigured() {
-  return isResendConfigured() || hasSmtpCredentials();
+  return isBrevoConfigured() || hasSmtpCredentials() || isResendConfigured();
 }
 
 function getModeLabel() {
+  if (isBrevoConfigured()) {
+    const fromEmail = String(process.env.BREVO_FROM_EMAIL || process.env.SMTP_USER || 'spicirnd@gmail.com').trim();
+    return `Live Brevo HTTPS API (from: ${fromEmail})`;
+  }
+  if (hasSmtpCredentials()) {
+    return `Live SMTP (${String(process.env.SMTP_USER).trim()})`;
+  }
   if (isResendConfigured()) {
     const from = String(process.env.RESEND_FROM || 'Spici R&D <onboarding@resend.dev>').trim();
     return `Live Resend API (.env configured, from: ${from})`;
   }
-  if (hasSmtpCredentials()) {
-    return 'Live SMTP (.env configured)';
-  }
-  return 'Ethereal/Sandbox Fallback (add RESEND_API_KEY or SMTP_USER & SMTP_PASS in .env)';
+  return 'Ethereal/Sandbox Fallback (add BREVO_API_KEY, SMTP_USER & SMTP_PASS, or RESEND_API_KEY in .env)';
 }
 
 function buildOtpHtml({ displayName, username, otp }) {
@@ -61,8 +74,90 @@ async function sendRegistrationOtp({ toEmail, displayName, username, otp }) {
   const subject = `${otp} is your Spici R&D verification code`;
   const text = `${otp} is your Spici R&D verification OTP code (valid for 10 minutes).\n\nHello ${displayName || username},\nCopy and paste ${otp} on the Verification screen to verify your email and open your Spici Feed.\n\n— Spici R&D (India)`;
   const html = buildOtpHtml({ displayName, username, otp });
+  let lastDiagnosticError = '';
 
-  // 1. Live Resend API Mode (RESEND_API_KEY configured in .env)
+  // 1. Live Brevo HTTPS REST API (Port 443, works on Render Free Tier from verified Gmail without custom domain)
+  if (isBrevoConfigured()) {
+    const brevoKey = String(process.env.BREVO_API_KEY).trim();
+    const senderEmail = String(process.env.BREVO_FROM_EMAIL || process.env.SMTP_USER || 'spicirnd@gmail.com').trim();
+    const senderName = String(process.env.BREVO_FROM_NAME || 'Spici R&D').trim();
+    const resp = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'api-key': brevoKey,
+        'Content-Type': 'application/json',
+        accept: 'application/json'
+      },
+      body: JSON.stringify({
+        sender: { name: senderName, email: senderEmail },
+        to: [{ email: toEmail, name: displayName || username || toEmail }],
+        subject,
+        htmlContent: html,
+        textContent: text
+      })
+    });
+    const resJson = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      throw new Error(resJson.message || `Brevo HTTP ${resp.status}`);
+    }
+    console.log(`[MAILER:BREVO] OTP email delivered to ${toEmail} (messageId: ${resJson.messageId || 'ok'})`);
+    return {
+      deliveryMode: 'smtp',
+      provider: 'brevo',
+      sentTo: toEmail,
+      messageId: resJson.messageId || ''
+    };
+  }
+
+  // 2. Live SMTP Mode (Gmail / Custom SMTP — tries configured port, then 587 STARTTLS fallback)
+  if (hasSmtpCredentials()) {
+    const host = String(process.env.SMTP_HOST || 'smtp.gmail.com').trim();
+    const primaryPort = Number(process.env.SMTP_PORT || 465);
+    const user = String(process.env.SMTP_USER).trim();
+    const pass = String(process.env.SMTP_PASS).replace(/\s+/g, '');
+    const from = String(process.env.SMTP_FROM || `Spici R&D <${user}>`).trim();
+
+    const portsToTry = process.env.SMTP_PORT ? [primaryPort] : [465, 587];
+    let smtpError = null;
+    for (const port of portsToTry) {
+      const secure = process.env.SMTP_SECURE !== undefined
+        ? String(process.env.SMTP_SECURE).toLowerCase() === 'true'
+        : port === 465;
+      try {
+        const transporter = nodemailer.createTransport({
+          host,
+          port,
+          secure,
+          auth: { user, pass },
+          connectionTimeout: 7000,
+          greetingTimeout: 7000,
+          socketTimeout: 8000
+        });
+        const info = await transporter.sendMail({
+          from,
+          to: toEmail,
+          subject,
+          text,
+          html
+        });
+        console.log(`[MAILER:SMTP] OTP email delivered to ${toEmail} on port ${port} (messageId: ${info.messageId})`);
+        return {
+          deliveryMode: 'smtp',
+          provider: 'smtp',
+          sentTo: toEmail,
+          messageId: info.messageId
+        };
+      } catch (err) {
+        smtpError = err;
+        console.warn(`[MAILER:SMTP] Port ${port} failed for ${toEmail}: ${err.message}`);
+      }
+    }
+    throw new Error(smtpError ? `SMTP delivery failed: ${smtpError.message}` : 'SMTP delivery failed.');
+  } else if (String(process.env.SMTP_PASS || '').trim() && !String(process.env.SMTP_USER || '').trim()) {
+    lastDiagnosticError = 'SMTP_USER is missing in Environment Variables (set SMTP_USER=spicirnd@gmail.com alongside SMTP_PASS).';
+  }
+
+  // 3. Live Resend API Mode (RESEND_API_KEY configured in .env)
   if (isResendConfigured()) {
     const apiKey = String(process.env.RESEND_API_KEY).trim();
     const from = String(process.env.RESEND_FROM || 'Spici R&D <onboarding@resend.dev>').trim();
@@ -94,12 +189,12 @@ async function sendRegistrationOtp({ toEmail, displayName, username, otp }) {
         };
       }
       const errMsg = resJson.message || `Resend HTTP ${resp.status}`;
-      // On Resend unverified-domain / test-recipient restriction, fall back to Ethereal/Sandbox cleanly
       const isResendSandboxRestriction =
         (resp.status === 403 || resp.status === 422) &&
         /testing emails|testing email address|verify a domain/i.test(errMsg);
       if (isResendSandboxRestriction) {
         console.warn(`[MAILER:RESEND] Sandbox restriction for ${toEmail}: ${errMsg}`);
+        lastDiagnosticError = errMsg;
       } else {
         throw new Error(errMsg);
       }
@@ -110,44 +205,15 @@ async function sendRegistrationOtp({ toEmail, displayName, username, otp }) {
     }
   }
 
-  // 2. Live SMTP Mode (Gmail, Outlook, Custom SMTP configured in .env)
-  if (hasSmtpCredentials()) {
-    const host = String(process.env.SMTP_HOST || 'smtp.gmail.com').trim();
-    const port = Number(process.env.SMTP_PORT || 465);
-    const secure = process.env.SMTP_SECURE !== undefined
-      ? String(process.env.SMTP_SECURE).toLowerCase() === 'true'
-      : port === 465;
-    const user = String(process.env.SMTP_USER).trim();
-    const pass = String(process.env.SMTP_PASS).replace(/\s+/g, '');
-    const from = String(process.env.SMTP_FROM || `Spici R&D <${user}>`).trim();
-
-    const transporter = nodemailer.createTransport({
-      host,
-      port,
-      secure,
-      auth: { user, pass },
-      connectionTimeout: 10000,
-      greetingTimeout: 10000,
-      socketTimeout: 10000
-    });
-
-    const info = await transporter.sendMail({
-      from,
-      to: toEmail,
-      subject,
-      text,
-      html
-    });
-
-    console.log(`[MAILER] Real SMTP OTP email sent to ${toEmail} (messageId: ${info.messageId})`);
-    return {
-      deliveryMode: 'smtp',
-      sentTo: toEmail,
-      messageId: info.messageId
-    };
+  // 4. Production Guard: NEVER leak OTP or run Sandbox Mode on live Render/Production unless explicitly enabled
+  if (isProductionRuntime()) {
+    throw new Error(
+      lastDiagnosticError ||
+      'Live email delivery is not configured yet (set BREVO_API_KEY over HTTPS, or SMTP_USER + SMTP_PASS).'
+    );
   }
 
-  // 2. Fallback: Ethereal SMTP sandbox (actually transmits email over SMTP with a preview URL)
+  // 5. Local Dev Fallback: Ethereal SMTP sandbox (actually transmits email over SMTP with a preview URL)
   try {
     if (!cachedEtherealAccount) {
       cachedEtherealAccount = await Promise.race([
@@ -201,6 +267,7 @@ async function sendRegistrationOtp({ toEmail, displayName, username, otp }) {
 
 module.exports = {
   isSmtpConfigured,
+  isBrevoConfigured,
   isResendConfigured,
   getModeLabel,
   sendRegistrationOtp
