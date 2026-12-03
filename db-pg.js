@@ -51,22 +51,126 @@ function formatUserForClient(row, includePrivate = false) {
   return obj;
 }
 
+function decodeSafe(val) {
+  try {
+    return decodeURIComponent(val);
+  } catch {
+    return val;
+  }
+}
+
+function redactPgString(raw) {
+  return String(raw || '')
+    .trim()
+    .replace(/([a-zA-Z0-9_.-]+):([^@\s/]+)@/g, '$1:****@')
+    .slice(0, 120);
+}
+
+function normalizePgConfig(rawConnectionString) {
+  const original = String(rawConnectionString || '')
+    .replace(/[\u200B-\u200D\uFEFF\r\n]+/g, '')
+    .trim();
+  if (!original) {
+    return { error: 'DATABASE_URL is empty.', preview: '' };
+  }
+
+  let s = '';
+  const quotedMatch = original.match(/['"`](postgres(?:ql)?:\/\/[^'"`]+)['"`]/i);
+  if (quotedMatch) {
+    s = quotedMatch[1].trim();
+  } else {
+    const schemeMatch = original.match(/(postgres(?:ql)?:\/\/\S+)/i);
+    s = schemeMatch ? schemeMatch[1] : original;
+  }
+
+  s = s.replace(/^['"`]+|['"`;,\s]+$/g, '').trim();
+
+  if (!/^postgres(?:ql)?:\/\//i.test(s) && /(@|\.(?:neon\.tech|render\.com|supabase\.co|amazonaws\.com)\b)/i.test(s)) {
+    s = `postgresql://${s}`;
+  }
+
+  const splitScheme = s.match(/^(postgres(?:ql)?:\/\/)(.+)$/i);
+  if (splitScheme) {
+    const rest = splitScheme[2];
+    const slashIdx = rest.search(/[/?]/);
+    const authAndHost = slashIdx === -1 ? rest : rest.slice(0, slashIdx);
+    const tail = slashIdx === -1 ? '' : rest.slice(slashIdx);
+    const lastAt = authAndHost.lastIndexOf('@');
+    if (lastAt !== -1) {
+      const userInfo = authAndHost.slice(0, lastAt);
+      const hostPort = authAndHost.slice(lastAt + 1);
+      const firstColon = userInfo.indexOf(':');
+      if (firstColon !== -1) {
+        const userPart = userInfo.slice(0, firstColon);
+        const passPart = userInfo.slice(firstColon + 1);
+        if (/[@#?\s/]/.test(passPart)) {
+          s = `${splitScheme[1]}${userPart}:${encodeURIComponent(decodeSafe(passPart))}@${hostPort}${tail}`;
+        }
+      }
+    }
+  }
+
+  if (!/^postgres(?:ql)?:\/\//i.test(s)) {
+    return {
+      error: 'DATABASE_URL must be a PostgreSQL URL starting with postgresql:// or postgres:// (do not paste a placeholder word without the URL).',
+      preview: redactPgString(original)
+    };
+  }
+
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(s);
+  } catch (err) {
+    return {
+      error: `Could not parse DATABASE_URL: ${err.message}`,
+      preview: redactPgString(original)
+    };
+  }
+
+  const host = decodeSafe(parsedUrl.hostname || '').trim();
+  if (!host || host.toLowerCase() === 'base') {
+    return {
+      error: `Invalid PostgreSQL hostname "${host || 'empty'}" in DATABASE_URL. Copy the full Neon Connection String starting with postgresql:// (example: postgresql://neondb_owner:PASSWORD@ep-xxxx.neon.tech/neondb?sslmode=require).`,
+      preview: redactPgString(original)
+    };
+  }
+
+  const sslMode = String(parsedUrl.searchParams.get('sslmode') || '').toLowerCase();
+  const isLocal = /^(localhost|127\.0\.0\.1)$/i.test(host) && sslMode !== 'require' && sslMode !== 'verify-full';
+
+  return {
+    normalizedUrl: s,
+    poolConfig: {
+      host,
+      port: parsedUrl.port ? parseInt(parsedUrl.port, 10) : 5432,
+      user: decodeSafe(parsedUrl.username || '') || undefined,
+      password: decodeSafe(parsedUrl.password || '') || undefined,
+      database: decodeSafe(parsedUrl.pathname.replace(/^\/+/, '')) || 'neondb',
+      ssl: isLocal ? false : { rejectUnauthorized: false },
+      max: 10,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 10000
+    }
+  };
+}
+
 function createPgDb(connectionString) {
-  const isLocal = /localhost|127\.0\.0\.1/i.test(connectionString) && !/sslmode=require/i.test(connectionString);
-  const pool = new Pool({
-    connectionString,
-    ssl: isLocal ? false : { rejectUnauthorized: false },
-    max: 10,
-    idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 10000
-  });
+  const normalized = normalizePgConfig(connectionString);
+  const pool = normalized.poolConfig ? new Pool(normalized.poolConfig) : null;
+
+  function ensurePool() {
+    if (!pool) {
+      throw new Error(`Invalid DATABASE_URL: ${normalized.error} | value preview: "${normalized.preview}"`);
+    }
+    return pool;
+  }
 
   async function query(text, params = []) {
-    return pool.query(text, params);
+    return ensurePool().query(text, params);
   }
 
   async function withTx(fn) {
-    const client = await pool.connect();
+    const client = await ensurePool().connect();
     try {
       await client.query('BEGIN');
       const res = await fn(client);
@@ -81,6 +185,8 @@ function createPgDb(connectionString) {
   }
 
   async function init() {
+    ensurePool();
+    console.log(`[Spici DB] Connecting to Cloud PostgreSQL host="${normalized.poolConfig.host}" database="${normalized.poolConfig.database}"`);
     await query(`
       CREATE TABLE IF NOT EXISTS users (
         id             SERIAL PRIMARY KEY,
@@ -856,9 +962,9 @@ function createPgDb(connectionString) {
     },
 
     async close() {
-      await pool.end();
+      if (pool) await pool.end();
     }
   };
 }
 
-module.exports = { createPgDb };
+module.exports = { createPgDb, normalizePgConfig };
