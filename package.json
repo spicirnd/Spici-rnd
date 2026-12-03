@@ -13,6 +13,7 @@
     "dotenv": "^18.0.10",
     "express": "^4.21.0",
     "express-session": "^1.18.1",
+    "flag-icons": "^7.6.0",
     "nodemailer": "^10.6.2",
     "uuid": "^10.0.0"
   }

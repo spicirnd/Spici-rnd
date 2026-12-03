@@ -1,6 +1,7 @@
 const express = require('express');
 const db = require('../db');
 const realtime = require('../realtime');
+const spiciBot = require('../spiciBot');
 
 const router = express.Router();
 
@@ -85,10 +86,11 @@ router.post('/posts', requireAuth, (req, res) => {
     return res.status(400).json({ success: false, error: 'Post text cannot be empty.' });
   }
   const id = String(req.body.id || ('post-' + Date.now()));
+  const category = String(req.body.category || 'Spirituality');
   db.createPost({
     id,
     authorId: req.currentUser.uuid,
-    category: String(req.body.category || 'Spirituality'),
+    category,
     mood: String(req.body.mood || 'Peaceful'),
     text,
     image: String(req.body.image || ''),
@@ -97,8 +99,32 @@ router.post('/posts', requireAuth, (req, res) => {
     dateKey: db.getDateKeyOffset(0),
     createdAt: 'Today • Just now'
   });
+  if (spiciBot.hasSpiciMention(text)) {
+    const aiText = spiciBot.generateReply(text, category);
+    db.addPostComment(id, {
+      id: 'c-ai-' + Date.now(),
+      authorId: 'spici_ai',
+      text: aiText,
+      time: 'Spici AI • Just now'
+    }, false);
+  }
   realtime.broadcast('sync', { event: 'post_created', postId: id, by: req.currentUser.username });
   return sendSnapshot(res, req.currentUser.uuid, { postId: id }, 201);
+});
+
+// Guest / Live @SPICI mention preview endpoint (responds only when @SPICI is tagged)
+router.post('/spici/ask', (req, res) => {
+  const text = String(req.body.text || '').trim();
+  const category = String(req.body.category || 'Spirituality');
+  if (!text) return res.status(400).json({ success: false, error: 'Prompt text is required.' });
+  if (!spiciBot.hasSpiciMention(text)) {
+    return res.json({ success: true, triggered: false, reply: null });
+  }
+  return res.json({
+    success: true,
+    triggered: true,
+    reply: spiciBot.generateReply(text, category)
+  });
 });
 
 router.put('/posts/:id', requireAuth, (req, res) => {

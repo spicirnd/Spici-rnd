@@ -1,7 +1,7 @@
     (function () {
       const STORAGE_KEY = 'spici_platform_world_v4';
       const PAGE_KIND = (document.body && document.body.dataset && document.body.dataset.page) || 'home';
-      const PAGE_URLS = { home: 'index.html', about: 'about.html', blogs: 'blog.html', queries: 'queries.html', signin: 'index.html#signin' };
+      const PAGE_URLS = { home: 'spici-merged.html', signin: 'index.html#signin' };
       const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
 
       function getDateKeyOffset(daysOffset) {
@@ -133,10 +133,11 @@
       }
 
       const INITIAL_STATE = {
-        theme: 'dark',
+        theme: 'light',
+        themeV2: 'light',
         lang: 'en',
         mode: 'website',
-        webPage: 'home',
+        webPage: 'signin',
         appViewState: 'gateway',
         activeRealm: 'Spirituality',
         appTab: 'feed',
@@ -568,6 +569,9 @@
           if (!raw) return structuredClone(INITIAL_STATE);
           const parsed = JSON.parse(raw);
           const merged = Object.assign(structuredClone(INITIAL_STATE), parsed);
+          merged.theme = 'light';
+          merged.themeV2 = 'light';
+          merged.webPage = 'signin';
           merged.currentUserId = null; // Authoritative session comes from backend /api/state
           merged.viewingProfileId = null;
           merged.aiConfig = Object.assign(structuredClone(INITIAL_STATE.aiConfig), parsed.aiConfig || {});
@@ -729,9 +733,12 @@
               state.mode = 'website';
               state.webPage = 'signin';
             }
-          } else if (!state.currentUserId && state.mode === 'app') {
+          } else if (!data.currentUser) {
             state.mode = 'website';
             state.webPage = 'signin';
+          } else if (!initialHash && state.mode === 'website') {
+            state.mode = 'app';
+            state.appViewState = 'workspace';
           }
           saveState();
           if (fromRealtime) renderWithFocusPreserved();
@@ -743,7 +750,7 @@
 
       function validateStrongPassword(pw) {
         const s = String(pw || '');
-        const hasLen = s.length >= 6;
+        const hasLen = s.length >= 8;
         const hasLetter = /[A-Za-z]/.test(s);
         const hasNum = /[0-9]/.test(s);
         const hasSym = /[^A-Za-z0-9]/.test(s);
@@ -753,7 +760,7 @@
           ok: hasLen,
           score,
           message: !hasLen
-            ? 'Password must be at least 6 characters.'
+            ? 'Minimum 8 characters.'
             : rawScore === 4
               ? 'Strong password ✓'
               : 'Good password ✓ (add numbers & symbols for extra strength)'
@@ -845,7 +852,7 @@
         if (user.avatarUrl) {
           return `<img src="${esc(user.avatarUrl)}" alt="${esc(user.name)}" class="shrink-0 rounded-full object-cover ${sizeClass} ${extraClass}" />`;
         }
-        return `<span class="flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${esc(user.avatarColor || 'from-amber-400 to-cyan-400')} font-bold text-slate-950 ${sizeClass} ${extraClass}">${esc(getInitials(user.name))}</span>`;
+        return `<span class="flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${esc(user.avatarColor || 'from-amber-400 to-cyan-400')} font-bold text-white ${sizeClass} ${extraClass}">${esc(getInitials(user.name))}</span>`;
       }
 
       function showToast(msg, type) {
@@ -882,7 +889,7 @@
 
       async function toggleFollow(targetId) {
         const me = getCurrentUser();
-        if (!me) { showToast('Sign in to follow members.'); switchMode('website', 'signin'); return; }
+        if (!me) { showToast('Log in to follow members.'); switchMode('website', 'signin'); return; }
         const target = getUserById(targetId);
         if (!target || target.id === me.id) return;
         try {
@@ -902,7 +909,7 @@
 
       function requireAuth(label) {
         const me = getCurrentUser();
-        if (!me) { showToast(`Sign in to ${label}.`); switchMode('website', 'signin'); return null; }
+        if (!me) { showToast(`Log in to ${label}.`); switchMode('website', 'signin'); return null; }
         return me;
       }
 
@@ -962,7 +969,7 @@
         if (drawer) drawer.classList.add('hidden');
         if (!getCurrentUser()) {
           try { sessionStorage.setItem('spici_pending_realm', state.activeRealm || 'Spirituality'); } catch (e) {}
-          showToast('Please Sign In or Register first.');
+          showToast('Please Login or Create New Account first.');
           switchMode('website', 'signin');
           return;
         }
@@ -980,7 +987,7 @@
         const targetRealm = realm === 'Science' ? 'Science' : 'Spirituality';
         if (!getCurrentUser()) {
           try { sessionStorage.setItem('spici_pending_realm', targetRealm); } catch (e) {}
-          showToast('Please Sign In or Register to continue.');
+          showToast('Please Login or Create New Account to continue.');
           switchMode('website', 'signin');
           return;
         }
@@ -1004,17 +1011,9 @@
         const drawer = document.getElementById('mobile-nav-drawer');
         if (drawer) drawer.classList.add('hidden');
         if (mode === 'website' && sub) {
-          if (sub !== 'home' && sub !== 'signin' && PAGE_URLS[sub]) {
-            if (PAGE_KIND !== sub) { state.mode = 'website'; state.webPage = sub; saveState(); window.location.href = PAGE_URLS[sub]; return; }
-          } else if (PAGE_KIND !== 'home') {
-            state.mode = 'website';
-            state.webPage = sub;
-            saveState();
-            window.location.href = sub === 'signin' ? 'index.html#signin' : 'index.html';
-            return;
-          }
+          if (sub === 'home') { window.location.href = 'spici-merged.html'; return; }
           state.mode = 'website';
-          state.webPage = sub;
+          state.webPage = 'signin';
         } else if (mode === 'app') {
           if (!getCurrentUser()) { switchMode('website', 'signin'); return; }
           state.mode = 'app';
@@ -1040,10 +1039,8 @@
 
       // ---------- RENDERING ----------
       function applyTheme() {
-        const isDark = state.theme === 'dark';
-        document.documentElement.classList.toggle('dark', isDark);
-        const icon = document.getElementById('theme-toggle-icon');
-        if (icon) icon.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
+        state.theme = 'light';
+        document.documentElement.classList.remove('dark');
       }
 
       function renderHeader() {
@@ -1060,7 +1057,7 @@
             hAvatar.innerHTML = '';
           }
         }
-        if (hName) hName.textContent = me ? '@' + me.username : 'Sign In';
+        if (hName) hName.textContent = me ? '@' + me.username : 'Login';
 
         // Q20 Unread notifications badge & logged-in Home quick actions
         const quickAuthBar = document.getElementById('feed-auth-quick-actions');
@@ -1304,7 +1301,7 @@
         const me = getCurrentUser();
         const card = document.getElementById('sidebar-account-card');
         if (!me) {
-          card.innerHTML = `<button type="button" data-web-page="signin" class="w-full rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] py-2 text-xs font-bold text-slate-950">Sign In / Register</button>`;
+          card.innerHTML = `<button type="button" data-web-page="signin" class="w-full rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] py-2 text-xs font-bold text-slate-950">Login / Register</button>`;
           return;
         }
         card.innerHTML = `
@@ -1332,7 +1329,7 @@
             return `
               <div class="flex items-center justify-between gap-2">
                 <button type="button" data-open-member="${esc(u.id)}" class="flex min-w-0 items-center gap-2 text-left">
-                  <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${esc(u.avatarColor)} text-[10px] font-bold text-slate-950">${esc(getInitials(u.name))}</div>
+                  <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${esc(u.avatarColor)} text-[10px] font-bold text-white">${esc(getInitials(u.name))}</div>
                   <div class="min-w-0">
                     <p class="truncate text-xs font-bold text-white hover:text-amber-300">${esc(u.name)}</p>
                     <p class="truncate text-[10px] text-slate-400">@${esc(u.username)} ${followsYou ? '<span class="text-amber-300">• Follows you</span>' : ''}</p>
@@ -1457,7 +1454,7 @@
         const todayKey = getDateKeyOffset(0);
         const titleEl = document.getElementById('feed-live-date-title');
         if (titleEl) titleEl.textContent = `Today's Live Feed (${todayKey})`;
-        document.getElementById('composer-user-badge').textContent = me ? `@${me.username}` : 'Sign in to post';
+        document.getElementById('composer-user-badge').textContent = me ? `@${me.username}` : 'Login to post';
         document.querySelectorAll('.feed-filter-btn').forEach((btn) => {
           const active = btn.dataset.feedFilter === state.feedFilter;
           btn.className = active ? 'feed-filter-btn rounded-full bg-white/10 px-3 py-1 text-xs font-bold text-white' : 'feed-filter-btn rounded-full px-3 py-1 text-xs font-medium text-slate-400';
@@ -1619,7 +1616,7 @@
         const box = document.getElementById('dashboard-content');
         const me = getCurrentUser();
         if (!me) {
-          box.innerHTML = `<div class="surface rounded-3xl p-8 text-center space-y-3"><h2 class="font-display text-xl font-bold text-white">Your Profile</h2><p class="text-xs text-slate-400">Sign in to view your posts, highlights, followers, reels, and saved insights.</p><button type="button" data-web-page="signin" class="rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-5 py-2 text-xs font-bold text-slate-950">Sign In / Register</button></div>`;
+          box.innerHTML = `<div class="surface rounded-3xl p-8 text-center space-y-3"><h2 class="font-display text-xl font-bold text-white">Your Profile</h2><p class="text-xs text-slate-400">Log in to view your posts, highlights, followers, reels, and saved insights.</p><button type="button" data-web-page="signin" class="rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-5 py-2 text-xs font-bold text-slate-950">Login / Register</button></div>`;
           return;
         }
         const viewed = state.viewingProfileId ? getUserById(state.viewingProfileId) : null;
@@ -1669,6 +1666,7 @@
                   </button>
                 ` : ''}
                 <h2 class="font-display truncate text-lg font-bold text-white">@${esc(profileUser.username)}</h2>
+                ${(profileUser.userNumber === 1 || profileUser.role === 'founder') ? '<span class="rounded-full bg-amber-100 border border-amber-300 px-2 py-0.5 text-[10px] font-bold text-amber-800">#1 First User</span>' : ''}
                 ${profileUser.verified ? '<span class="text-cyan-300 text-sm" title="Verified">✓</span>' : ''}
                 <span class="rounded-full bg-amber-400/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">🔥 ${profileUser.streak || 1}d</span>
                 ${followStatus === 'follow-back' ? '<span class="rounded-full bg-cyan-400/15 px-2 py-0.5 text-[10px] font-semibold text-cyan-300">Follows you</span>' : ''}
@@ -1708,12 +1706,12 @@
               </div>
             </div>
 
-            <!-- Display Name + Bio -->
+            <!-- Display Name, Pronouns & Short Bio / Headline -->
             <div class="space-y-1">
-              <p class="text-sm font-bold text-white">${esc(profileUser.name)} <span class="text-xs font-normal text-cyan-300">• ${esc(profileUser.focus)}</span></p>
-              <p class="text-xs leading-relaxed text-slate-300">${esc(profileUser.bio)}</p>
+              <p class="text-base font-bold text-white">${esc(profileUser.name)}${profileUser.gender ? ` <span class="text-xs font-medium text-slate-400">(${esc(profileUser.gender)})</span>` : ''}</p>
+              ${profileUser.bio ? `<p class="text-xs leading-relaxed text-slate-300">${esc(profileUser.bio)}</p>` : ''}
               ${!isOwnProfile && mutualFollowers.length ? `
-                <p class="text-[11px] text-slate-400">Followed by ${mutualFollowers.slice(0, 2).map((fid) => { const fu = getUserById(fid); return fu ? `<span class="font-semibold text-slate-200">@${esc(fu.username)}</span>` : ''; }).filter(Boolean).join(', ')}${mutualFollowers.length > 2 ? ` + ${mutualFollowers.length - 2} more` : ''}</p>
+                <p class="text-[11px] text-slate-400 pt-1">Followed by ${mutualFollowers.slice(0, 2).map((fid) => { const fu = getUserById(fid); return fu ? `<span class="font-semibold text-slate-200">@${esc(fu.username)}</span>` : ''; }).filter(Boolean).join(', ')}${mutualFollowers.length > 2 ? ` + ${mutualFollowers.length - 2} more` : ''}</p>
               ` : ''}
             </div>
 
@@ -1951,7 +1949,7 @@
       }
 
       // ---------- SPICI BOT (CLEAN GEMINI UI + PRISM LOGO + AUTO LANGUAGE) ----------
-      const SPICI_BOT_LOGO_SVG = `<svg viewBox="0 0 64 64" class="h-full w-full" aria-hidden="true"><defs><linearGradient id="spiciBotGrad" x1="0" y1="1" x2="1" y2="0"><stop offset="0%" stop-color="#F5B041"/><stop offset="52%" stop-color="#22D3EE"/><stop offset="100%" stop-color="#A78BFA"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="#05070E"/><rect x="2" y="2" width="60" height="60" rx="14" fill="none" stroke="url(#spiciBotGrad)" stroke-opacity=".55" stroke-width="2"/><text x="10" y="45" font-family="Playfair Display, Georgia, serif" font-weight="800" font-size="35" fill="#FFFDF9">S</text><line x1="33" y1="50" x2="49" y2="14" stroke="url(#spiciBotGrad)" stroke-width="4.8" stroke-linecap="round"/><circle cx="52" cy="46" r="4.2" fill="#FFFDF9"/></svg>`;
+      const SPICI_BOT_LOGO_SVG = `<svg viewBox="0 0 64 64" class="h-full w-full" aria-hidden="true"><defs><linearGradient id="spiciBotGrad" x1="0" y1="1" x2="1" y2="0"><stop offset="0%" stop-color="#d97706"/><stop offset="52%" stop-color="#0284c7"/><stop offset="100%" stop-color="#7c3aed"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="#ffffff"/><rect x="2" y="2" width="60" height="60" rx="14" fill="none" stroke="#cbd5e1" stroke-width="2.5"/><text x="10" y="45" font-family="Georgia, serif" font-weight="800" font-size="35" fill="#0f172a">S</text><line x1="33" y1="50" x2="49" y2="14" stroke="url(#spiciBotGrad)" stroke-width="4.8" stroke-linecap="round"/><circle cx="52" cy="46" r="4.2" fill="#d97706"/></svg>`;
 
       function detectInputLanguage(text) {
         const s = String(text || '');
@@ -2440,16 +2438,8 @@
                   <button type="button" id="bot-settings-close-btn" class="rounded-full p-1 text-slate-400 hover:text-white"><i data-lucide="x" class="h-4 w-4"></i></button>
                 </div>
 
-                <!-- Theme Toggle + Auto Voice -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <div class="rounded-xl border border-white/10 bg-[#0B1020] p-2.5 space-y-1.5">
-                    <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Theme</span>
-                    <div class="grid grid-cols-2 gap-1.5">
-                      <button type="button" data-bot-theme="dark" class="rounded-lg py-1.5 font-bold ${isDark ? 'bg-amber-400 text-slate-950' : 'text-slate-300 hover:bg-white/5'}">🌙 Dark</button>
-                      <button type="button" data-bot-theme="light" class="rounded-lg py-1.5 font-bold ${!isDark ? 'bg-cyan-400 text-slate-950' : 'text-slate-300 hover:bg-white/5'}">☀️ Light</button>
-                    </div>
-                  </div>
-
+                <!-- Auto Voice Tone -->
+                <div class="grid grid-cols-1 gap-3 text-xs">
                   <div class="rounded-xl border border-white/10 bg-[#0B1020] p-2.5 space-y-1.5">
                     <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Voice Tone</span>
                     <div class="grid grid-cols-2 gap-1.5">
@@ -2670,7 +2660,6 @@
         const b = state.blogs.find((x) => x.id === id);
         if (!b) return;
         if (!document.getElementById('blog-modal')) {
-          window.location.href = 'blog.html#/blogs/' + encodeURIComponent(b.slug || b.id);
           return;
         }
         activeBlogModalId = b.id;
@@ -2717,7 +2706,7 @@
         if (!u) return;
         const me = getCurrentUser();
         if (!me) {
-          showToast('Sign in to view member profiles.');
+          showToast('Log in to view member profiles.');
           switchMode('website', 'signin');
           return;
         }
@@ -2835,10 +2824,12 @@
         state.currentUserId = null;
         state.viewingProfileId = null;
         state.mode = 'website';
-        state.webPage = 'home';
+        state.webPage = 'signin';
         saveState();
         showToast('Logged out.');
         renderAll();
+        const loginTab = document.getElementById('auth-tab-login');
+        if (loginTab) loginTab.click();
       }
 
       // ---------- GLOBAL CLICK DELEGATION ----------
@@ -2878,12 +2869,6 @@
         if (actionBtn) {
           if (actionBtn.dataset.action === 'launch-app') openSpiciAppGateway();
           if (actionBtn.dataset.action === 'open-dashboard') { state.viewingProfileId = null; state.mode = 'app'; state.appViewState = 'workspace'; state.appTab = 'dashboard'; state.dashboardTab = 'posts'; saveState(); renderAll(); }
-          if (actionBtn.dataset.action === 'toggle-light-reading') {
-            state.theme = state.theme === 'dark' ? 'light' : 'dark';
-            saveState(); applyTheme();
-            if (window.lucide) window.lucide.createIcons();
-            showToast(state.theme === 'light' ? 'Warm Alabaster Reading Mode active' : 'Obsidian Dark Mode active');
-          }
           return;
         }
 
@@ -3112,10 +3097,34 @@
         if (t.closest('#sidebar-logout-btn') || t.closest('#dashboard-logout-btn') || t.closest('#signin-page-logout-btn')) { logoutCurrentUser(); return; }
         if (t.closest('#open-edit-profile-btn')) {
           const me = getCurrentUser(); if (!me) return;
-          document.getElementById('edit-name').value = me.name;
-          document.getElementById('edit-focus').value = me.focus;
-          document.getElementById('edit-bio').value = me.bio;
+          document.getElementById('edit-name').value = me.name || '';
+          document.getElementById('edit-focus').value = me.focus || '';
+          document.getElementById('edit-bio').value = me.bio || '';
+          const eg = document.getElementById('edit-gender');
+          const egCustom = document.getElementById('edit-pronouns-custom');
+          if (eg) {
+            const presetPronouns = ['He/Him', 'She/Her', 'They/Them'];
+            if (!me.gender) {
+              eg.value = '';
+              if (egCustom) egCustom.value = '';
+            } else if (presetPronouns.includes(me.gender)) {
+              eg.value = me.gender;
+              if (egCustom) egCustom.value = '';
+            } else {
+              eg.value = 'Custom';
+              if (egCustom) egCustom.value = me.gender;
+            }
+            if (typeof syncEditPronounsField === 'function') syncEditPronounsField(false);
+          }
+          const ee = document.getElementById('edit-education'); if (ee) ee.value = me.education || '';
+          const ec = document.getElementById('edit-country'); if (ec) ec.value = me.country || 'India';
+          const eci = document.getElementById('edit-city'); if (eci) eci.value = me.city || '';
+          if (editPhotoPicker) {
+            editPhotoPicker.setPhoto(me.avatarUrl || '', me.name || 'Profile photo');
+            editPhotoPicker.closeMenu();
+          }
           document.getElementById('edit-profile-modal').classList.remove('hidden');
+          if (window.lucide) window.lucide.createIcons();
           return;
         }
         if (t.closest('#open-create-menu-btn')) {
@@ -3212,11 +3221,6 @@
           state.botSessions = (state.botSessions || []).filter((x) => x.id !== id);
           if (state.activeBotSessionId === id) { state.activeBotSessionId = null; state.botMessages = []; }
           saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
-        }
-        const botThemeBtn = t.closest('[data-bot-theme]');
-        if (botThemeBtn) {
-          state.theme = botThemeBtn.dataset.botTheme;
-          saveState(); applyTheme(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
         }
         const voiceGenderBtn = t.closest('[data-voice-gender]');
         if (voiceGenderBtn) {
@@ -3458,24 +3462,19 @@
       });
 
       // ---------- DIRECT ELEMENT LISTENERS ----------
-      on('brand-home-btn', 'click', () => switchMode('website', 'home'));
+      on('brand-home-btn', 'click', (e) => { e.preventDefault(); window.location.href = 'spici-merged.html'; });
       on('open-notifications-btn', 'click', openNotificationsModal);
       on('open-dms-btn', 'click', () => openDmsModal());
       on('header-user-btn', 'click', () => {
-        if (getCurrentUser()) { state.viewingProfileId = null; state.mode = 'app'; state.appViewState = 'workspace'; state.appTab = 'dashboard'; state.dashboardTab = 'posts'; saveState(); if (PAGE_KIND !== 'home') { window.location.href = 'index.html#app'; return; } renderAll(); }
+        if (getCurrentUser()) { state.viewingProfileId = null; state.mode = 'app'; state.appViewState = 'workspace'; state.appTab = 'dashboard'; state.dashboardTab = 'posts'; saveState(); renderAll(); }
         else switchMode('website', 'signin');
       });
-      on('mobile-menu-toggle', 'click', () => { const d = document.getElementById('mobile-nav-drawer'); if (d) d.classList.toggle('hidden'); });
-      on('mobile-open-app-btn', 'click', () => {
-        if (getCurrentUser()) openSpiciAppGateway();
-        else switchMode('website', 'signin');
-      });
-      on('rail-back-web-btn', 'click', () => switchMode('website', 'home'));
+      on('rail-back-web-btn', 'click', () => { window.location.href = 'spici-merged.html'; });
       on('pwa-install-btn', 'click', () => showToast('In Chrome/Safari on mobile, tap Share / Menu → "Add to Home Screen" for your S · P/C · I icon!'));
 
       // Q46 Junior Fellows quick apply
       on('apply-fellow-btn', 'click', () => {
-        window.location.href = 'queries.html?topic=' + encodeURIComponent('Spici Junior Fellows');
+        window.location.href = 'spici-merged.html#founder';
       });
 
       // Q12 Weekly Spici Letter
@@ -3566,13 +3565,14 @@
       });
 
       // Auth Tabs, Live Google-Style Password Meter, Photo Upload & Live Email OTP / DB Auth
-      let pendingRegPhotoDataUrl = '';
-      let pendingRegPhotoFile = null;
+      let regPhotoPicker = null;
+      let editPhotoPicker = null;
 
       on('auth-tab-login', 'click', () => {
         document.getElementById('login-form').classList.remove('hidden');
         document.getElementById('register-form').classList.add('hidden');
         document.getElementById('verify-email-step').classList.add('hidden');
+        const fp = document.getElementById('forgot-password-step'); if (fp) fp.classList.add('hidden');
         document.getElementById('auth-tab-login').className = 'rounded-lg bg-white/10 py-2 text-xs font-bold text-white';
         document.getElementById('auth-tab-register').className = 'rounded-lg py-2 text-xs font-medium text-slate-400 hover:text-white';
       });
@@ -3580,21 +3580,604 @@
         document.getElementById('register-form').classList.remove('hidden');
         document.getElementById('login-form').classList.add('hidden');
         document.getElementById('verify-email-step').classList.add('hidden');
+        const fp = document.getElementById('forgot-password-step'); if (fp) fp.classList.add('hidden');
         document.getElementById('auth-tab-register').className = 'rounded-lg bg-white/10 py-2 text-xs font-bold text-white';
         document.getElementById('auth-tab-login').className = 'rounded-lg py-2 text-xs font-medium text-slate-400 hover:text-white';
       });
 
-      on('reg-photo-input', 'change', (e) => {
-        const f = e.target.files && e.target.files[0];
-        if (!f) return;
-        pendingRegPhotoFile = f;
-        const r = new FileReader();
-        r.onload = () => {
-          pendingRegPhotoDataUrl = String(r.result || '');
-          const prev = document.getElementById('reg-photo-preview');
-          if (prev) prev.innerHTML = `<img src="${esc(pendingRegPhotoDataUrl)}" alt="Profile preview" class="h-12 w-12 rounded-full object-cover" />`;
+      // Live Username Suggestions from Full Name
+      let suggestTimer = null;
+      function buildLocalUsernameSuggestions(fullName) {
+        const words = String(fullName || '').toLowerCase().replace(/[^a-z0-9\s]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+        if (!words.length) return [];
+        const first = words[0];
+        const joined = words.join('');
+        const snake = words.join('_');
+        const taken = new Set((state.users || []).map((u) => String(u.username || '').toLowerCase()));
+        return [joined, snake, `${snake}_spici`, `${first}_rnd`, `${joined}26`]
+          .map((s) => s.replace(/[^a-z0-9_]/g, '').slice(0, 24))
+          .filter((s, i, arr) => s.length >= 3 && arr.indexOf(s) === i && !taken.has(s))
+          .slice(0, 4);
+      }
+      function renderUsernameSuggestions(list) {
+        const wrap = document.getElementById('reg-username-suggestions-wrap');
+        const box = document.getElementById('reg-username-suggestions');
+        if (!wrap || !box) return;
+        if (!list || !list.length) {
+          wrap.classList.add('hidden');
+          box.innerHTML = '';
+          return;
+        }
+        wrap.classList.remove('hidden');
+        box.innerHTML = list.map((uname) => (
+          `<button type="button" data-pick-username="${esc(uname)}" class="rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-sky-700 transition hover:bg-sky-100">@${esc(uname)}</button>`
+        )).join('');
+      }
+      on('reg-name', 'input', (e) => {
+        const val = e.target.value.trim();
+        if (val.length < 2) { renderUsernameSuggestions([]); return; }
+        renderUsernameSuggestions(buildLocalUsernameSuggestions(val));
+        clearTimeout(suggestTimer);
+        suggestTimer = setTimeout(async () => {
+          try {
+            const res = await fetch('/api/auth/suggest-usernames?name=' + encodeURIComponent(val));
+            const data = await res.json();
+            if (data && data.success && Array.isArray(data.suggestions)) {
+              renderUsernameSuggestions(data.suggestions);
+            }
+          } catch (_) {}
+        }, 160);
+      });
+      on('reg-username-suggestions', 'click', (e) => {
+        const pickBtn = e.target.closest('[data-pick-username]');
+        if (!pickBtn) return;
+        const uInp = document.getElementById('reg-username');
+        if (uInp) { uInp.value = pickBtn.dataset.pickUsername; uInp.focus(); }
+      });
+
+      // Forgot Password flow
+      let pendingResetIdentifier = '';
+      on('forgot-password-btn', 'click', () => {
+        document.getElementById('login-form').classList.add('hidden');
+        document.getElementById('forgot-password-step').classList.remove('hidden');
+        document.getElementById('forgot-request-form').classList.remove('hidden');
+        document.getElementById('forgot-reset-form').classList.add('hidden');
+        document.getElementById('forgot-request-error').classList.add('hidden');
+        document.getElementById('forgot-reset-error').classList.add('hidden');
+        const loginIdf = document.getElementById('login-identifier').value.trim();
+        if (loginIdf) document.getElementById('forgot-identifier').value = loginIdf;
+      });
+      on('back-to-login-btn', 'click', () => {
+        document.getElementById('forgot-password-step').classList.add('hidden');
+        document.getElementById('login-form').classList.remove('hidden');
+      });
+      on('forgot-request-form', 'submit', async (e) => {
+        e.preventDefault();
+        const idf = document.getElementById('forgot-identifier').value.trim().replace(/^@/, '');
+        const err = document.getElementById('forgot-request-error');
+        const btn = document.getElementById('forgot-request-btn');
+        err.classList.add('hidden');
+        if (btn) { btn.disabled = true; btn.textContent = 'Sending OTP...'; }
+        try {
+          const data = await spiciApi('/api/auth/forgot-password', { method: 'POST', body: { identifier: idf } });
+          pendingResetIdentifier = idf;
+          document.getElementById('forgot-request-form').classList.add('hidden');
+          document.getElementById('forgot-reset-form').classList.remove('hidden');
+          document.getElementById('forgot-otp-hint').textContent = data.message || `Enter the 6-digit OTP sent to ${data.email}.`;
+          const sb = document.getElementById('forgot-sandbox-box');
+          const sn = document.getElementById('forgot-sandbox-note');
+          const sl = document.getElementById('forgot-preview-link');
+          if (data.deliveryMode !== 'smtp' && (data.sandboxOtp || data.previewUrl)) {
+            sb.classList.remove('hidden');
+            sn.textContent = data.sandboxOtp ? `Your Reset OTP: ${data.sandboxOtp}` : 'Email preview available:';
+            if (data.previewUrl) { sl.href = data.previewUrl; sl.classList.remove('hidden'); }
+            else sl.classList.add('hidden');
+          } else {
+            sb.classList.add('hidden');
+          }
+          showToast(`Reset OTP prepared for ${data.email}`);
+        } catch (fpErr) {
+          err.textContent = fpErr.message || 'Could not find account.';
+          err.classList.remove('hidden');
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Send Reset OTP'; }
+        }
+      });
+      on('forgot-reset-form', 'submit', async (e) => {
+        e.preventDefault();
+        const otp = document.getElementById('forgot-otp-input').value.trim();
+        const newPassword = document.getElementById('forgot-new-password').value;
+        const err = document.getElementById('forgot-reset-error');
+        const btn = document.getElementById('forgot-reset-btn');
+        err.classList.add('hidden');
+        if (newPassword.length < 8) {
+          err.textContent = 'Minimum 8 characters required.';
+          err.classList.remove('hidden');
+          return;
+        }
+        if (btn) { btn.disabled = true; btn.textContent = 'Resetting...'; }
+        try {
+          const data = await spiciApi('/api/auth/reset-password', {
+            method: 'POST',
+            body: { identifier: pendingResetIdentifier, otp, newPassword }
+          });
+          applyServerSnapshot(data.state, data.user);
+          document.getElementById('forgot-password-step').classList.add('hidden');
+          document.getElementById('login-form').classList.remove('hidden');
+          showToast('Password updated! Welcome back.');
+          completeAuthIntoApp(data.user);
+        } catch (rsErr) {
+          err.textContent = rsErr.message || 'Could not reset password.';
+          err.classList.remove('hidden');
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Reset Password & Login'; }
+        }
+      });
+
+      // Top 10 Deep Space & Quantum Science Preset Illustrations (preserving Cosmos Observatory + Quantum Atom)
+      const SPICI_PRESET_AVATARS = [
+        {
+          id: 'cosmos-saturn',
+          title: 'Cosmos Observatory • Deep Space',
+          svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><circle cx="40" cy="40" r="40" fill="#0f172a"/><circle cx="22" cy="22" r="1.8" fill="#fde68a"/><circle cx="58" cy="20" r="1.5" fill="#bae6fd"/><circle cx="62" cy="54" r="2" fill="#fde68a"/><circle cx="40" cy="40" r="12" fill="#38bdf8"/><ellipse cx="40" cy="40" rx="25" ry="7.5" transform="rotate(-20 40 40)" fill="none" stroke="#f59e0b" stroke-width="3"/></svg>'
+        },
+        {
+          id: 'quantum-atom',
+          title: 'Quantum Atom • Bindu Core',
+          svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><circle cx="40" cy="40" r="40" fill="#f0f9ff"/><ellipse cx="40" cy="40" rx="26" ry="10" transform="rotate(30 40 40)" fill="none" stroke="#0284c7" stroke-width="2.5"/><ellipse cx="40" cy="40" rx="26" ry="10" transform="rotate(-30 40 40)" fill="none" stroke="#0284c7" stroke-width="2.5"/><ellipse cx="40" cy="40" rx="26" ry="10" transform="rotate(90 40 40)" fill="none" stroke="#d97706" stroke-width="2.2"/><circle cx="40" cy="40" r="5.5" fill="#d97706"/></svg>'
+        },
+        {
+          id: 'spiral-galaxy',
+          title: 'Spiral Galaxy • Andromeda Core',
+          svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><defs><radialGradient id="sg1" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#fef3c7"/><stop offset="40%" stop-color="#38bdf8" stop-opacity="0.7"/><stop offset="100%" stop-color="#090d1e"/></radialGradient></defs><circle cx="40" cy="40" r="40" fill="url(#sg1)"/><path d="M40 40 C48 34 55 43 47 52 C37 61 20 51 23 34 C26 17 48 13 61 27" fill="none" stroke="#bae6fd" stroke-width="2.5" stroke-linecap="round" opacity="0.85"/><path d="M40 40 C32 46 25 37 33 28 C43 19 60 29 57 46 C54 63 32 67 19 53" fill="none" stroke="#f59e0b" stroke-width="2.2" stroke-linecap="round" opacity="0.75"/><circle cx="18" cy="22" r="1.4" fill="#ffffff"/><circle cx="64" cy="60" r="1.6" fill="#fde68a"/></svg>'
+        },
+        {
+          id: 'orion-nebula',
+          title: 'Orion Nebula • Star Nursery',
+          svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><defs><radialGradient id="nb1" cx="38%" cy="42%" r="55%"><stop offset="0%" stop-color="#a78bfa" stop-opacity="0.85"/><stop offset="55%" stop-color="#0284c7" stop-opacity="0.45"/><stop offset="100%" stop-color="#070b18"/></radialGradient><radialGradient id="nb2" cx="62%" cy="60%" r="40%"><stop offset="0%" stop-color="#f59e0b" stop-opacity="0.65"/><stop offset="100%" stop-color="#070b18" stop-opacity="0"/></radialGradient></defs><circle cx="40" cy="40" r="40" fill="url(#nb1)"/><circle cx="40" cy="40" r="40" fill="url(#nb2)"/><path d="M38 20 L40 27 L47 29 L40 31 L38 38 L36 31 L29 29 L36 27 Z" fill="#ffffff"/><circle cx="56" cy="24" r="1.7" fill="#fde68a"/><circle cx="24" cy="56" r="1.5" fill="#bae6fd"/><circle cx="54" cy="58" r="1.3" fill="#ffffff"/></svg>'
+        },
+        {
+          id: 'black-hole',
+          title: 'Event Horizon • Black Hole',
+          svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><defs><radialGradient id="bh1" cx="50%" cy="50%" r="50%"><stop offset="25%" stop-color="#000000"/><stop offset="46%" stop-color="#f59e0b"/><stop offset="68%" stop-color="#7c3aed" stop-opacity="0.55"/><stop offset="100%" stop-color="#050816"/></radialGradient></defs><circle cx="40" cy="40" r="40" fill="url(#bh1)"/><ellipse cx="40" cy="40" rx="28" ry="8" transform="rotate(-12 40 40)" fill="none" stroke="#fde68a" stroke-width="2.6" opacity="0.9"/><circle cx="40" cy="40" r="11" fill="#000000" stroke="#f59e0b" stroke-width="1.2"/><circle cx="18" cy="24" r="1.3" fill="#bae6fd"/><circle cx="62" cy="22" r="1.5" fill="#ffffff"/></svg>'
+        },
+        {
+          id: 'solar-eclipse',
+          title: 'Total Eclipse • Corona Flare',
+          svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><defs><radialGradient id="ec1" cx="50%" cy="50%" r="50%"><stop offset="32%" stop-color="#fde68a"/><stop offset="52%" stop-color="#d97706" stop-opacity="0.6"/><stop offset="100%" stop-color="#090d1e"/></radialGradient></defs><circle cx="40" cy="40" r="40" fill="url(#ec1)"/><circle cx="40" cy="40" r="14" fill="#050814"/><circle cx="52" cy="28" r="3" fill="#fffbeb" opacity="0.95"/><circle cx="20" cy="20" r="1.4" fill="#ffffff"/><circle cx="62" cy="56" r="1.4" fill="#bae6fd"/></svg>'
+        },
+        {
+          id: 'cosmic-meditator',
+          title: 'Cosmic Stillness • Starlight Aura',
+          svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><circle cx="40" cy="40" r="40" fill="#0b1124"/><circle cx="40" cy="36" r="22" fill="none" stroke="#38bdf8" stroke-width="1.4" stroke-dasharray="3 3" opacity="0.65"/><circle cx="40" cy="24" r="6" fill="#fde68a"/><path d="M25 56 C27 43 33 35 40 35 C47 35 53 43 55 56 Z" fill="#38bdf8" opacity="0.88"/><circle cx="19" cy="28" r="1.6" fill="#fde68a"/><circle cx="61" cy="26" r="1.6" fill="#bae6fd"/><circle cx="40" cy="12" r="2" fill="#ffffff"/></svg>'
+        },
+        {
+          id: 'lunar-observatory',
+          title: 'Cosmic Crescent • Deep Moon',
+          svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><circle cx="40" cy="40" r="40" fill="#0c142c"/><circle cx="37" cy="40" r="16" fill="#e0f2fe"/><circle cx="45" cy="35" r="14" fill="#0c142c"/><circle cx="55" cy="25" r="2.2" fill="#f59e0b"/><circle cx="22" cy="22" r="1.5" fill="#ffffff"/><circle cx="58" cy="56" r="1.7" fill="#bae6fd"/><circle cx="26" cy="60" r="1.2" fill="#fde68a"/></svg>'
+        },
+        {
+          id: 'quantum-wormhole',
+          title: 'Quantum Horizon • Spacetime Ring',
+          svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><circle cx="40" cy="40" r="40" fill="#060918"/><circle cx="40" cy="40" r="28" fill="none" stroke="#0284c7" stroke-width="1.8" opacity="0.55"/><circle cx="40" cy="40" r="20" fill="none" stroke="#38bdf8" stroke-width="2" opacity="0.75"/><circle cx="40" cy="40" r="12" fill="none" stroke="#f59e0b" stroke-width="2.4"/><circle cx="40" cy="40" r="5" fill="#ffffff"/><circle cx="17" cy="54" r="1.5" fill="#fde68a"/><circle cx="63" cy="24" r="1.5" fill="#bae6fd"/></svg>'
+        },
+        {
+          id: 'deep-aurora',
+          title: 'Polar Aurora • Starry Magnetosphere',
+          svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><defs><linearGradient id="au1" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#10b981"/><stop offset="50%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#8b5cf6"/></linearGradient></defs><circle cx="40" cy="40" r="40" fill="#091024"/><path d="M10 42 C24 22 40 50 56 26 C63 18 70 28 74 34 L74 48 C60 40 42 58 24 44 L10 52 Z" fill="url(#au1)" opacity="0.8"/><polygon points="10,64 30,44 46,60 58,48 72,64" fill="#040712"/><circle cx="24" cy="18" r="1.5" fill="#ffffff"/><circle cx="52" cy="16" r="1.8" fill="#fde68a"/></svg>'
+        }
+      ];
+
+      /** Shared 4-option profile photo picker (Browse Illustrations, Upload, Google Photos, Take Picture). */
+      function createProfilePhotoPicker(cfg) {
+        let photoDataUrl = '';
+        let cameraStream = null;
+        const el = (id) => document.getElementById(id);
+
+        function stopCamera() {
+          if (cameraStream) {
+            try { cameraStream.getTracks().forEach((t) => t.stop()); } catch (_) {}
+            cameraStream = null;
+          }
+          const vid = el(cfg.cameraVideo);
+          if (vid) vid.srcObject = null;
+        }
+
+        function hideSubpanels() {
+          [cfg.illustrationsDrawer, cfg.googleBox, cfg.cameraBox].forEach((id) => {
+            const box = el(id);
+            if (box) box.classList.add('hidden');
+          });
+          stopCamera();
+        }
+
+        function renderPresets() {
+          const box = el(cfg.avatarPresets);
+          if (!box) return;
+          const clearBtn = el(cfg.clearBtn);
+          box.innerHTML = SPICI_PRESET_AVATARS.map((item) => {
+            const dataUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(item.svg);
+            const selected = photoDataUrl === dataUrl;
+            return `<button type="button" data-preset-avatar="${esc(item.id)}" title="${esc(item.title)}" class="flex h-11 w-11 mx-auto items-center justify-center rounded-full border p-0.5 transition hover:scale-105 ${selected ? 'border-sky-500 ring-2 ring-sky-400 bg-sky-50' : 'border-slate-300 bg-slate-900'}"><img src="${dataUrl}" alt="${esc(item.title)}" class="h-full w-full rounded-full object-cover" /></button>`;
+          }).join('');
+          if (clearBtn) clearBtn.classList.toggle('hidden', !photoDataUrl);
+        }
+
+        function setPhoto(src, label) {
+          photoDataUrl = src || '';
+          const prev = el(cfg.preview);
+          if (prev) {
+            prev.innerHTML = photoDataUrl
+              ? `<img src="${esc(photoDataUrl)}" alt="${esc(label || 'Profile photo')}" class="h-12 w-12 rounded-full object-cover" />`
+              : '<i data-lucide="camera" class="h-5 w-5"></i>';
+          }
+          renderPresets();
+          if (window.lucide) window.lucide.createIcons();
+        }
+
+        function closeMenu() {
+          const menu = el(cfg.menu);
+          const trig = el(cfg.trigger);
+          if (menu) menu.classList.add('hidden');
+          if (trig) trig.setAttribute('aria-expanded', 'false');
+          hideSubpanels();
+        }
+
+        on(cfg.avatarPresets, 'click', (e) => {
+          const btn = e.target.closest('[data-preset-avatar]');
+          if (!btn) return;
+          const found = SPICI_PRESET_AVATARS.find((a) => a.id === btn.dataset.presetAvatar);
+          if (!found) return;
+          setPhoto('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(found.svg), found.title);
+        });
+
+        on(cfg.clearBtn, 'click', () => {
+          const inp = el(cfg.fileInput);
+          if (inp) inp.value = '';
+          setPhoto('', 'Profile photo');
+        });
+
+        on(cfg.trigger, 'click', () => {
+          const menu = el(cfg.menu);
+          const trig = el(cfg.trigger);
+          if (!menu) return;
+          const willOpen = menu.classList.contains('hidden');
+          menu.classList.toggle('hidden', !willOpen);
+          if (trig) trig.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+          if (!willOpen) hideSubpanels();
+        });
+
+        on(cfg.optBrowse, 'click', () => {
+          const box = el(cfg.illustrationsDrawer);
+          const isHidden = box && box.classList.contains('hidden');
+          hideSubpanels();
+          if (box && isHidden) box.classList.remove('hidden');
+        });
+
+        on(cfg.optUpload, 'click', () => {
+          hideSubpanels();
+          const inp = el(cfg.fileInput);
+          if (inp) inp.click();
+        });
+
+        on(cfg.optGoogle, 'click', () => {
+          const box = el(cfg.googleBox);
+          const isHidden = box && box.classList.contains('hidden');
+          hideSubpanels();
+          if (box && isHidden) box.classList.remove('hidden');
+        });
+
+        on(cfg.applyUrlBtn, 'click', () => {
+          const urlInp = el(cfg.googleUrlInput);
+          const url = urlInp ? urlInp.value.trim() : '';
+          if (!/^https?:\/\/\S+/i.test(url)) {
+            showToast('Please paste a valid image link (https://...).', 'error');
+            return;
+          }
+          setPhoto(url, 'Google Photos Selection');
+          hideSubpanels();
+          showToast('Profile photo updated from link!');
+        });
+
+        on(cfg.optCamera, 'click', async () => {
+          hideSubpanels();
+          const camBox = el(cfg.cameraBox);
+          const vid = el(cfg.cameraVideo);
+          if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia && camBox && vid) {
+            try {
+              cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+              vid.srcObject = cameraStream;
+              camBox.classList.remove('hidden');
+              return;
+            } catch (_) {}
+          }
+          const fbInp = el(cfg.cameraFallbackInput);
+          if (fbInp) fbInp.click();
+        });
+
+        on(cfg.cameraCaptureBtn, 'click', () => {
+          const vid = el(cfg.cameraVideo);
+          const cvs = el(cfg.cameraCanvas);
+          if (!vid || !cvs) return;
+          cvs.width = vid.videoWidth || 400;
+          cvs.height = vid.videoHeight || 400;
+          cvs.getContext('2d').drawImage(vid, 0, 0, cvs.width, cvs.height);
+          setPhoto(cvs.toDataURL('image/png'), 'Captured Photo');
+          hideSubpanels();
+          showToast('Photo captured!');
+        });
+
+        on(cfg.cameraCancelBtn, 'click', hideSubpanels);
+
+        function onFilePicked(e) {
+          const f = e.target.files && e.target.files[0];
+          if (!f) return;
+          const r = new FileReader();
+          r.onload = () => setPhoto(String(r.result || ''), 'Uploaded Photo');
+          r.readAsDataURL(f);
+        }
+        on(cfg.fileInput, 'change', onFilePicked);
+        on(cfg.cameraFallbackInput, 'change', onFilePicked);
+
+        renderPresets();
+        return {
+          getPhoto: () => photoDataUrl,
+          setPhoto,
+          closeMenu,
+          reset: () => {
+            const inp = el(cfg.fileInput);
+            if (inp) inp.value = '';
+            setPhoto('', 'Profile photo');
+            closeMenu();
+          }
         };
-        r.readAsDataURL(f);
+      }
+
+      regPhotoPicker = createProfilePhotoPicker({
+        trigger: 'reg-photo-trigger',
+        preview: 'reg-photo-preview',
+        menu: 'reg-photo-menu',
+        optBrowse: 'opt-browse-illustrations',
+        optUpload: 'opt-upload-device',
+        optGoogle: 'opt-google-photos',
+        optCamera: 'opt-take-picture',
+        illustrationsDrawer: 'reg-illustrations-drawer',
+        avatarPresets: 'reg-avatar-presets',
+        clearBtn: 'reg-avatar-clear-btn',
+        googleBox: 'reg-google-photos-box',
+        googleUrlInput: 'reg-google-photo-url',
+        applyUrlBtn: 'reg-apply-photo-url-btn',
+        cameraBox: 'reg-camera-box',
+        cameraVideo: 'reg-camera-video',
+        cameraCanvas: 'reg-camera-canvas',
+        cameraCaptureBtn: 'reg-camera-capture-btn',
+        cameraCancelBtn: 'reg-camera-cancel-btn',
+        fileInput: 'reg-photo-input',
+        cameraFallbackInput: 'reg-camera-fallback-input'
+      });
+
+      editPhotoPicker = createProfilePhotoPicker({
+        trigger: 'edit-photo-trigger',
+        preview: 'edit-photo-preview',
+        menu: 'edit-photo-menu',
+        optBrowse: 'edit-opt-browse-illustrations',
+        optUpload: 'edit-opt-upload-device',
+        optGoogle: 'edit-opt-google-photos',
+        optCamera: 'edit-opt-take-picture',
+        illustrationsDrawer: 'edit-illustrations-drawer',
+        avatarPresets: 'edit-avatar-presets',
+        clearBtn: 'edit-avatar-clear-btn',
+        googleBox: 'edit-google-photos-box',
+        googleUrlInput: 'edit-google-photo-url',
+        applyUrlBtn: 'edit-apply-photo-url-btn',
+        cameraBox: 'edit-camera-box',
+        cameraVideo: 'edit-camera-video',
+        cameraCanvas: 'edit-camera-canvas',
+        cameraCaptureBtn: 'edit-camera-capture-btn',
+        cameraCancelBtn: 'edit-camera-cancel-btn',
+        fileInput: 'edit-photo-input',
+        cameraFallbackInput: 'edit-camera-fallback-input'
+      });
+
+      // All Countries & Flags + Dial Codes (India +91 constant default)
+      const SPICI_WORLD_COUNTRIES = [
+        ['IN', 'India', '+91'],
+        ['AF', 'Afghanistan', '+93'], ['AL', 'Albania', '+355'], ['DZ', 'Algeria', '+213'], ['AD', 'Andorra', '+376'],
+        ['AO', 'Angola', '+244'], ['AG', 'Antigua & Barbuda', '+1-268'], ['AR', 'Argentina', '+54'], ['AM', 'Armenia', '+374'],
+        ['AU', 'Australia', '+61'], ['AT', 'Austria', '+43'], ['AZ', 'Azerbaijan', '+994'], ['BS', 'Bahamas', '+1-242'],
+        ['BH', 'Bahrain', '+973'], ['BD', 'Bangladesh', '+880'], ['BB', 'Barbados', '+1-246'], ['BY', 'Belarus', '+375'],
+        ['BE', 'Belgium', '+32'], ['BZ', 'Belize', '+501'], ['BJ', 'Benin', '+229'], ['BT', 'Bhutan', '+975'],
+        ['BO', 'Bolivia', '+591'], ['BA', 'Bosnia & Herzegovina', '+387'], ['BW', 'Botswana', '+267'], ['BR', 'Brazil', '+55'],
+        ['BN', 'Brunei', '+673'], ['BG', 'Bulgaria', '+359'], ['BF', 'Burkina Faso', '+226'], ['BI', 'Burundi', '+257'],
+        ['KH', 'Cambodia', '+855'], ['CM', 'Cameroon', '+237'], ['CA', 'Canada', '+1'], ['CV', 'Cape Verde', '+238'],
+        ['CF', 'Central African Republic', '+236'], ['TD', 'Chad', '+235'], ['CL', 'Chile', '+56'], ['CN', 'China', '+86'],
+        ['CO', 'Colombia', '+57'], ['KM', 'Comoros', '+269'], ['CG', 'Congo', '+242'], ['CR', 'Costa Rica', '+506'],
+        ['HR', 'Croatia', '+385'], ['CU', 'Cuba', '+53'], ['CY', 'Cyprus', '+357'], ['CZ', 'Czechia', '+420'],
+        ['DK', 'Denmark', '+45'], ['DJ', 'Djibouti', '+253'], ['DM', 'Dominica', '+1-767'], ['DO', 'Dominican Republic', '+1-809'],
+        ['EC', 'Ecuador', '+593'], ['EG', 'Egypt', '+20'], ['SV', 'El Salvador', '+503'], ['GQ', 'Equatorial Guinea', '+240'],
+        ['ER', 'Eritrea', '+291'], ['EE', 'Estonia', '+372'], ['SZ', 'Eswatini', '+268'], ['ET', 'Ethiopia', '+251'],
+        ['FJ', 'Fiji', '+679'], ['FI', 'Finland', '+358'], ['FR', 'France', '+33'], ['GA', 'Gabon', '+241'],
+        ['GM', 'Gambia', '+220'], ['GE', 'Georgia', '+995'], ['DE', 'Germany', '+49'], ['GH', 'Ghana', '+233'],
+        ['GR', 'Greece', '+30'], ['GD', 'Grenada', '+1-473'], ['GT', 'Guatemala', '+502'], ['GN', 'Guinea', '+224'],
+        ['GW', 'Guinea-Bissau', '+245'], ['GY', 'Guyana', '+592'], ['HT', 'Haiti', '+509'], ['HN', 'Honduras', '+504'],
+        ['HK', 'Hong Kong', '+852'], ['HU', 'Hungary', '+36'], ['IS', 'Iceland', '+354'], ['ID', 'Indonesia', '+62'],
+        ['IR', 'Iran', '+98'], ['IQ', 'Iraq', '+964'], ['IE', 'Ireland', '+353'], ['IL', 'Israel', '+972'],
+        ['IT', 'Italy', '+39'], ['CI', 'Ivory Coast', '+225'], ['JM', 'Jamaica', '+1-876'], ['JP', 'Japan', '+81'],
+        ['JO', 'Jordan', '+962'], ['KZ', 'Kazakhstan', '+7'], ['KE', 'Kenya', '+254'], ['KI', 'Kiribati', '+686'],
+        ['KW', 'Kuwait', '+965'], ['KG', 'Kyrgyzstan', '+996'], ['LA', 'Laos', '+856'], ['LV', 'Latvia', '+371'],
+        ['LB', 'Lebanon', '+961'], ['LS', 'Lesotho', '+266'], ['LR', 'Liberia', '+231'], ['LY', 'Libya', '+218'],
+        ['LI', 'Liechtenstein', '+423'], ['LT', 'Lithuania', '+370'], ['LU', 'Luxembourg', '+352'], ['MO', 'Macau', '+853'],
+        ['MG', 'Madagascar', '+261'], ['MW', 'Malawi', '+265'], ['MY', 'Malaysia', '+60'], ['MV', 'Maldives', '+960'],
+        ['ML', 'Mali', '+223'], ['MT', 'Malta', '+356'], ['MH', 'Marshall Islands', '+692'], ['MR', 'Mauritania', '+222'],
+        ['MU', 'Mauritius', '+230'], ['MX', 'Mexico', '+52'], ['FM', 'Micronesia', '+691'], ['MD', 'Moldova', '+373'],
+        ['MC', 'Monaco', '+377'], ['MN', 'Mongolia', '+976'], ['ME', 'Montenegro', '+382'], ['MA', 'Morocco', '+212'],
+        ['MZ', 'Mozambique', '+258'], ['MM', 'Myanmar', '+95'], ['NA', 'Namibia', '+264'], ['NR', 'Nauru', '+674'],
+        ['NP', 'Nepal', '+977'], ['NL', 'Netherlands', '+31'], ['NZ', 'New Zealand', '+64'], ['NI', 'Nicaragua', '+505'],
+        ['NE', 'Niger', '+227'], ['NG', 'Nigeria', '+234'], ['KP', 'North Korea', '+850'], ['MK', 'North Macedonia', '+389'],
+        ['NO', 'Norway', '+47'], ['OM', 'Oman', '+968'], ['PK', 'Pakistan', '+92'], ['PW', 'Palau', '+680'],
+        ['PS', 'Palestine', '+970'], ['PA', 'Panama', '+507'], ['PG', 'Papua New Guinea', '+675'], ['PY', 'Paraguay', '+595'],
+        ['PE', 'Peru', '+51'], ['PH', 'Philippines', '+63'], ['PL', 'Poland', '+48'], ['PT', 'Portugal', '+351'],
+        ['QA', 'Qatar', '+974'], ['RO', 'Romania', '+40'], ['RU', 'Russia', '+7'], ['RW', 'Rwanda', '+250'],
+        ['KN', 'Saint Kitts & Nevis', '+1-869'], ['LC', 'Saint Lucia', '+1-758'], ['VC', 'Saint Vincent', '+1-784'],
+        ['WS', 'Samoa', '+685'], ['SM', 'San Marino', '+378'], ['ST', 'Sao Tome & Principe', '+239'], ['SA', 'Saudi Arabia', '+966'],
+        ['SN', 'Senegal', '+221'], ['RS', 'Serbia', '+381'], ['SC', 'Seychelles', '+248'], ['SL', 'Sierra Leone', '+232'],
+        ['SG', 'Singapore', '+65'], ['SK', 'Slovakia', '+421'], ['SI', 'Slovenia', '+386'], ['SB', 'Solomon Islands', '+677'],
+        ['SO', 'Somalia', '+252'], ['ZA', 'South Africa', '+27'], ['KR', 'South Korea', '+82'], ['SS', 'South Sudan', '+211'],
+        ['ES', 'Spain', '+34'], ['LK', 'Sri Lanka', '+94'], ['SD', 'Sudan', '+249'], ['SR', 'Suriname', '+597'],
+        ['SE', 'Sweden', '+46'], ['CH', 'Switzerland', '+41'], ['SY', 'Syria', '+963'], ['TW', 'Taiwan', '+886'],
+        ['TJ', 'Tajikistan', '+992'], ['TZ', 'Tanzania', '+255'], ['TH', 'Thailand', '+66'], ['TL', 'Timor-Leste', '+670'],
+        ['TG', 'Togo', '+228'], ['TO', 'Tonga', '+676'], ['TT', 'Trinidad & Tobago', '+1-868'], ['TN', 'Tunisia', '+216'],
+        ['TR', 'Turkey', '+90'], ['TM', 'Turkmenistan', '+993'], ['TV', 'Tuvalu', '+688'], ['UG', 'Uganda', '+256'],
+        ['UA', 'Ukraine', '+380'], ['AE', 'United Arab Emirates', '+971'], ['GB', 'United Kingdom', '+44'],
+        ['US', 'United States', '+1'], ['UY', 'Uruguay', '+598'], ['UZ', 'Uzbekistan', '+998'], ['VU', 'Vanuatu', '+678'],
+        ['VA', 'Vatican City', '+379'], ['VE', 'Venezuela', '+58'], ['VN', 'Vietnam', '+84'], ['YE', 'Yemen', '+967'],
+        ['ZM', 'Zambia', '+260'], ['ZW', 'Zimbabwe', '+263']
+      ];
+      function renderFlagColorSvg(iso) {
+        const c = String(iso || 'IN').toLowerCase().replace(/[^a-z]/g, '') || 'in';
+        return `<img src="/flags/4x3/${c}.svg" alt="${esc(c.toUpperCase())} flag" class="h-4 w-6 rounded-[2px] object-cover border border-slate-200 shrink-0" />`;
+      }
+
+      const activeFlagPickers = [];
+      function closeAllFlagPickers(except) {
+        activeFlagPickers.forEach((p) => {
+          if (p !== except) p.close();
+        });
+      }
+
+      function createFlagCountryPicker({ containerId, buttonId, flagId, labelId, selectId, mode, initialIso = 'IN' }) {
+        const wrap = document.getElementById(containerId);
+        const btn = document.getElementById(buttonId);
+        const flagEl = document.getElementById(flagId);
+        const labelEl = document.getElementById(labelId);
+        const sel = document.getElementById(selectId);
+        if (!wrap || !btn || !flagEl || !labelEl || !sel) return null;
+
+        const isDial = mode === 'dial';
+        sel.innerHTML = SPICI_WORLD_COUNTRIES.map(([iso, name, dial]) => {
+          const val = isDial ? dial : name;
+          const text = isDial ? `${name} (${dial})` : name;
+          return `<option value="${esc(val)}" data-iso="${esc(iso)}"${iso === initialIso ? ' selected' : ''}>${esc(text)}</option>`;
+        }).join('');
+
+        const menu = document.createElement('div');
+        menu.className = 'hidden absolute left-0 top-full z-50 mt-1 w-72 max-w-[calc(100vw-2.5rem)] rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden';
+        menu.innerHTML = `
+          <div class="p-2 border-b border-slate-100 bg-slate-50">
+            <input type="search" placeholder="Search country${isDial ? ' or code' : ''}..." class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:border-sky-500 focus:outline-none" />
+          </div>
+          <div role="listbox" class="max-h-56 overflow-y-auto divide-y divide-slate-100"></div>
+        `;
+        wrap.appendChild(menu);
+
+        const searchInp = menu.querySelector('input');
+        const listEl = menu.querySelector('[role="listbox"]');
+        let selectedIso = initialIso;
+
+        function renderOptions(query = '') {
+          const q = query.trim().toLowerCase();
+          const filtered = !q
+            ? SPICI_WORLD_COUNTRIES
+            : SPICI_WORLD_COUNTRIES.filter(([iso, name, dial]) => (
+              name.toLowerCase().includes(q) || iso.toLowerCase().includes(q) || dial.toLowerCase().includes(q)
+            ));
+          if (!filtered.length) {
+            listEl.innerHTML = '<div class="px-3 py-3 text-xs text-slate-500 text-center">No matching country found</div>';
+            return;
+          }
+          listEl.innerHTML = filtered.map(([iso, name, dial]) => {
+            const active = iso === selectedIso;
+            return `<button type="button" role="option" aria-selected="${active ? 'true' : 'false'}" data-pick-iso="${esc(iso)}" class="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs transition hover:bg-sky-50 ${active ? 'bg-sky-50 font-bold text-sky-900' : 'text-slate-800'}">
+              ${renderFlagColorSvg(iso)}
+              <span class="flex-1 truncate">${esc(name)}</span>
+              ${isDial ? `<span class="text-[11px] font-semibold text-slate-500 shrink-0">${esc(dial)}</span>` : ''}
+            </button>`;
+          }).join('');
+        }
+
+        function setCountryByIso(iso) {
+          const entry = SPICI_WORLD_COUNTRIES.find(([c]) => c === iso) || SPICI_WORLD_COUNTRIES[0];
+          const [cIso, name, dial] = entry;
+          selectedIso = cIso;
+          flagEl.innerHTML = renderFlagColorSvg(cIso);
+          labelEl.textContent = isDial ? `${name} (${dial})` : name;
+          sel.value = isDial ? dial : name;
+          renderOptions(searchInp.value);
+        }
+
+        function open() {
+          closeAllFlagPickers(api);
+          searchInp.value = '';
+          renderOptions('');
+          menu.classList.remove('hidden');
+          btn.setAttribute('aria-expanded', 'true');
+          setTimeout(() => searchInp.focus(), 10);
+        }
+
+        function close() {
+          menu.classList.add('hidden');
+          btn.setAttribute('aria-expanded', 'false');
+        }
+
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (menu.classList.contains('hidden')) open();
+          else close();
+        });
+        menu.addEventListener('click', (e) => e.stopPropagation());
+        searchInp.addEventListener('input', () => renderOptions(searchInp.value));
+        listEl.addEventListener('click', (e) => {
+          const optBtn = e.target.closest('[data-pick-iso]');
+          if (!optBtn) return;
+          setCountryByIso(optBtn.dataset.pickIso);
+          close();
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+
+        setCountryByIso(initialIso);
+        const api = { open, close, reset: () => setCountryByIso(initialIso), setCountryByIso };
+        activeFlagPickers.push(api);
+        return api;
+      }
+
+      document.addEventListener('click', () => closeAllFlagPickers(null));
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeAllFlagPickers(null);
+      });
+
+      const dialPicker = createFlagCountryPicker({
+        containerId: 'reg-dial-picker',
+        buttonId: 'reg-dial-picker-btn',
+        flagId: 'reg-dial-flag',
+        labelId: 'reg-dial-label',
+        selectId: 'reg-country-code',
+        mode: 'dial',
+        initialIso: 'IN'
+      });
+      const countryPicker = createFlagCountryPicker({
+        containerId: 'reg-country-picker',
+        buttonId: 'reg-country-picker-btn',
+        flagId: 'reg-country-flag',
+        labelId: 'reg-country-label',
+        selectId: 'reg-country',
+        mode: 'country',
+        initialIso: 'IN'
+      });
+      function syncEditPronounsField(autoFocus = true) {
+        const sel = document.getElementById('edit-gender');
+        const customInp = document.getElementById('edit-pronouns-custom');
+        if (!sel || !customInp) return;
+        const isCustom = sel.value === 'Custom';
+        customInp.classList.toggle('hidden', !isCustom);
+        customInp.required = isCustom;
+        if (isCustom && autoFocus) customInp.focus();
+      }
+      on('edit-gender', 'change', () => syncEditPronounsField(true));
+      on('register-form', 'reset', () => {
+        setTimeout(() => {
+          if (dialPicker) dialPicker.reset();
+          if (countryPicker) countryPicker.reset();
+        }, 0);
       });
 
       on('reg-password', 'input', (e) => {
@@ -3607,16 +4190,8 @@
           meter.className = 'h-full rounded-full transition-all duration-300 ' + (check.score >= 4 ? 'bg-emerald-400' : check.ok ? 'bg-cyan-400' : 'bg-rose-500');
         }
         if (fb) {
-          fb.textContent = e.target.value ? check.message : 'Minimum 6 characters. Encrypted & saved immediately in backend SQLite.';
+          fb.textContent = e.target.value ? check.message : 'Minimum 8 characters.';
           fb.className = 'text-[11px] font-medium ' + (!e.target.value ? 'text-slate-400' : check.ok ? 'text-emerald-300' : 'text-amber-300');
-        }
-      });
-
-      on('login-password', 'input', () => {
-        const fb = document.getElementById('login-password-feedback');
-        if (fb) {
-          fb.textContent = 'Sign in with your saved username or email and password.';
-          fb.className = 'text-[11px] text-slate-400';
         }
       });
 
@@ -3645,15 +4220,17 @@
         e.preventDefault();
         const idf = document.getElementById('login-identifier').value.trim().replace(/^@/, '');
         const pw = document.getElementById('login-password').value;
+        const remEl = document.getElementById('login-remember');
+        const rememberMe = remEl ? remEl.checked : true;
         const err = document.getElementById('login-error');
         const submitBtn = document.getElementById('login-submit-btn');
         err.classList.add('hidden');
-        if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Signing in...'; }
+        if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Logging in...'; }
 
         try {
           const data = await spiciApi('/api/auth/login', {
             method: 'POST',
-            body: { identifier: idf, password: pw }
+            body: { identifier: idf, password: pw, rememberMe }
           });
           applyServerSnapshot(data.state, data.user);
           e.target.reset();
@@ -3663,7 +4240,7 @@
           err.textContent = loginErr.message || 'Invalid username/email or password.';
           err.classList.remove('hidden');
         } finally {
-          if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Sign In & Open Feed'; }
+          if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Login'; }
         }
       });
 
@@ -3702,10 +4279,13 @@
         const username = document.getElementById('reg-username').value.trim().replace(/^@/, '').replace(/[^a-zA-Z0-9_]/g, '');
         const email = document.getElementById('reg-email').value.trim().toLowerCase();
         const phoneEl = document.getElementById('reg-phone');
-        const phone = phoneEl ? phoneEl.value.trim() : '';
+        const codeEl = document.getElementById('reg-country-code');
+        const countryCode = codeEl ? codeEl.value.trim() : '+91';
+        const rawPhone = phoneEl ? phoneEl.value.trim() : '';
+        const phone = rawPhone ? (rawPhone.startsWith('+') ? rawPhone : `${countryCode} ${rawPhone}`) : '';
+        const country = (document.getElementById('reg-country') && document.getElementById('reg-country').value || 'India').trim() || 'India';
+        const city = (document.getElementById('reg-city') && document.getElementById('reg-city').value || '').trim();
         const password = document.getElementById('reg-password').value;
-        const focus = (document.getElementById('reg-focus').value || 'Both').trim();
-        const bio = document.getElementById('reg-bio').value.trim() || 'Exploring Spirituality & Science.';
         const err = document.getElementById('register-error');
         const submitBtn = document.getElementById('register-submit-btn');
 
@@ -3714,8 +4294,18 @@
           err.classList.remove('hidden');
           return;
         }
-        if (password.length < 6) {
-          err.textContent = 'Password must be at least 6 characters.';
+        if (rawPhone.replace(/\D+/g, '').length < 10) {
+          err.textContent = 'Please enter a valid 10+ digit mobile number.';
+          err.classList.remove('hidden');
+          return;
+        }
+        if (!city) {
+          err.textContent = 'Please enter your city.';
+          err.classList.remove('hidden');
+          return;
+        }
+        if (password.length < 8) {
+          err.textContent = 'Minimum 8 characters required for password.';
           err.classList.remove('hidden');
           return;
         }
@@ -3731,10 +4321,14 @@
               username,
               email,
               phone,
+              gender: '',
+              country,
+              city,
+              education: '',
               password,
-              focus,
-              bio,
-              avatarUrl: pendingRegPhotoDataUrl || ''
+              focus: 'Both',
+              bio: '',
+              avatarUrl: regPhotoPicker ? regPhotoPicker.getPhoto() : ''
             }
           });
           pendingRegistration = { email, username, name };
@@ -3777,12 +4371,9 @@
           });
           applyServerSnapshot(data.state, data.user);
           pendingRegistration = null;
-          pendingRegPhotoDataUrl = '';
-          pendingRegPhotoFile = null;
+          if (regPhotoPicker) regPhotoPicker.reset();
           const regForm = document.getElementById('register-form');
           if (regForm) regForm.reset();
-          const prev = document.getElementById('reg-photo-preview');
-          if (prev) prev.innerHTML = '<i data-lucide="camera" class="h-5 w-5"></i>';
           document.getElementById('verify-code-input').value = '';
           document.getElementById('verify-email-step').classList.add('hidden');
           showToast(`Email verified! Welcome @${data.user.username}`);
@@ -4051,9 +4642,17 @@
         const name = document.getElementById('edit-name').value.trim() || me.name;
         const focus = document.getElementById('edit-focus').value.trim() || me.focus;
         const bio = document.getElementById('edit-bio').value.trim();
+        const selPronouns = (document.getElementById('edit-gender')?.value || '').trim();
+        const customPronouns = (document.getElementById('edit-pronouns-custom')?.value || '').trim();
+        const gender = selPronouns === 'Custom' ? customPronouns : selPronouns;
+        const education = (document.getElementById('edit-education')?.value || '').trim();
+        const country = (document.getElementById('edit-country')?.value || 'India').trim();
+        const city = (document.getElementById('edit-city')?.value || '').trim();
+        const avatarUrl = editPhotoPicker ? editPhotoPicker.getPhoto() : (me.avatarUrl || '');
         try {
-          const data = await spiciApi('/api/auth/profile', { method: 'PUT', body: { name, focus, bio } });
+          const data = await spiciApi('/api/auth/profile', { method: 'PUT', body: { name, focus, bio, gender, education, country, city, avatarUrl } });
           applyServerSnapshot(data.state, data.user);
+          if (editPhotoPicker) editPhotoPicker.closeMenu();
           saveState(); closeModal('edit-profile-modal'); showToast('Profile updated!'); renderAll();
         } catch (err) { showToast(err.message || 'Could not update profile.', 'error'); }
       });
@@ -4064,40 +4663,20 @@
           const data = await spiciApi('/api/auth/account', { method: 'DELETE' });
           applyServerSnapshot(data.state, null);
           state.currentUserId = null;
-          saveState(); closeModal('delete-account-modal'); showToast('Account & personal data permanently deleted.'); switchMode('website', 'home');
+          saveState(); closeModal('delete-account-modal'); showToast('Account & personal data permanently deleted.'); switchMode('website', 'signin');
         } catch (err) { showToast(err.message || 'Could not delete account.', 'error'); }
       });
 
-      on('theme-toggle-btn', 'click', () => {
-        state.theme = state.theme === 'dark' ? 'light' : 'dark';
-        saveState();
-        applyTheme();
-        if (window.lucide && typeof window.lucide.createIcons === 'function') window.lucide.createIcons();
-        showToast(state.theme === 'dark' ? 'Obsidian Ink Dark Mode active' : 'Warm Alabaster Reading Mode active');
-      });
+      // Unified Light Theme Active
 
       // Multi-page URL hash & query route initialization
       const initialHash = window.location.hash;
-      if (PAGE_KIND !== 'home') {
-        state.mode = 'website';
-        state.webPage = PAGE_KIND;
-        if (PAGE_KIND === 'queries') {
-          const qp = new URLSearchParams(window.location.search).get('topic');
-          const topicSel = document.getElementById('query-topic');
-          if (qp && topicSel) topicSel.value = qp;
-        }
-      } else if (initialHash === '#signin') {
+      if (initialHash === '#app' && getCurrentUser()) {
+        state.mode = 'app';
+        state.appViewState = 'workspace';
+      } else {
         state.mode = 'website';
         state.webPage = 'signin';
-      } else if (initialHash && initialHash.startsWith('#/blogs/')) {
-        window.location.href = 'blog.html' + initialHash;
-        return;
-      }
-
-      if (initialHash && initialHash.startsWith('#/blogs/') && document.getElementById('blog-modal')) {
-        const slug = initialHash.replace('#/blogs/', '');
-        const found = state.blogs.find((b) => b.slug === slug || b.id === slug);
-        if (found) { renderAll(); openBlogModal(found.id); }
       }
 
       renderAll();

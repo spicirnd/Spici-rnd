@@ -29,10 +29,18 @@ app.use(session({
 app.use('/api/auth', authRoutes);
 app.use('/api', apiRoutes);
 
-// ── Static Site ─────────────────────────────────────────────────────────────
+// ── Static Site & Bundled Country Flags ─────────────────────────────────────
+app.use('/flags', express.static(path.join(__dirname, 'node_modules/flag-icons/flags'), {
+  maxAge: '7d'
+}));
 app.use(express.static(path.join(__dirname), {
-  index: 'index.html',
-  extensions: ['html']
+  index: 'spici-merged.html',
+  extensions: ['html'],
+  setHeaders(res, filePath) {
+    if (/\.(html|js|css)$/i.test(filePath)) {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    }
+  }
 }));
 
 // Fallback JSON 404 for unknown API paths
@@ -47,7 +55,7 @@ const server = app.listen(PORT, () => {
   console.log(`  URL: http://localhost:${PORT}`);
   console.log(`  DB Console: http://localhost:${PORT}/db-admin.html`);
   console.log('  SQLite Database: spici_users.db (connected & seeded)');
-  console.log(`  Email OTP Mode: ${mailer.isSmtpConfigured() ? 'Live SMTP (.env configured)' : 'Ethereal/Sandbox Fallback (add SMTP_USER & SMTP_PASS in .env for Gmail inbox)'}`);
+  console.log(`  Email OTP Mode: ${mailer.getModeLabel ? mailer.getModeLabel() : (mailer.isSmtpConfigured() ? 'Live SMTP (.env configured)' : 'Ethereal/Sandbox Fallback')}`);
   console.log('  Realtime SSE Stream: /api/events');
   console.log('');
 });

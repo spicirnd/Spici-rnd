@@ -31,14 +31,26 @@ router.post('/register', async (req, res) => {
     const rawPassword = String(req.body.password || '');
     const displayName = String(req.body.display_name || req.body.name || rawUsername).trim();
     const phone = String(req.body.phone || '').trim();
+    const gender = String(req.body.gender || '').trim();
+    const country = String(req.body.country || 'India').trim() || 'India';
+    const city = String(req.body.city || '').trim();
+    const education = String(req.body.education || '').trim();
     const focus = String(req.body.focus || 'Both').trim() || 'Both';
-    const bio = String(req.body.bio || 'Exploring Spirituality & Science in daily life.').trim();
+    const bio = String(req.body.headline || req.body.bio || '').trim();
     const avatarUrl = String(req.body.avatarUrl || req.body.avatar_url || '').trim();
 
-    if (!rawUsername || !rawEmail || !rawPassword) {
+    if (!rawUsername || !rawEmail || !rawPassword || !phone) {
       return res.status(400).json({
         success: false,
-        error: 'Username, email, and password are required.'
+        error: 'Username, email, mobile number, and password are required.'
+      });
+    }
+
+    const phoneDigits = phone.replace(/\D+/g, '');
+    if (phoneDigits.length < 10) {
+      return res.status(400).json({
+        success: false,
+        error: 'Please enter a valid mobile number (at least 10 digits).'
       });
     }
 
@@ -63,24 +75,31 @@ router.post('/register', async (req, res) => {
       });
     }
 
-    if (rawPassword.length < 6) {
+    if (rawPassword.length < 8) {
       return res.status(400).json({
         success: false,
-        error: 'Password must be at least 6 characters.'
+        error: 'Password must be at least 8 characters.'
       });
     }
 
     if (db.findByUsername(rawUsername)) {
       return res.status(409).json({
         success: false,
-        error: 'That username is already taken. Try signing in or choose another username.'
+        error: 'That username is already taken. Try logging in or choose another username.'
       });
     }
 
     if (db.findByEmail(rawEmail)) {
       return res.status(409).json({
         success: false,
-        error: 'That email is already registered. Please sign in instead.'
+        error: 'That email is already registered. Please login instead.'
+      });
+    }
+
+    if (db.findByPhone(phone)) {
+      return res.status(409).json({
+        success: false,
+        error: 'That mobile number is already registered. Please login instead.'
       });
     }
 
@@ -95,6 +114,10 @@ router.post('/register', async (req, res) => {
       password_hash,
       display_name: displayName || rawUsername,
       phone,
+      gender,
+      country,
+      city,
+      education,
       focus,
       bio,
       avatar_url: avatarUrl
@@ -216,12 +239,13 @@ router.post('/register/verify-otp', async (req, res) => {
       db.deletePendingOtp(rawEmail);
       return res.status(409).json({
         success: false,
-        error: 'This email is already registered. Please sign in.'
+        error: 'This email is already registered. Please login.'
       });
     }
 
     const uuid = 'u_' + uuidv4().replace(/-/g, '').slice(0, 12);
     const avatar_color = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)];
+    const isFirstUser = db.getUserCount() === 0;
 
     db.createUser({
       uuid,
@@ -230,9 +254,13 @@ router.post('/register/verify-otp', async (req, res) => {
       password_hash: payload.password_hash,
       display_name: payload.display_name || payload.username,
       phone: payload.phone || '',
+      gender: payload.gender || '',
+      country: payload.country || 'India',
+      city: payload.city || '',
+      education: payload.education || '',
       focus: payload.focus || 'Both',
-      bio: payload.bio || 'Exploring Spirituality & Science in daily life.',
-      role: 'member',
+      bio: payload.bio || '',
+      role: isFirstUser ? 'founder' : 'member',
       avatar_url: payload.avatar_url || '',
       avatar_color,
       streak: 1,
@@ -336,11 +364,12 @@ router.post('/login', async (req, res) => {
   try {
     const rawLogin = String(req.body.login || req.body.identifier || req.body.username || req.body.email || '').trim().replace(/^@/, '');
     const password = String(req.body.password || '');
+    const rememberMe = req.body.rememberMe !== false && req.body.rememberMe !== 'false';
 
     if (!rawLogin || !password) {
       return res.status(400).json({
         success: false,
-        error: 'Please enter your username (or email) and password.'
+        error: 'Please enter your username, email ID, or mobile number and password.'
       });
     }
 
@@ -348,7 +377,7 @@ router.post('/login', async (req, res) => {
     if (!user) {
       return res.status(401).json({
         success: false,
-        error: 'Invalid username/email or password.'
+        error: 'Invalid username/email/mobile or password.'
       });
     }
 
@@ -356,7 +385,7 @@ router.post('/login', async (req, res) => {
     if (!isMatch) {
       return res.status(401).json({
         success: false,
-        error: 'Invalid username/email or password.'
+        error: 'Invalid username/email/mobile or password.'
       });
     }
 
@@ -371,6 +400,14 @@ router.post('/login', async (req, res) => {
     db.logLogin(user.id, 'login', req.ip, req.headers['user-agent'] || '');
 
     req.session.userUuid = user.uuid;
+    if (req.session.cookie) {
+      if (rememberMe) {
+        req.session.cookie.maxAge = 30 * 24 * 60 * 60 * 1000;
+      } else {
+        req.session.cookie.expires = false;
+        req.session.cookie.maxAge = null;
+      }
+    }
 
     await new Promise((resolve, reject) => {
       req.session.save((err) => (err ? reject(err) : resolve()));
@@ -389,8 +426,151 @@ router.post('/login', async (req, res) => {
     console.error('Login error:', err);
     return res.status(500).json({
       success: false,
-      error: 'Server error while signing in.'
+      error: 'Server error while logging in.'
     });
+  }
+});
+
+// ── GET /api/auth/suggest-usernames?name=... ────────────────────────────────
+router.get('/suggest-usernames', (req, res) => {
+  const rawName = String(req.query.name || '').trim().toLowerCase();
+  const words = rawName.replace(/[^a-z0-9\s]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return res.json({ success: true, suggestions: [] });
+
+  const first = words[0];
+  const last = words.length > 1 ? words[words.length - 1] : '';
+  const joined = words.join('');
+  const snake = words.join('_');
+  const pool = [];
+  if (joined.length >= 3) pool.push(joined);
+  if (snake.length >= 3 && snake !== joined) pool.push(snake);
+  if (first.length >= 3 && last) pool.push(`${last}_${first}`);
+  if (first.length >= 2) {
+    pool.push(`${snake}_spici`, `${first}_rnd`, `${joined}26`, `${snake}99`, `${first}_${Math.floor(100 + Math.random() * 900)}`);
+  }
+
+  const unique = [];
+  for (const cand of pool) {
+    const clean = cand.replace(/[^a-z0-9_]/g, '').slice(0, 24);
+    if (clean.length >= 3 && !unique.includes(clean) && !db.findByUsername(clean)) {
+      unique.push(clean);
+      if (unique.length >= 4) break;
+    }
+  }
+  return res.json({ success: true, suggestions: unique });
+});
+
+// ── POST /api/auth/forgot-password ──────────────────────────────────────────
+router.post('/forgot-password', async (req, res) => {
+  try {
+    const rawLogin = String(req.body.identifier || req.body.login || '').trim().replace(/^@/, '');
+    if (!rawLogin) {
+      return res.status(400).json({ success: false, error: 'Please enter your username, email ID, or mobile number.' });
+    }
+    const user = db.findByLogin(rawLogin);
+    if (!user) {
+      return res.status(404).json({ success: false, error: 'No account found matching that username, email ID, or mobile number.' });
+    }
+
+    const otp = generateOtpCode();
+    const otp_hash = await bcrypt.hash(otp, 8);
+    const expires_ts = Date.now() + OTP_TTL_MS;
+    const resetKey = `reset:${user.email.toLowerCase()}`;
+
+    db.savePendingOtp({
+      email: resetKey,
+      username: `reset_${user.username}`,
+      otp_hash,
+      payload_json: JSON.stringify({ uuid: user.uuid, email: user.email }),
+      expires_ts
+    });
+
+    const mailInfo = await mailer.sendRegistrationOtp({
+      toEmail: user.email,
+      displayName: user.display_name,
+      username: user.username,
+      otp
+    });
+
+    const body = {
+      success: true,
+      email: user.email,
+      deliveryMode: mailInfo.deliveryMode,
+      message: mailInfo.deliveryMode === 'smtp'
+        ? `A 6-digit password reset OTP was sent to ${user.email}.`
+        : `Password reset OTP prepared for ${user.email}.`
+    };
+    if (mailInfo.deliveryMode !== 'smtp') {
+      if (mailInfo.previewUrl) body.previewUrl = mailInfo.previewUrl;
+      if (mailInfo.sandboxOtp) body.sandboxOtp = mailInfo.sandboxOtp;
+    }
+    return res.json(body);
+  } catch (err) {
+    console.error('Forgot password error:', err);
+    return res.status(502).json({ success: false, error: `Failed to send reset OTP: ${err.message}` });
+  }
+});
+
+// ── POST /api/auth/reset-password ───────────────────────────────────────────
+router.post('/reset-password', async (req, res) => {
+  try {
+    const rawLogin = String(req.body.identifier || req.body.login || '').trim().replace(/^@/, '');
+    const otp = String(req.body.otp || '').trim();
+    const newPassword = String(req.body.newPassword || '');
+
+    if (!rawLogin || !otp || !newPassword) {
+      return res.status(400).json({ success: false, error: 'Identifier, 6-digit OTP, and new password are required.' });
+    }
+    if (newPassword.length < 8) {
+      return res.status(400).json({ success: false, error: 'New password must be at least 8 characters.' });
+    }
+
+    const user = db.findByLogin(rawLogin);
+    if (!user) {
+      return res.status(404).json({ success: false, error: 'Account not found.' });
+    }
+
+    const resetKey = `reset:${user.email.toLowerCase()}`;
+    const pending = db.getPendingOtpByEmail(resetKey);
+    if (!pending) {
+      return res.status(400).json({ success: false, error: 'Reset session expired or not found. Please request a new OTP.' });
+    }
+    if (Date.now() > Number(pending.expires_ts)) {
+      db.deletePendingOtp(resetKey);
+      return res.status(400).json({ success: false, error: 'OTP expired. Please request a new reset OTP.' });
+    }
+    if (pending.attempts >= OTP_MAX_ATTEMPTS) {
+      db.deletePendingOtp(resetKey);
+      return res.status(429).json({ success: false, error: 'Too many invalid attempts. Please request a new OTP.' });
+    }
+
+    const validOtp = await bcrypt.compare(otp, pending.otp_hash);
+    if (!validOtp) {
+      db.incrementOtpAttempts(resetKey);
+      return res.status(400).json({ success: false, error: 'Incorrect OTP code. Please try again.' });
+    }
+
+    const newHash = await bcrypt.hash(newPassword, 10);
+    db.updatePassword(user.uuid, newHash);
+    db.deletePendingOtp(resetKey);
+    db.updateLastLogin(user.id);
+    db.logLogin(user.id, 'reset_password', req.ip, req.headers['user-agent'] || '');
+
+    req.session.userUuid = user.uuid;
+    await new Promise((resolve, reject) => {
+      req.session.save((err) => (err ? reject(err) : resolve()));
+    });
+
+    const fresh = db.findByUuid(user.uuid);
+    return res.json({
+      success: true,
+      message: 'Password updated! Logged in cleanly.',
+      user: db.formatUserForClient(fresh, true),
+      state: db.getFullStateSnapshot(fresh.uuid)
+    });
+  } catch (err) {
+    console.error('Reset password error:', err);
+    return res.status(500).json({ success: false, error: 'Server error while resetting password.' });
   }
 });
 
@@ -432,12 +612,16 @@ router.post('/logout', (req, res) => {
 // ── PUT /api/auth/profile ───────────────────────────────────────────────────
 router.put('/profile', (req, res) => {
   if (!req.session || !req.session.userUuid) {
-    return res.status(401).json({ success: false, error: 'Please sign in first.' });
+    return res.status(401).json({ success: false, error: 'Please login first.' });
   }
   const updated = db.updateProfile(req.session.userUuid, {
     display_name: req.body.name !== undefined ? String(req.body.name).trim() : req.body.display_name,
     focus: req.body.focus !== undefined ? String(req.body.focus).trim() : undefined,
     bio: req.body.bio !== undefined ? String(req.body.bio).trim() : undefined,
+    gender: req.body.gender !== undefined ? String(req.body.gender).trim() : undefined,
+    country: req.body.country !== undefined ? String(req.body.country).trim() : undefined,
+    city: req.body.city !== undefined ? String(req.body.city).trim() : undefined,
+    education: req.body.education !== undefined ? String(req.body.education).trim() : undefined,
     avatar_url: req.body.avatarUrl !== undefined ? String(req.body.avatarUrl) : undefined
   });
   if (!updated) {

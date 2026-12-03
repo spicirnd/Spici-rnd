@@ -1,0 +1,1776 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>SPICI — Spirituality &amp; Science | Research &amp; Development</title>
+  <meta name="description" content="SPICI (Est. 27/11/2026, India) by Vanam Shiva Kumar — Research & Development platform uniting Spirituality and Science through the Ramayana, Mahabharata, Bhagavatam, and Bhagavad Gita." />
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --soft: #f1f5f9;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --amber: #d97706;
+      --amber-bg: #fffbeb;
+      --blue: #0284c7;
+      --blue-bg: #f0f9ff;
+      --green: #059669;
+      --green-bg: #ecfdf5;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; width: 100%; overflow-x: hidden; }
+
+    body {
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background:
+        radial-gradient(circle at 12% 6%, rgba(217, 119, 6, 0.045), transparent 34%),
+        radial-gradient(circle at 88% 8%, rgba(2, 132, 199, 0.045), transparent 36%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      width: 100%;
+      min-height: 100dvh;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .wrap {
+      width: 100%;
+      max-width: 100%;
+      margin: 0 auto;
+      padding: 0 clamp(12px, 2.4vw, 40px);
+    }
+
+    /* Header */
+    header {
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 25;
+      width: 100%;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 0;
+      flex-wrap: nowrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--text);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .prism-badge {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 38px;
+      width: 86px;
+      border-radius: 10px;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      padding: 0 5px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-weight: 800;
+      font-size: clamp(14.5px, 1.1vw, 17px);
+      letter-spacing: 0.04em;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .rnd-pill {
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--amber);
+      background: var(--amber-bg);
+      border: 1px solid #fde68a;
+      border-radius: 999px;
+      padding: 1px 7px;
+      white-space: nowrap;
+    }
+
+    .brand-sub { display: block; font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+    .nav-tabs {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      background: var(--soft);
+      padding: 4px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .nav-tabs::-webkit-scrollbar { display: none; }
+
+    .nav-tab {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-size: clamp(11.5px, 0.85vw, 13px);
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+
+    .nav-tab:hover { color: var(--text); }
+
+    .nav-tab.active {
+      background: var(--card);
+      color: var(--text);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+    }
+
+    .actions { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
+
+    .pill-btn {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 13px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+      transition: border-color 0.15s ease;
+    }
+
+    .pill-btn:hover { border-color: var(--blue); }
+
+    .pill-btn.primary {
+      background: var(--text);
+      color: #ffffff;
+      border-color: var(--text);
+    }
+
+    /* Views (Home vs Individual Single Pages) */
+    main { padding: clamp(12px, 1.8vh, 22px) 0 10px; min-height: calc(100dvh - 108px); width: 100%; }
+
+    .page-view { display: none; width: 100%; }
+    .page-view.active { display: block; animation: fadeIn 0.18s ease; }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .card-section {
+      width: 100%;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      box-shadow: 0 6px 22px rgba(15, 23, 42, 0.04);
+      padding: clamp(18px, 2.4vh, 30px) clamp(16px, 2.5vw, 36px);
+      margin-bottom: clamp(14px, 2vh, 22px);
+    }
+
+    .home-scroll-band {
+      min-height: calc(100dvh - 102px);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .page-view:not(#view-home) > .card-section {
+      min-height: calc(100dvh - 122px);
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-start;
+    }
+
+    .page-head-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+
+    .eyebrow {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--blue);
+      margin-bottom: 6px;
+      display: inline-block;
+    }
+
+    h1 {
+      font-size: clamp(23px, 2.7vw, 38px);
+      line-height: 1.18;
+      letter-spacing: -0.025em;
+      margin-bottom: 10px;
+    }
+
+    h2 {
+      font-size: clamp(18px, 1.9vw, 25px);
+      line-height: 1.25;
+      letter-spacing: -0.015em;
+      margin-bottom: 6px;
+    }
+
+    .lead { color: var(--muted); font-size: clamp(13.5px, 1.05vw, 15.5px); max-width: 78ch; }
+
+    .pronounce-strip {
+      margin-top: 12px;
+      display: inline-block;
+      background: var(--blue-bg);
+      border: 1px solid #bae6fd;
+      color: #0c4a6e;
+      border-radius: 10px;
+      padding: 7px 12px;
+      font-size: 12.5px;
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.9fr);
+      gap: clamp(16px, 2.2vw, 28px);
+      align-items: center;
+      margin-bottom: clamp(14px, 2vh, 22px);
+    }
+
+    .mirror-box {
+      background: var(--soft);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      text-align: center;
+      min-width: 0;
+    }
+
+    .mirror-cap { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 13px; margin-top: 14px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 11px; margin-top: 14px; }
+    .grid-5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+
+    .mini-card {
+      background: var(--soft);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 15px;
+    }
+
+    .mini-card h3 {
+      font-size: 14px;
+      margin-bottom: 5px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .mini-card p { font-size: 13px; color: var(--muted); }
+
+    .trap-card {
+      background: var(--soft);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 12px;
+    }
+
+    .trap-kicker {
+      display: block;
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--amber);
+      margin-bottom: 3px;
+    }
+
+    .trap-card strong { display: block; font-size: 13px; color: var(--text); margin-bottom: 3px; }
+    .trap-card p { font-size: 12px; color: var(--muted); line-height: 1.45; }
+
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+    .d-amber { background: var(--amber); }
+    .d-blue { background: var(--blue); }
+    .d-green { background: var(--green); }
+
+    .section-cta {
+      margin-top: 16px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* 10 Insights List */
+    .insights-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 11px;
+      margin-top: 14px;
+    }
+
+    .insight-item {
+      background: var(--soft);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+    }
+
+    .insight-num {
+      width: 24px;
+      height: 24px;
+      border-radius: 8px;
+      background: var(--text);
+      color: #ffffff;
+      font-size: 11.5px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .insight-item strong { display: block; font-size: 13px; margin-bottom: 2px; }
+    .insight-item p { font-size: 12.5px; color: var(--muted); }
+
+    /* Dual Feed */
+    .composer {
+      display: flex;
+      gap: 8px;
+      margin: 12px 0;
+      flex-wrap: wrap;
+    }
+
+    .composer select, .composer input {
+      background: var(--soft);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 11px;
+      font-size: 13px;
+      color: var(--text);
+      outline: none;
+    }
+
+    .composer input { flex: 1; min-width: 200px; background: #ffffff; }
+    .composer input:focus { border-color: var(--blue); }
+
+    .feed-cols {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+
+    .feed-col {
+      background: var(--soft);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 13px;
+    }
+
+    .col-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      font-size: 13.5px;
+      font-weight: 700;
+    }
+
+    .feed-list {
+      display: grid;
+      gap: 10px;
+      max-height: clamp(420px, 68dvh, 860px);
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+
+    .post-card {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 11px 13px;
+    }
+
+    .bot-comment {
+      margin-top: 8px;
+      background: var(--blue-bg);
+      border: 1px solid #bae6fd;
+      border-radius: 9px;
+      padding: 8px 10px;
+      font-size: 12.5px;
+      color: #0c4a6e;
+    }
+
+    .bot-comment strong { color: var(--blue); }
+
+    .user-comment {
+      margin-top: 6px;
+      background: var(--soft);
+      border-radius: 8px;
+      padding: 6px 9px;
+      font-size: 12px;
+      color: var(--text);
+    }
+
+    .inline-reply-row {
+      display: flex;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .inline-reply-row input {
+      flex: 1;
+      min-width: 0;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px 10px;
+      font-size: 11.5px;
+      color: var(--text);
+      outline: none;
+    }
+
+    .inline-reply-row input:focus { border-color: var(--blue); }
+
+    .post-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    .post-text { font-size: 13px; color: var(--text); margin-bottom: 7px; }
+
+    .post-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .ask-bot-link {
+      background: var(--blue-bg);
+      color: var(--blue);
+      border: 1px solid #bae6fd;
+      border-radius: 999px;
+      padding: 3px 9px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    /* @spici Mirror */
+    .chips { display: flex; flex-wrap: wrap; gap: 7px; margin: 12px 0; }
+
+    .chip {
+      background: var(--soft);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .chip.active {
+      background: var(--blue-bg);
+      border-color: var(--blue);
+      color: var(--blue);
+      font-weight: 600;
+    }
+
+    .tag {
+      display: inline-block;
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 3px;
+    }
+
+    .t-amber { color: var(--amber); }
+    .t-blue { color: var(--blue); }
+    .t-green { color: var(--green); }
+
+    .reply-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    .reply-card {
+      background: var(--soft);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 13px;
+    }
+
+    .reply-card p { font-size: 13px; color: #1e293b; margin-top: 4px; }
+    .honest-bar { margin-top: 12px; font-size: 12.5px; color: var(--muted); }
+
+    /* Founder Card */
+    .founder-card {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      background: var(--soft);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin-top: 14px;
+    }
+
+    .founder-photo {
+      width: 96px;
+      height: 96px;
+      border-radius: 16px;
+      object-fit: cover;
+      object-position: 50% 68%;
+      border: 2px solid #ffffff;
+      box-shadow: 0 3px 12px rgba(15, 23, 42, 0.12);
+      flex-shrink: 0;
+    }
+
+    .founder-avatar {
+      width: 42px;
+      height: 42px;
+      border-radius: 999px;
+      object-fit: cover;
+      border: 2px solid #fde68a;
+    }
+
+    .founder-meta h3 { font-size: 17px; margin-bottom: 2px; }
+    .founder-role { font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+    .founder-bio { font-size: 13.5px; color: #1e293b; margin-bottom: 8px; }
+    .founder-email {
+      display: inline-block;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--blue);
+      text-decoration: none;
+    }
+    .founder-email:hover { text-decoration: underline; }
+
+    .disclaimer-box {
+      margin-top: 14px;
+      padding: 11px 14px;
+      border-radius: 10px;
+      background: var(--amber-bg);
+      border: 1px solid #fde68a;
+      font-size: 12px;
+      color: #78350f;
+    }
+
+    footer {
+      text-align: center;
+      padding: 10px 0 28px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    /* Sign-in modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.35);
+      display: none;
+      place-items: center;
+      z-index: 50;
+      padding: 16px;
+    }
+
+    .modal-backdrop.open { display: grid; }
+
+    .modal {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      width: 100%;
+      max-width: 360px;
+      box-shadow: 0 20px 40px rgba(15, 23, 42, 0.15);
+    }
+
+    .modal h3 { font-size: 17px; margin-bottom: 6px; }
+    .modal p { font-size: 12.5px; color: var(--muted); margin-bottom: 12px; }
+    .modal input {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 11px;
+      margin-bottom: 9px;
+      font-size: 13px;
+    }
+
+    .modal-err { color: #dc2626; font-size: 12px; margin-bottom: 8px; min-height: 16px; }
+
+    @media (max-width: 1060px) {
+      .topbar { flex-wrap: wrap; }
+      .nav-tabs { order: 3; width: 100%; justify-content: flex-start; }
+      .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 780px) {
+      .wrap { padding: 0 12px; }
+      .brand-sub { display: none; }
+      .prism-badge { width: 74px; height: 34px; }
+      .pill-btn { padding: 6px 10px; font-size: 12px; }
+      .hero-grid, .grid-2, .grid-3, .grid-4, .grid-5, .feed-cols, .reply-grid, .insights-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .founder-card { flex-direction: column; align-items: flex-start; }
+      .card-section { padding: 16px 14px; border-radius: 14px; margin-bottom: 14px; }
+      .home-scroll-band,
+      .page-view:not(#view-home) > .card-section { min-height: auto; justify-content: flex-start; }
+      button, input, select { touch-action: manipulation; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap topbar">
+      <a href="#home" class="brand" data-nav="home">
+        <!-- Official SPICI S · P/C · I Prism Wordmark -->
+        <div class="prism-badge" aria-label="SPICI S P/C I Prism Wordmark">
+          <svg viewBox="0 0 132 48" width="100%" height="34" role="img" aria-hidden="true">
+            <defs>
+              <linearGradient id="spiciPrismLight" x1="0" y1="1" x2="1" y2="0">
+                <stop offset="0%" stop-color="#d97706" />
+                <stop offset="52%" stop-color="#0284c7" />
+                <stop offset="100%" stop-color="#7c3aed" />
+              </linearGradient>
+            </defs>
+            <text x="6" y="34" font-family="Georgia, serif" font-weight="800" font-size="29" fill="#0f172a">S</text>
+            <circle cx="31" cy="24" r="2.2" fill="#d97706" />
+            <text x="39" y="29" font-family="Inter, sans-serif" font-weight="700" font-size="15" fill="#0f172a">P</text>
+            <line x1="54" y1="39" x2="72" y2="9" stroke="url(#spiciPrismLight)" stroke-width="3.6" stroke-linecap="round" />
+            <text x="73" y="33" font-family="Inter, sans-serif" font-weight="700" font-size="15" fill="#0f172a">C</text>
+            <circle cx="94" cy="24" r="2.2" fill="#0284c7" />
+            <text x="104" y="34" font-family="Georgia, serif" font-weight="800" font-size="28" fill="#0f172a">I</text>
+          </svg>
+        </div>
+        <div>
+          <span class="brand-title">SPICI <span class="rnd-pill">R&amp;D India</span></span>
+          <span class="brand-sub">Research &amp; Development &middot; Spirituality &amp; Science</span>
+        </div>
+      </a>
+
+      <nav class="nav-tabs" aria-label="Pages">
+        <button type="button" class="nav-tab active" data-nav="home">Home</button>
+        <button type="button" class="nav-tab" data-nav="vision">Vision</button>
+        <button type="button" class="nav-tab" data-nav="product">Product &amp; Growth</button>
+        <button type="button" class="nav-tab" data-nav="feed">Dual Feed</button>
+        <button type="button" class="nav-tab" data-nav="mirror">@spici Mirror</button>
+        <button type="button" class="nav-tab" data-nav="founder">Founder</button>
+      </nav>
+
+      <div class="actions">
+        <button type="button" id="authBtn" class="pill-btn primary">Login</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- ==================== HOME VIEW (3 SCROLLABLE CORE SECTIONS) ==================== -->
+    <div id="view-home" class="page-view active">
+      <!-- HOME SCROLL 1: CORE IDENTITY & MIRROR -->
+      <section class="card-section home-scroll-band">
+        <div class="hero-grid">
+          <div>
+            <span class="eyebrow">SPICI Research &amp; Development &middot; Est. 27/11/2026</span>
+            <h1>Eternal Roots (సనాతన మూలాలు), Universal Truth.</h1>
+            <p class="lead">
+              <strong>SPICI connects ancient wisdom with Modern Science (ఆధునిక విజ్ఞానం)</strong> — a clean Indian R&amp;D platform uniting Hindu spiritual inquiry and empirical science to move beyond mental noise and blind dogma.
+            </p>
+            <div class="pronounce-strip">
+              <strong>Pronunciation &amp; Meaning:</strong> <strong>SPICI</strong> (<em>"Spy-see"</em> &middot; <strong>Spi</strong>rituality + S<strong>ci</strong>ence) — an R&amp;D platform.
+            </div>
+          </div>
+          <div class="mirror-box">
+            <svg viewBox="0 0 300 132" width="100%" height="118" role="img" aria-label="Spirituality and Science meeting the SPICI Mirror">
+              <text x="12" y="26" fill="#d97706" font-size="11" font-weight="700">Spirituality</text>
+              <text x="12" y="114" fill="#0284c7" font-size="11" font-weight="700">Science</text>
+              <line x1="20" y1="34" x2="146" y2="66" stroke="#d97706" stroke-width="3" stroke-linecap="round" />
+              <line x1="20" y1="98" x2="146" y2="66" stroke="#0284c7" stroke-width="3" stroke-linecap="round" />
+              <rect x="144" y="30" width="7" height="72" rx="3.5" fill="#0f172a" />
+              <line x1="153" y1="66" x2="280" y2="66" stroke="#059669" stroke-width="3.6" stroke-linecap="round" />
+              <circle cx="282" cy="66" r="4.5" fill="#059669" />
+              <text x="166" y="54" fill="#0f172a" font-size="11" font-weight="700">SPICI Mirror</text>
+              <text x="166" y="85" fill="#059669" font-size="10.5" font-weight="600">Clarity &middot; Growth</text>
+            </svg>
+            <p class="mirror-cap">S (Spirituality &amp; Science) &middot; P/C (Physics &amp; Consciousness) &middot; I (India &amp; Inquiry)</p>
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div class="mini-card">
+            <h3><span class="dot d-amber"></span>Eternal Roots (సనాతన మూలాలు)</h3>
+            <p>Timeless principles from Hindu Dharma — consciousness, self-mastery, duty, and living in harmony with universal order.</p>
+          </div>
+          <div class="mini-card">
+            <h3><span class="dot d-blue"></span>Modern Science (ఆధునిక విజ్ఞానం)</h3>
+            <p>Neuroscience, cognitive psychology, and physics — testing how breath, focus, and awareness measurably work.</p>
+          </div>
+          <div class="mini-card">
+            <h3><span class="dot d-green"></span>SPICI Mirror</h3>
+            <p>Where lived inner stillness meets evidence-backed clarity — built with zero hype and honest scientific boundaries.</p>
+          </div>
+        </div>
+
+        <div class="section-cta">
+          <button type="button" class="pill-btn primary" data-nav="vision">Open Vision &amp; Scriptural Foundations →</button>
+          <button type="button" class="pill-btn" data-nav="mirror">Try @spici Mirror</button>
+        </div>
+      </section>
+
+      <!-- HOME SCROLL 2: 3 CORE ANSWERS & 3 KEY PRINCIPLES -->
+      <section class="card-section home-scroll-band">
+        <span class="eyebrow">Why SPICI Exists &middot; Core Strategy</span>
+        <h2>Product Clarity &amp; How Spirituality Meets Science</h2>
+        <p class="lead">
+          Generic chatbots give shallow guesses and social feeds bring noise. SPICI gives users a safe, evidence-grounded mirror between Sanatana wisdom and modern science.
+        </p>
+
+        <div class="grid-3">
+          <div class="mini-card">
+            <h3><span class="dot d-amber"></span>What Is the Product?</h3>
+            <p>A dual-feed Spirituality &amp; Science R&amp;D platform powered by @spici — synthesizing Hindu scriptural wisdom with peer-reviewed science.</p>
+          </div>
+          <div class="mini-card">
+            <h3><span class="dot d-blue"></span>Why Do Users Need It?</h3>
+            <p>A private, judgment-free space where spiritual seekers learn real brain science and logical minds explore inner clarity without superstition.</p>
+          </div>
+          <div class="mini-card">
+            <h3><span class="dot d-green"></span>How Will We Get Users?</h3>
+            <p>Start lean with 10–15 curated notes and 5–10 testers, gather real questions, and grow via trusted, shareable @spici reflections.</p>
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div class="mini-card">
+            <h3>1. Shared Root of Inquiry</h3>
+            <p>Ancient Indian Darshanas (Nyaya logic, Yoga breath, Sankhya) asked the same reality questions modern labs now measure.</p>
+          </div>
+          <div class="mini-card">
+            <h3>2. Science = How &middot; Dharma = Why</h3>
+            <p>Neuroscience explains nervous-system calm and vagal tone; Eternal Roots guide purpose, ethics, and focus.</p>
+          </div>
+          <div class="mini-card">
+            <h3>3. Honest AI Guardrails</h3>
+            <p>AI is a mirror tool, never a guru. Unknown experiences are flagged for R&amp;D review instead of faking proof.</p>
+          </div>
+        </div>
+
+        <div class="section-cta">
+          <button type="button" class="pill-btn primary" data-nav="product">Open Product &amp; Growth Strategy →</button>
+          <button type="button" class="pill-btn" data-nav="feed">Open Live Dual Feed</button>
+        </div>
+      </section>
+
+      <!-- HOME SCROLL 3: LIVE ACCESS & FOUNDER HIGHLIGHTS -->
+      <section class="card-section home-scroll-band">
+        <span class="eyebrow">Live Workspace &amp; Founder</span>
+        <h2>Explore Each Section Individually</h2>
+        <p class="lead">
+          Use the tabs above or cards below to jump straight into any dedicated page, or connect directly with the founder of SPICI R&amp;D.
+        </p>
+
+        <div class="grid-2">
+          <div class="mini-card">
+            <h3><span class="dot d-amber"></span>Live Dual Feed (Spirituality | Science)</h3>
+            <p>Share experiences anonymously or post science notes side by side, and link any post directly into @spici Mirror.</p>
+            <div class="section-cta">
+              <button type="button" class="pill-btn" data-nav="feed">Go to Dual Feed →</button>
+            </div>
+          </div>
+          <div class="mini-card">
+            <h3><span class="dot d-blue"></span>@spici Mirror (Hindu Wisdom &times; Science)</h3>
+            <p>Intelligent responses drawing from the Vedas, Upanishads, and classic Hindu texts paired with modern neuroscience and physics.</p>
+            <div class="section-cta">
+              <button type="button" class="pill-btn" data-nav="mirror">Go to @spici Mirror →</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="founder-card">
+          <img src="founder-shiva.jpg" alt="Vanam Shiva Kumar — Founder of SPICI" class="founder-photo" />
+          <div class="founder-meta">
+            <h3>Vanam Shiva Kumar</h3>
+            <p class="founder-role">Founder &amp; Full-Stack AI Developer &middot; SPICI R&amp;D, Telangana, India</p>
+            <p class="founder-bio">
+              "Built with gratitude and zero show-off — private experiences stay private; only practical wisdom, verified science, and honest inquiry are shared."
+            </p>
+            <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+              <a href="mailto:spicirnd@gmail.com" class="founder-email">spicirnd@gmail.com</a>
+              <button type="button" class="pill-btn" data-nav="founder">Full Founder Charter →</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ==================== INDIVIDUAL PAGE: VISION ==================== -->
+    <div id="view-vision" class="page-view">
+      <section class="card-section">
+        <div class="page-head-bar">
+          <div>
+            <span class="eyebrow">Dedicated Page &middot; Vision &amp; Philosophy</span>
+            <h1>SPICI Vision &amp; 10 Core Synthesis Points</h1>
+          </div>
+          <button type="button" class="pill-btn" data-nav="home">&larr; Back to Home</button>
+        </div>
+        <p class="lead">
+          Why SPICI (<strong>S · P/C · I</strong>) exists: rooted in Hindu Dharma (<strong>Vedas, Upanishads, Ramayana, Mahabharata, Bhagavatam, and Bhagavad Gita</strong>) and connected with Modern Science (ఆధునిక విజ్ఞానం) — learning in public beyond human limitation.
+        </p>
+
+        <div class="grid-3">
+          <div class="mini-card">
+            <h3><span class="dot d-amber"></span>S — Dual Core</h3>
+            <p>Spirituality and Science united as one disciplined R&amp;D inquiry.</p>
+          </div>
+          <div class="mini-card">
+            <h3><span class="dot d-blue"></span>P/C — Prism Bridge</h3>
+            <p>Physics &amp; Perception refracting into Consciousness &amp; Cosmos.</p>
+          </div>
+          <div class="mini-card">
+            <h3><span class="dot d-green"></span>I — India &amp; Inquiry</h3>
+            <p>Rooted in India (Est. 27/11/2026), open to curious minds worldwide.</p>
+          </div>
+        </div>
+
+        <h2 style="margin-top:20px;">Hindu Dharma &amp; Sanatana Knowledge Sources (@spici Bot Foundation)</h2>
+        <div class="grid-3">
+          <div class="mini-card">
+            <h3><span class="dot d-amber"></span>Vedas &amp; Upanishads</h3>
+            <p><em>Rta</em> (cosmic order), <em>Ekam Sat</em> (unity of truth), and witness awareness (<em>Atman/Brahman</em>) — paired with physics and consciousness science.</p>
+          </div>
+          <div class="mini-card">
+            <h3><span class="dot d-blue"></span>Ramayana &amp; Mahabharata</h3>
+            <p>Dharma, integrity under pressure, and multi-layered systems consequences — paired with behavioral &amp; decision science.</p>
+          </div>
+          <div class="mini-card">
+            <h3><span class="dot d-green"></span>Bhagavatam &amp; Bhagavad Gita</h3>
+            <p>Cosmic awe, ego-less gratitude, and Karma Yoga (action without outcome anxiety) — paired with neuroscience and flow psychology.</p>
+          </div>
+        </div>
+
+        <h2 style="margin-top:22px;">10 Core Principles From Our R&amp;D Inquiry</h2>
+        <div class="insights-grid">
+          <div class="insight-item">
+            <span class="insight-num">1</span>
+            <div><strong>Curiosity Is the Common Root</strong><p>Both ancient seers and modern scientists began with the same drive: understanding reality clearly.</p></div>
+          </div>
+          <div class="insight-item">
+            <span class="insight-num">2</span>
+            <div><strong>Inside Lab vs. Outside Lab</strong><p>Spirituality studies inner awareness; science tests measurable matter. Together they complete the picture.</p></div>
+          </div>
+          <div class="insight-item">
+            <span class="insight-num">3</span>
+            <div><strong>Logic Exists Inside Stillness</strong><p>Contemplative traditions rely on observation, breath mechanics, and cause-effect — not blind belief.</p></div>
+          </div>
+          <div class="insight-item">
+            <span class="insight-num">4</span>
+            <div><strong>Quiet Minds See Deeper Patterns</strong><p>Solitude lowers mental noise, making natural mathematical and behavioral patterns easier to notice.</p></div>
+          </div>
+          <div class="insight-item">
+            <span class="insight-num">5</span>
+            <div><strong>Evidence-Backed Calm</strong><p>Slow nasal exhale breathing reduces physiological stress and supports working memory (Balban et al., 2023).</p></div>
+          </div>
+          <div class="insight-item">
+            <span class="insight-num">6</span>
+            <div><strong>Cosmic Symbols &amp; Physics Parallels</strong><p>Images like cosmic vibrations and energy cycles mirror scientific curiosity about origins and waves.</p></div>
+          </div>
+          <div class="insight-item">
+            <span class="insight-num">7</span>
+            <div><strong>Consciousness Remains Open</strong><p>Science maps brain activity, while subjective awareness remains an open frontier worth honest study.</p></div>
+          </div>
+          <div class="insight-item">
+            <span class="insight-num">8</span>
+            <div><strong>Creator vs. AI Tool</strong><p>AI runs on code and data with zero consciousness — a mirror tool to organize knowledge, never a deity.</p></div>
+          </div>
+          <div class="insight-item">
+            <span class="insight-num">9</span>
+            <div><strong>Privacy Builds Real Trust</strong><p>Deep thinkers rarely share publicly unless privacy, anonymity, and zero-trolling safety are guaranteed.</p></div>
+          </div>
+          <div class="insight-item">
+            <span class="insight-num">10</span>
+            <div><strong>Humility &amp; Daily Contribution</strong><p>Gratitude for life itself turns curiosity into grounded, practical help for humanity without show-off.</p></div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ==================== INDIVIDUAL PAGE: PRODUCT & GROWTH ==================== -->
+    <div id="view-product" class="page-view">
+      <section class="card-section">
+        <div class="page-head-bar">
+          <div>
+            <span class="eyebrow">Dedicated Page &middot; Strategy &amp; R&amp;D Execution</span>
+            <h1>Product, Growth &amp; How SPICI Works</h1>
+          </div>
+          <button type="button" class="pill-btn" data-nav="home">&larr; Back to Home</button>
+        </div>
+        <p class="lead">
+          Designed as a calm SaaS digital product &amp; R&amp;D service: answering why SPICI exists, how users benefit, and how we grow through real trust.
+        </p>
+
+        <div class="grid-3">
+          <div class="mini-card">
+            <h3><span class="dot d-amber"></span>1. What Is the Product?</h3>
+            <p>A dual-feed Spirituality &amp; Science R&amp;D web platform powered by @spici — synthesizing Hindu Dharma wisdom (Vedas, Upanishads &amp; classic texts) with modern science.</p>
+          </div>
+          <div class="mini-card">
+            <h3><span class="dot d-blue"></span>2. Why Do Users Need It?</h3>
+            <p>Unlike noisy Reddit threads or generic chatbots, SPICI unites both sides in one judgment-free space with strict privacy and zero hallucinated proof.</p>
+          </div>
+          <div class="mini-card">
+            <h3><span class="dot d-green"></span>3. How Do We Get Users?</h3>
+            <p>Seed 10–15 high-clarity notes, test anonymously with 5–10 curious minds, collect real practitioner insights in person, and grow via shareable reflections.</p>
+          </div>
+        </div>
+
+        <h2 style="margin-top:22px;">Built to Grow &amp; Last — 5 Pillars of User Trust</h2>
+        <div class="grid-5">
+          <div class="trap-card">
+            <span class="trap-kicker">1. Safe Space</span>
+            <strong>Anonymous Inquiry</strong>
+            <p>Share personal experiences or doubts openly without fear of judgment or trolling.</p>
+          </div>
+          <div class="trap-card">
+            <span class="trap-kicker">2. Dual Bridge</span>
+            <strong>Wisdom &times; Science</strong>
+            <p>See Sanatana insights paired clearly with neuroscience, psychology, and physics.</p>
+          </div>
+          <div class="trap-card">
+            <span class="trap-kicker">3. Honest Limits</span>
+            <strong>Zero Guesswork</strong>
+            <p>Cite what science knows today and transparently log open questions for research.</p>
+          </div>
+          <div class="trap-card">
+            <span class="trap-kicker">4. Daily Utility</span>
+            <strong>Actionable Calm</strong>
+            <p>Turn timeless concepts into practical breathwork, focus, and clarity habits.</p>
+          </div>
+          <div class="trap-card">
+            <span class="trap-kicker">5. Organic Trust</span>
+            <strong>Zero Noise or Ads</strong>
+            <p>No spam, no clickbait, no data selling — built to earn long-term user trust.</p>
+          </div>
+        </div>
+
+        <h2 style="margin-top:22px;">R&amp;D Pipeline &amp; Privacy Architecture</h2>
+        <div class="grid-3">
+          <div class="mini-card">
+            <h3>Private Backend Vault</h3>
+            <p>Curated scriptures, science PDFs, and personal lessons stay inside your private server &amp; Vector DB — never exposed raw on the frontend or leaked to public training.</p>
+          </div>
+          <div class="mini-card">
+            <h3>Founder-Reviewed Loop</h3>
+            <p>Unfamiliar user questions are never blindly added to AI memory; they queue for founder verification before entering the Knowledge Vault.</p>
+          </div>
+          <div class="mini-card">
+            <h3>Product + Service (SaaS)</h3>
+            <p>Built once as a lightweight PWA web product (`SPICI`), delivered continuously as an honest AI &amp; community R&amp;D service.</p>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ==================== INDIVIDUAL PAGE: DUAL FEED ==================== -->
+    <div id="view-feed" class="page-view">
+      <section class="card-section">
+        <div class="page-head-bar">
+          <div>
+            <span class="eyebrow">Dedicated Page &middot; Community Workspace</span>
+            <h1>Live Dual Feed — Spirituality &amp; Science</h1>
+          </div>
+          <button type="button" class="pill-btn" data-nav="home">&larr; Back to Home</button>
+        </div>
+        <p class="lead">
+          Spirituality posts on the left, Science posts on the right. <strong>@SPICI replies automatically only when mentioned (@SPICI)</strong> — matching the user's tone and style on each individual post.
+        </p>
+
+        <div class="composer">
+          <select id="postCat" aria-label="Post Category">
+            <option value="Spirituality">Spirituality</option>
+            <option value="Science">Science</option>
+          </select>
+          <input id="postText" type="text" placeholder="Ask a plain question and tag @SPICI for an instant bot reply (or post without @SPICI)..." />
+          <button type="button" id="tagSpiciBtn" class="pill-btn">+ @SPICI</button>
+          <button type="button" id="publishBtn" class="pill-btn primary">Post</button>
+          <span id="postStatus" style="font-size:12px;color:var(--muted);align-self:center;"></span>
+        </div>
+
+        <div class="feed-cols">
+          <div class="feed-col">
+            <div class="col-head">
+              <span><span class="dot d-amber"></span> Spirituality Feed</span>
+              <span id="spiritCount" style="font-size:11.5px;color:var(--muted);">0</span>
+            </div>
+            <div id="spiritList" class="feed-list"></div>
+          </div>
+          <div class="feed-col">
+            <div class="col-head">
+              <span><span class="dot d-blue"></span> Science Feed</span>
+              <span id="scienceCount" style="font-size:11.5px;color:var(--muted);">0</span>
+            </div>
+            <div id="scienceList" class="feed-list"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ==================== INDIVIDUAL PAGE: @SPICI MIRROR ==================== -->
+    <div id="view-mirror" class="page-view">
+      <section class="card-section">
+        <div class="page-head-bar">
+          <div>
+            <span class="eyebrow">Dedicated Page &middot; @spici Knowledge Bot</span>
+            <h1>@spici Bot — Hindu Wisdom (Vedas &amp; Epics) &times; Modern Science</h1>
+          </div>
+          <button type="button" class="pill-btn" data-nav="home">&larr; Back to Home</button>
+        </div>
+        <p class="lead">
+          Ask anything about mind, stress, focus, cosmic curiosity, Dharma, or life experiences. @spici retrieves grounded perspectives from the <strong>Vedas, Upanishads, Ramayana, Mahabharata, Bhagavatam, and Bhagavad Gita</strong> alongside <strong>Modern Science</strong>.
+        </p>
+
+        <div class="chips" id="sampleChips">
+          <button type="button" class="chip active" data-key="vedas">Vedas: Cosmic Order (Rta)</button>
+          <button type="button" class="chip" data-key="upanishads">Upanishads: Consciousness &amp; Self</button>
+          <button type="button" class="chip" data-key="gita_karma">Gita: Focus &amp; Zero Anxiety</button>
+          <button type="button" class="chip" data-key="ramayana">Ramayana: Integrity Under Pressure</button>
+          <button type="button" class="chip" data-key="bhagavatam">Bhagavatam: Cosmic Stillness</button>
+          <button type="button" class="chip" data-key="mahabharata">Mahabharata: Complex Choices</button>
+          <button type="button" class="chip" data-key="pranayama">Science: Breath &amp; Brain</button>
+        </div>
+
+        <div class="composer">
+          <input id="mirrorInput" type="text" placeholder="Ask @spici anything (e.g., Vedas, Upanishads, stress, consciousness, karma, cosmic signals, God vs AI)..." />
+          <button type="button" id="reflectBtn" class="pill-btn primary">Ask @spici</button>
+        </div>
+
+        <div id="mirrorSourceBadge" style="margin-bottom:10px;font-size:12px;font-weight:600;color:var(--blue);background:var(--blue-bg);border:1px solid #bae6fd;display:inline-block;padding:4px 11px;border-radius:999px;"></div>
+
+        <div class="reply-grid">
+          <div class="reply-card">
+            <span class="tag t-amber">Hindu Dharma &amp; Sanatana Lens</span>
+            <p id="outSpirit"></p>
+          </div>
+          <div class="reply-card">
+            <span class="tag t-blue">Modern Science Lens</span>
+            <p id="outScience"></p>
+          </div>
+          <div class="reply-card">
+            <span class="tag t-green">Practical Step</span>
+            <p id="outAction"></p>
+          </div>
+        </div>
+
+        <div id="mirrorHistoryWrap" style="margin-top:14px;display:none;">
+          <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);margin-bottom:6px;">Recent @spici Conversation</div>
+          <div id="mirrorHistoryList" style="display:grid;gap:7px;max-height:170px;overflow-y:auto;"></div>
+        </div>
+
+        <p class="honest-bar">
+          Honesty &amp; Safety Rule: When an input is outside our curated Hindu Dharma &amp; Science Vault, @spici never fabricates proof — it logs the inquiry for Founder R&amp;D review. Educational reflection only; never replaces licensed healthcare.
+        </p>
+      </section>
+    </div>
+
+    <!-- ==================== INDIVIDUAL PAGE: FOUNDER ==================== -->
+    <div id="view-founder" class="page-view">
+      <section class="card-section">
+        <div class="page-head-bar">
+          <div>
+            <span class="eyebrow">Dedicated Page &middot; Founder &amp; Charter</span>
+            <h1>Vanam Shiva Kumar — Learning in Public</h1>
+          </div>
+          <button type="button" class="pill-btn" data-nav="home">&larr; Back to Home</button>
+        </div>
+
+        <div class="founder-card">
+          <img src="founder-shiva.jpg" alt="Vanam Shiva Kumar — Founder of SPICI" class="founder-photo" />
+          <div class="founder-meta">
+            <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;">
+              <img src="founder-shiva-avatar.jpg" alt="Vanam Shiva Kumar Avatar" class="founder-avatar" />
+              <div>
+                <h3>Vanam Shiva Kumar</h3>
+                <p class="founder-role" style="margin-bottom:0;">Founder &amp; Full-Stack AI Developer &middot; SPICI R&amp;D &middot; Telangana, India</p>
+              </div>
+            </div>
+            <p class="founder-bio" style="margin-top:8px;">
+              Founded SPICI on <strong>27/11/2026</strong> out of genuine curiosity — uniting lived quietness and India's four timeless epics/texts with scientific inquiry. Built without ego or show-off: private personal stories stay private, while clear, helpful principles stay open to everyone.
+            </p>
+            <a href="mailto:spicirnd@gmail.com" class="founder-email">spicirnd@gmail.com</a>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="mini-card">
+            <h3><span class="dot d-amber"></span>Public R&amp;D Timeline</h3>
+            <p><strong>27 Nov 2026:</strong> Founded SPICI in India and built the initial Dual-Realm prototype.<br />
+            <strong>29 Nov 2026:</strong> Created the S · P/C · I Prism Light Refraction logo and local SQLite + SSE server.<br />
+            <strong>02 Dec 2026:</strong> Refined clean white-canvas architecture uniting 4 core texts, Science, and founder discipline.</p>
+          </div>
+          <div class="mini-card">
+            <h3><span class="dot d-blue"></span>Code of Inquiry &amp; Privacy</h3>
+            <p>Anonymous reflection supported. User inputs are never sold or exposed to external model training. Every scientific explanation prioritizes accuracy and intellectual honesty.</p>
+          </div>
+        </div>
+
+        <div class="disclaimer-box">
+          <strong>Important Notice:</strong> SPICI is an educational and personal R&amp;D reflection platform only — content here is not medical or mental-health advice and never replaces licensed healthcare professionals.
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="wrap">
+    <p>SPICI (S · P/C · I) &middot; Research &amp; Development &middot; Spirituality &amp; Science &middot; Est. 27/11/2026, India &middot; <a href="mailto:spicirnd@gmail.com" style="color:var(--blue);text-decoration:none;">spicirnd@gmail.com</a></p>
+  </footer>
+
+  <script>
+    const PAGES = ["home", "vision", "product", "feed", "mirror", "founder"];
+
+    // Weighted Knowledge Vault grounded in Vedas, Upanishads, Ramayana, Mahabharata, Bhagavatam, Bhagavad Gita & Modern Science
+    const SPICI_KNOWLEDGE_VAULT = [
+      {
+        key: "vedas",
+        source: "Vedas (Rigveda · Rta & Ekam Sat) × Physics & Systems Order",
+        tags: ["veda", "vedas", "vedic", "rigveda", "rta", "ekam", "sat", "order", "universal", "truth", "roots", "sanatana", "hindu", "hinduism", "dharma", "వేద", "సనాతన"],
+        spirit: "Vedic wisdom sees the cosmos governed by Rta (timeless universal order) and teaches 'Ekam Sat Vipra Bahudha Vadanti' — Truth is one, though scholars describe it in many ways.",
+        science: "Physics and mathematics reveal the universe operates through consistent laws, symmetries, and conservation principles from subatomic particles to galaxies.",
+        action: "Approach life with open curiosity instead of rigid labels — look for the unifying laws behind both inner stillness and outer nature."
+      },
+      {
+        key: "upanishads",
+        source: "Upanishads (Mandukya & Chandogya) × Consciousness Neuroscience",
+        tags: ["upanishad", "upanishads", "consciousness", "awareness", "atman", "brahman", "witness", "mind", "self", "who", "tat", "tvam", "observer", "ఉపనిషత్", "చైతన్యం"],
+        spirit: "The Upanishads distinguish the noisy stream of thoughts from the quiet Witness Awareness (Sakshi) — 'Tat Tvam Asi' points to the shared consciousness behind individual ego.",
+        science: "Neuroscience maps neural correlates of attention and the Default Mode Network, yet the 'Hard Problem of Consciousness' — how physical matter generates felt experience — remains an open scientific mystery.",
+        action: "Spend 5 quiet minutes daily watching thoughts pass without reacting, noticing the calm awareness behind the noise."
+      },
+      {
+        key: "gita_karma",
+        source: "Bhagavad Gita (Karma Yoga · Ch. 2 & 3) × Cognitive Flow Science",
+        tags: ["gita", "bhagavad", "karma", "focus", "work", "duty", "anxiety", "result", "fear", "failure", "effort", "productivity", "success", "గీత", "భయం", "ఫోకస్"],
+        spirit: "Bhagavad Gita (Karma Yoga & Samatva): Give 100% honest effort to your present duty while releasing anxious attachment to outcomes.",
+        science: "Cognitive psychology confirms process-focused attention quiets amygdala threat reactivity, lowers performance anxiety, and unlocks sustained prefrontal flow.",
+        action: "Pick one meaningful task today, work deeply on the process for 45 minutes, and drop worry over immediate applause."
+      },
+      {
+        key: "gita_calm",
+        source: "Bhagavad Gita (Sthitaprajna · Steadiness) × Emotional Regulation",
+        tags: ["anger", "ego", "greed", "calm", "peace", "equanimity", "stress", "overthinking", "emotion", "sthitaprajna", "balance", "steady", "శాంతి", "కోపం"],
+        spirit: "The Gita warns that unchecked anger, greed, and ego cloud discrimination (Buddhi). A steady person (Sthitaprajna) meets praise and criticism with equal balance.",
+        science: "Affect labeling and cognitive reappraisal regulate cortisol spikes and shift brain activity from reactive limbic circuits toward calm prefrontal control.",
+        action: "When triggered today, pause for 3 slow breaths and name the emotion objectively before speaking or acting."
+      },
+      {
+        key: "ramayana",
+        source: "Ramayana (Dharma & Integrity) × Behavioral Trust Science",
+        tags: ["ramayana", "rama", "dharma", "integrity", "truth", "promise", "ethics", "character", "honesty", "trust", "values", "రామాయణం", "ధర్మం"],
+        spirit: "Ramayana teaches that inner strength means choosing Dharma (what is right) over what is easy, keeping your word even under extreme personal cost.",
+        science: "Behavioral psychology links consistent ethical principles with lower decision fatigue, stronger psychological resilience, and higher long-term social trust.",
+        action: "Define one clear personal principle you will uphold today even when nobody is watching."
+      },
+      {
+        key: "mahabharata",
+        source: "Mahabharata (Viveka & Dharma) × Systems & Decision Science",
+        tags: ["mahabharata", "bharata", "krishna", "arjuna", "choice", "choices", "complex", "conflict", "decision", "strategy", "system", "ripple", "మహాభారతం"],
+        spirit: "Mahabharata reveals that real-world choices are rarely simple black-and-white; Viveka (discernment) weighs duty, timing, and consequences across the whole web of life.",
+        science: "Systems thinking and second-order decision analysis show that pausing to model downstream consequences dramatically cuts impulsive bias.",
+        action: "Before a major decision, write down the 2nd-order effect on trust, long-term peace, and other people."
+      },
+      {
+        key: "bhagavatam",
+        source: "Bhagavatam (Cosmic Wonder & Bhakti) × Psychology of Awe",
+        tags: ["bhagavatam", "awe", "wonder", "gratitude", "devotion", "bhakti", "humility", "happy", "happiest", "ego", "life", "meaning", "భాగవతం", "కృతజ్ఞత"],
+        spirit: "Bhagavatam transforms ego into gratitude and joy by recognizing ourselves as a small, beloved part of an immense living cosmos.",
+        science: "Psychological studies on awe show that contemplating vast natural or cosmic scale shrinks self-rumination, lowers inflammation markers, and increases generosity.",
+        action: "List three simple blessings (breath, health, awareness) today without comparing yourself to anyone's status."
+      },
+      {
+        key: "pranayama",
+        source: "Yoga Sutras (Pranayama & Stillness) × Balban et al. (2023) Neuroscience",
+        tags: ["science", "breath", "breathing", "pranayama", "meditation", "vagus", "brain", "neural", "cortisol", "sleep", "stillness", "silence", "forest", "trees", "nature", "శ్వాస", "ధ్యానం"],
+        spirit: "Patanjali's Yoga Sutras teach 'Chitta Vritti Nirodha' — steadying restless mental waves through gentle breath awareness and quiet stillness.",
+        science: "Balban et al. (2023, Cell Reports Medicine) and vagal-tone research show slow nasal exhale breathing rapidly lowers physiological stress and steadies working memory.",
+        action: "Practice 5–10 minutes of slow nasal breathing (4s inhale, 6s exhale) in a quiet setting before deep study or work."
+      },
+      {
+        key: "cosmos",
+        source: "Puranic Cosmology (Vishnu & Shiva Damaru) × Modern Astrophysics",
+        tags: ["shiva", "vishnu", "damaru", "tandava", "cosmos", "universe", "space", "stars", "moon", "big bang", "vibration", "energy", "aliens", "dream", "శివ", "విష్ణు", "విశ్వం"],
+        spirit: "Vishnu's cosmic dream and Shiva's Damaru & Tandava symbolically express creation emerging from vibration, rhythm, and continuous cycles of stillness and transformation.",
+        science: "Modern cosmology traces observable cosmic expansion to the early universe's rapid inflation and energy waves, governed by conservation and transformation of energy.",
+        action: "Use cosmic curiosity as fuel for humility and scientific learning rather than fear."
+      },
+      {
+        key: "pattern",
+        source: "Vedic Rta & Intuition × Brain Pattern Recognition",
+        tags: ["signal", "scripted", "pattern", "patterns", "solitude", "alone", "travel", "traveling", "synchronicity", "radio", "receiver", "fm", "సిగ్నల్"],
+        spirit: "In deep quiet or travel, life can feel harmonized like an organized rhythm — echoing the ancient concept of Rta (interconnected order).",
+        science: "When external noise drops, the brain's salience and pattern-recognition networks sharpen, making subtle correlations stand out vividly — while the deeper root of consciousness stays open.",
+        action: "Log meaningful observations calmly with date and context, separating real practical insight from fear or jumping to conclusions."
+      },
+      {
+        key: "god_vs_ai",
+        source: "Hindu Philosophy (Source vs. Instrument) × Computer Science",
+        tags: ["ai", "bot", "god", "powerful", "creator", "tool", "machine", "spici", "mirror", "human", "limit", "limitations", "దేవుడు", "ఏఐ"],
+        spirit: "Sanatana thought distinguishes the living, conscious Source of existence from inert tools (Yantra) created within the material world.",
+        science: "AI executes mathematical weights, code, and training data on silicon with zero consciousness, lived feeling, or self-awareness — it is strictly a tool built by human minds.",
+        action: "Use AI like a sharp mirror to organize verified knowledge, never as a substitute for human conscience or truth."
+      },
+      {
+        key: "privacy_trust",
+        source: "SPICI Ethics & Anonymous Inquiry × DPDP Privacy Design",
+        tags: ["trust", "privacy", "anonymous", "share", "personal", "experience", "story", "reddit", "users", "community", "డేటా", "నమ్మకం"],
+        spirit: "Authentic seekers often keep inner experiences private; wisdom is shared out of service, never for applause or ego.",
+        science: "Psychological safety research confirms people speak honestly only when anonymity, non-judgment, and strict data privacy are respected.",
+        action: "Share distilled lessons anonymously while keeping private personal life fully under your own control."
+      }
+    ];
+
+    const STARTER_FEED_POSTS = [
+      {
+        id: "sp-1",
+        category: "Spirituality",
+        authorName: "Kiran",
+        createdAt: "Prompt 1",
+        text: "@SPICI Why do I feel so peaceful when I sit quietly in nature or a temple, even without praying for anything?",
+        comments: [{
+          id: "c-sp-1",
+          authorId: "spici_ai",
+          text: "The Upanishads call that quiet pause Witness Awareness (Sakshi) — stepping back from constant mental noise. Neuroscience shows lower sensory overload drops cortisol and calms the Default Mode Network."
+        }]
+      },
+      {
+        id: "sp-2",
+        category: "Spirituality",
+        authorName: "Ananya",
+        createdAt: "Prompt 2",
+        text: "@SPICI In the Bhagavad Gita, what does 'do your duty without worrying about results' actually mean in daily life?",
+        comments: [{
+          id: "c-sp-2",
+          authorId: "spici_ai",
+          text: "Simply put, it means giving 100% focus to today's work instead of stressing over things you can't control. Psychologically, process-focused effort cuts performance anxiety and boosts deep focus."
+        }]
+      },
+      {
+        id: "sp-3",
+        category: "Spirituality",
+        authorName: "Rohan",
+        createdAt: "Prompt 3",
+        text: "@SPICI Why do simple everyday things make some people happier than chasing expensive cars or money?",
+        comments: [{
+          id: "c-sp-3",
+          authorId: "spici_ai",
+          text: "Bhagavatam teaches that gratitude shifts mind away from ego-chasing to appreciating life right now. Brain research confirms gratitude reduces stress rumination far longer than buying things."
+        }]
+      },
+      {
+        id: "sp-4",
+        category: "Spirituality",
+        authorName: "Meera",
+        createdAt: "Prompt 4",
+        text: "@SPICI How do I control sudden anger or overthinking when someone upsets me?",
+        comments: [{
+          id: "c-sp-4",
+          authorId: "spici_ai",
+          text: "The Gita calls inner steadiness Sthitaprajna — pausing before reacting so clarity beats impulse. Taking 3 slow breaths activates the vagus nerve and calms emotional spikes."
+        }]
+      },
+      {
+        id: "sp-5",
+        category: "Spirituality",
+        authorName: "Karthik",
+        createdAt: "Prompt 5",
+        text: "@SPICI Why does keeping promises and doing the right thing matter even when nobody is watching?",
+        comments: [{
+          id: "c-sp-5",
+          authorId: "spici_ai",
+          text: "Ramayana places Dharma and integrity above comfort. Behavioral science shows steady values reduce decision fatigue, lower inner conflict, and build lasting self-respect."
+        }]
+      },
+      {
+        id: "sc-1",
+        category: "Science",
+        authorName: "Arjun",
+        createdAt: "Prompt 1",
+        text: "@SPICI How does taking deep slow breaths actually calm stress in just a couple of minutes?",
+        comments: [{
+          id: "c-sc-1",
+          authorId: "spici_ai",
+          text: "Slow nasal exhales (longer than inhales) stimulate the vagus nerve, slowing heart rate and signaling your nervous system to shift out of fight-or-flight (Balban et al., 2023) — matching Yoga Pranayama."
+        }]
+      },
+      {
+        id: "sc-2",
+        category: "Science",
+        authorName: "Divya",
+        createdAt: "Prompt 2",
+        text: "@SPICI Why do I suddenly get good ideas or clear thoughts when walking alone or traveling?",
+        comments: [{
+          id: "c-sc-2",
+          authorId: "spici_ai",
+          text: "Walking without screens lets your brain's Default Mode Network connect scattered memories freely while movement cuts mental fatigue — matching ancient quiet contemplation."
+        }]
+      },
+      {
+        id: "sc-3",
+        category: "Science",
+        authorName: "Siddharth",
+        createdAt: "Prompt 3",
+        text: "@SPICI Can science explain why the mind feels cluttered all day, and how meditation actually changes the brain?",
+        comments: [{
+          id: "c-sc-3",
+          authorId: "spici_ai",
+          text: "Constant notifications keep stress circuits active; regular meditation strengthens prefrontal focus and calms amygdala reactivity — mirroring Yoga's Chitta Vritti Nirodha."
+        }]
+      },
+      {
+        id: "sc-4",
+        category: "Science",
+        authorName: "Neha",
+        createdAt: "Prompt 4",
+        text: "@SPICI Why does the universe seem to follow a pattern or rhythm, from tiny atoms to stars?",
+        comments: [{
+          id: "c-sc-4",
+          authorId: "spici_ai",
+          text: "Physics and math uncover repeating symmetries, wave mechanics, and conservation laws across every scale — echoing the Vedic idea of Rta (universal order)."
+        }]
+      },
+      {
+        id: "sc-5",
+        category: "Science",
+        authorName: "Vikram",
+        createdAt: "Prompt 5",
+        text: "@SPICI Is AI actually conscious like a human brain, or is it just fast math?",
+        comments: [{
+          id: "c-sc-5",
+          authorId: "spici_ai",
+          text: "AI is fast matrix math, code, and weights on silicon with zero lived feeling or consciousness — a helpful Yantra (tool) built by humans, completely different from living awareness."
+        }]
+      }
+    ];
+
+    const SEEDED_LEGACY_IDS = new Set(["post-1", "post-2", "post-3", "post-4", "post-5"]);
+    let activeKey = "vedas";
+    let currentUser = null;
+    let posts = [...STARTER_FEED_POSTS];
+    let usersById = {};
+    const mirrorHistory = [];
+    const reviewQueue = [];
+
+    function hasSpiciTag(text) {
+      return /@spici\b/i.test(String(text || ""));
+    }
+
+    function generateStyleMatchedBotReply(promptText, category) {
+      const raw = String(promptText || "").trim();
+      const cleaned = raw.replace(/@spici\b/gi, "").trim();
+      const isTelugu = /[\u0C00-\u0C7F]/.test(raw);
+      const item = querySpiciVault(cleaned) || (String(category || "").toLowerCase() === "science"
+        ? SPICI_KNOWLEDGE_VAULT.find((v) => v.key === "pranayama")
+        : SPICI_KNOWLEDGE_VAULT.find((v) => v.key === "upanishads"));
+
+      if (isTelugu) {
+        return `${item.source} ప్రకారం: ${item.spirit} (${item.science})`;
+      }
+      if (cleaned.length <= 85) {
+        return `${item.spirit} ${item.science}`;
+      }
+      return `${item.spirit} ${item.science} Practical step: ${item.action}`;
+    }
+
+    function navigateTo(page, updateHash = true) {
+      const target = PAGES.includes(page) ? page : "home";
+      document.querySelectorAll(".page-view").forEach((el) => {
+        el.classList.toggle("active", el.id === "view-" + target);
+      });
+      document.querySelectorAll(".nav-tab").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.nav === target);
+      });
+      if (updateHash && window.location.hash !== "#" + target) {
+        history.pushState(null, "", "#" + target);
+      }
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
+
+    function renderFeed() {
+      const spiritEl = document.getElementById("spiritList");
+      const scienceEl = document.getElementById("scienceList");
+      const spiritPosts = posts.filter((p) => (p.category || "Spirituality").toLowerCase() !== "science");
+      const sciencePosts = posts.filter((p) => (p.category || "").toLowerCase() === "science");
+      document.getElementById("spiritCount").textContent = String(spiritPosts.length);
+      document.getElementById("scienceCount").textContent = String(sciencePosts.length);
+
+      const renderCard = (p) => {
+        const author = p.authorName || (usersById[p.authorId] && usersById[p.authorId].name) || "Member";
+        const card = document.createElement("div");
+        card.className = "post-card";
+        const meta = document.createElement("div");
+        meta.className = "post-meta";
+        meta.innerHTML = `<strong></strong><span></span>`;
+        meta.querySelector("strong").textContent = author;
+        meta.querySelector("span").textContent = p.createdAt || "Live";
+
+        const txt = document.createElement("p");
+        txt.className = "post-text";
+        txt.textContent = p.text;
+
+        card.append(meta, txt);
+
+        const comments = Array.isArray(p.comments) ? p.comments : [];
+        comments.forEach((c) => {
+          const isBot = c.authorId === "spici_ai";
+          const cBox = document.createElement("div");
+          cBox.className = isBot ? "bot-comment" : "user-comment";
+          const who = document.createElement("strong");
+          who.textContent = isBot ? "@SPICI: " : ((usersById[c.authorId] && usersById[c.authorId].name) || c.authorName || "User") + ": ";
+          const body = document.createElement("span");
+          body.textContent = c.text;
+          cBox.append(who, body);
+          card.appendChild(cBox);
+        });
+
+        const foot = document.createElement("div");
+        foot.className = "post-foot";
+        foot.style.marginTop = "7px";
+        const tagNote = document.createElement("span");
+        tagNote.textContent = hasSpiciTag(p.text) || comments.some((c) => c.authorId === "spici_ai")
+          ? "@SPICI replied"
+          : "Mention @SPICI for bot reply";
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "ask-bot-link";
+        btn.textContent = "Open in Mirror";
+        btn.addEventListener("click", () => {
+          document.getElementById("mirrorInput").value = p.text.replace(/@spici\b/gi, "").trim();
+          renderReply(activeKey, p.text, true);
+          navigateTo("mirror");
+        });
+        foot.append(tagNote, btn);
+        card.appendChild(foot);
+
+        const replyRow = document.createElement("div");
+        replyRow.className = "inline-reply-row";
+        const rInput = document.createElement("input");
+        rInput.type = "text";
+        rInput.placeholder = "Reply or mention @SPICI...";
+        const rBtn = document.createElement("button");
+        rBtn.type = "button";
+        rBtn.className = "ask-bot-link";
+        rBtn.textContent = "Reply";
+        const sendInline = async () => {
+          const rText = rInput.value.trim();
+          if (!rText) return;
+          const isServerPost = !String(p.id).startsWith("sp-") && !String(p.id).startsWith("sc-") && !String(p.id).startsWith("local-");
+          if (currentUser && isServerPost) {
+            try {
+              await fetch(`/api/posts/${encodeURIComponent(p.id)}/comment`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ text: rText })
+              });
+              if (hasSpiciTag(rText)) {
+                let aiText = generateStyleMatchedBotReply(rText + " " + p.text, p.category);
+                try {
+                  const askRes = await fetch("/api/spici/ask", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ text: rText + " " + p.text, category: p.category })
+                  });
+                  const askData = await askRes.json();
+                  if (askData && askData.triggered && askData.reply) aiText = askData.reply;
+                } catch (_) {}
+                await fetch(`/api/posts/${encodeURIComponent(p.id)}/comment`, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ text: aiText, asAi: true })
+                });
+              }
+              await loadServerState();
+              return;
+            } catch (_) {}
+          }
+
+          if (!Array.isArray(p.comments)) p.comments = [];
+          p.comments.push({
+            id: "uc-" + Date.now(),
+            authorId: currentUser ? currentUser.id : "guest",
+            authorName: currentUser ? currentUser.name : "You",
+            text: rText
+          });
+          if (hasSpiciTag(rText)) {
+            let aiText = generateStyleMatchedBotReply(rText + " " + p.text, p.category);
+            try {
+              const askRes = await fetch("/api/spici/ask", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ text: rText + " " + p.text, category: p.category })
+              });
+              const askData = await askRes.json();
+              if (askData && askData.triggered && askData.reply) aiText = askData.reply;
+            } catch (_) {}
+            p.comments.push({ id: "ai-" + Date.now(), authorId: "spici_ai", text: aiText });
+          }
+          renderFeed();
+        };
+        rBtn.addEventListener("click", sendInline);
+        rInput.addEventListener("keydown", (e) => { if (e.key === "Enter") sendInline(); });
+        replyRow.append(rInput, rBtn);
+        card.appendChild(replyRow);
+
+        return card;
+      };
+
+      spiritEl.innerHTML = "";
+      scienceEl.innerHTML = "";
+      spiritPosts.forEach((p) => spiritEl.appendChild(renderCard(p)));
+      sciencePosts.forEach((p) => scienceEl.appendChild(renderCard(p)));
+    }
+
+    function querySpiciVault(rawQuery) {
+      const cleaned = String(rawQuery || "").toLowerCase().trim();
+      if (!cleaned) return null;
+      const tokens = cleaned.split(/[\s,.;:!?'"()\-/]+/).filter((t) => t.length >= 2);
+      let best = null;
+      let bestScore = 0;
+
+      for (const entry of SPICI_KNOWLEDGE_VAULT) {
+        let score = 0;
+        for (const tag of entry.tags) {
+          if (cleaned.includes(tag)) {
+            score += tag.length >= 5 ? 3 : 2;
+          } else {
+            for (const tok of tokens) {
+              if (tok.length >= 4 && (tag.startsWith(tok) || tok.startsWith(tag))) {
+                score += 1;
+              }
+            }
+          }
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          best = entry;
+        }
+      }
+      return bestScore > 0 ? best : null;
+    }
+
+    function appendMirrorHistory(question, sourceLabel, summary) {
+      if (!question) return;
+      mirrorHistory.unshift({ question, sourceLabel, summary });
+      if (mirrorHistory.length > 5) mirrorHistory.pop();
+      const wrap = document.getElementById("mirrorHistoryWrap");
+      const list = document.getElementById("mirrorHistoryList");
+      wrap.style.display = "block";
+      list.innerHTML = "";
+      mirrorHistory.forEach((h) => {
+        const row = document.createElement("div");
+        row.style.cssText = "background:var(--soft);border:1px solid var(--border);border-radius:10px;padding:8px 11px;font-size:12px;";
+        const qEl = document.createElement("strong");
+        qEl.style.display = "block";
+        qEl.textContent = "Q: " + h.question;
+        const sEl = document.createElement("span");
+        sEl.style.color = "var(--muted)";
+        sEl.textContent = h.sourceLabel + " — " + h.summary;
+        row.append(qEl, sEl);
+        list.appendChild(row);
+      });
+    }
+
+    function renderReply(key, customText = "", recordHistory = false) {
+      let item = null;
+      if (customText) {
+        item = querySpiciVault(customText);
+        if (!item) {
+          reviewQueue.push({ query: customText, ts: new Date().toISOString() });
+          try { localStorage.setItem("spici_review_queue", JSON.stringify(reviewQueue)); } catch (_) {}
+          const badgeText = "Source: Outside Starter Vault · Queued for R&D Review";
+          document.getElementById("mirrorSourceBadge").textContent = badgeText;
+          document.getElementById("outSpirit").textContent = "Through the lens of Sanatana wisdom (Vedas, Upanishads, Gita): pause, observe calmly without ego, and seek clarity with patience.";
+          document.getElementById("outScience").textContent = "This exact topic is not yet in the curated Vault — @spici never fabricates scientific proof and has queued it for founder evidence review.";
+          document.getElementById("outAction").textContent = "Note the exact context of your question and explore whether breath, stillness, or peer-reviewed research helps clarify it.";
+          if (recordHistory) appendMirrorHistory(customText, badgeText, "Logged for founder R&D review.");
+          return;
+        }
+        activeKey = item.key;
+      } else {
+        item = SPICI_KNOWLEDGE_VAULT.find((e) => e.key === key) || SPICI_KNOWLEDGE_VAULT[0];
+        activeKey = item.key;
+      }
+
+      document.getElementById("mirrorSourceBadge").textContent = "Source: " + item.source;
+      document.getElementById("outSpirit").textContent = item.spirit;
+      document.getElementById("outScience").textContent = item.science;
+      document.getElementById("outAction").textContent = item.action;
+      if (recordHistory && customText) {
+        appendMirrorHistory(customText, item.source, item.action);
+      }
+    }
+
+    async function loadServerState() {
+      try {
+        const res = await fetch("/api/state");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data || !data.success || !data.state) return;
+        currentUser = data.currentUser || null;
+        usersById = {};
+        (data.state.users || []).forEach((u) => { usersById[u.id] = u; });
+        const customServerPosts = Array.isArray(data.state.posts)
+          ? data.state.posts.filter((p) => !SEEDED_LEGACY_IDS.has(p.id))
+          : [];
+        posts = [...customServerPosts, ...STARTER_FEED_POSTS];
+        document.getElementById("authBtn").textContent = currentUser ? "@" + currentUser.username : "Login";
+        renderFeed();
+      } catch (_) {}
+    }
+
+    document.querySelectorAll("[data-nav]").forEach((el) => {
+      el.addEventListener("click", (e) => {
+        e.preventDefault();
+        navigateTo(el.getAttribute("data-nav"));
+      });
+    });
+
+    window.addEventListener("hashchange", () => {
+      const h = window.location.hash.replace(/^#/, "");
+      navigateTo(h || "home", false);
+    });
+
+    document.querySelectorAll(".chip").forEach((c) => {
+      c.addEventListener("click", () => {
+        document.querySelectorAll(".chip").forEach((b) => b.classList.remove("active"));
+        c.classList.add("active");
+        document.getElementById("mirrorInput").value = "";
+        renderReply(c.dataset.key);
+      });
+    });
+
+    document.getElementById("reflectBtn").addEventListener("click", () => {
+      const val = document.getElementById("mirrorInput").value.trim();
+      if (!val) { renderReply(activeKey); return; }
+      document.querySelectorAll(".chip").forEach((b) => b.classList.remove("active"));
+      renderReply(activeKey, val, true);
+    });
+
+    document.getElementById("mirrorInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") document.getElementById("reflectBtn").click();
+    });
+
+    document.getElementById("tagSpiciBtn").addEventListener("click", () => {
+      const el = document.getElementById("postText");
+      if (!hasSpiciTag(el.value)) {
+        el.value = ("@SPICI " + el.value).trim() + (el.value.trim() ? "" : " ");
+      }
+      el.focus();
+    });
+
+    document.getElementById("publishBtn").addEventListener("click", async () => {
+      const text = document.getElementById("postText").value.trim();
+      const category = document.getElementById("postCat").value;
+      const statusEl = document.getElementById("postStatus");
+      if (!text) return;
+
+      const tagged = hasSpiciTag(text);
+      if (currentUser) {
+        try {
+          const res = await fetch("/api/posts", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text, category, mood: "Calm" })
+          });
+          const data = await res.json();
+          if (data && data.success && data.state) {
+            const customServerPosts = (data.state.posts || []).filter((p) => !SEEDED_LEGACY_IDS.has(p.id));
+            posts = [...customServerPosts, ...STARTER_FEED_POSTS];
+            document.getElementById("postText").value = "";
+            statusEl.textContent = tagged ? "Posted + @SPICI replied live" : "Posted (no @SPICI tag)";
+            renderFeed();
+            return;
+          }
+        } catch (_) {}
+      }
+
+      const newPost = {
+        id: "local-" + Date.now(),
+        category,
+        authorName: currentUser ? currentUser.name : "You",
+        createdAt: "Just now",
+        text,
+        comments: []
+      };
+
+      if (tagged) {
+        let replyText = generateStyleMatchedBotReply(text, category);
+        try {
+          const askRes = await fetch("/api/spici/ask", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text, category })
+          });
+          const askData = await askRes.json();
+          if (askData && askData.triggered && askData.reply) replyText = askData.reply;
+        } catch (_) {}
+        newPost.comments.push({ id: "ai-" + Date.now(), authorId: "spici_ai", text: replyText });
+      }
+
+      posts.unshift(newPost);
+      document.getElementById("postText").value = "";
+      statusEl.textContent = tagged ? "@SPICI replied" : "Posted without @SPICI (community only)";
+      renderFeed();
+    });
+
+    document.getElementById("authBtn").addEventListener("click", () => {
+      window.location.href = currentUser ? "index.html#app" : "index.html#signin";
+    });
+
+    const initialHash = window.location.hash.replace(/^#/, "");
+    navigateTo(initialHash || "home", false);
+    renderFeed();
+    renderReply(activeKey);
+    loadServerState();
+  </script>
+</body>
+</html>

@@ -33,6 +33,7 @@ db.exec(`
     is_active      INTEGER DEFAULT 1
   );
 
+
   CREATE TABLE IF NOT EXISTS login_history (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id    INTEGER NOT NULL,
@@ -197,6 +198,10 @@ function ensureColumn(table, column, definition) {
 }
 
 ensureColumn('users', 'phone', "TEXT DEFAULT ''");
+ensureColumn('users', 'gender', "TEXT DEFAULT ''");
+ensureColumn('users', 'country', "TEXT DEFAULT 'India'");
+ensureColumn('users', 'city', "TEXT DEFAULT ''");
+ensureColumn('users', 'education', "TEXT DEFAULT ''");
 ensureColumn('users', 'focus', "TEXT DEFAULT 'Both'");
 ensureColumn('users', 'avatar_color', "TEXT DEFAULT 'from-amber-400 to-cyan-400'");
 ensureColumn('users', 'streak', 'INTEGER DEFAULT 1');
@@ -228,6 +233,7 @@ function formatUserForClient(row, includePrivate = false) {
   if (!row) return null;
   const obj = {
     id: row.uuid,
+    userNumber: Number(row.id || 0),
     name: row.display_name || row.username,
     username: row.username,
     avatarUrl: row.avatar_url || '',
@@ -235,7 +241,11 @@ function formatUserForClient(row, includePrivate = false) {
     role: row.role || 'member',
     streak: Number(row.streak || 1),
     focus: row.focus || 'Both',
-    bio: row.bio || 'Exploring Spirituality & Science.',
+    gender: row.gender || '',
+    country: row.country || 'India',
+    city: row.city || '',
+    education: row.education || '',
+    bio: row.bio || '',
     avatarColor: row.avatar_color || 'from-amber-400 to-cyan-400',
     following: parseJson(row.following_json, []),
     followers: parseJson(row.followers_json, []),
@@ -546,8 +556,10 @@ function ensureUserDemoHighlights() {
   for (const row of seeded) stmt.run(...row);
 }
 
-seedIfEmpty();
-ensureUserDemoHighlights();
+if (process.env.SEED_DEMO === 'true') {
+  seedIfEmpty();
+  ensureUserDemoHighlights();
+}
 
 // ── Query & Mutation Exports ──────────────────────────────────────────────────
 module.exports = {
@@ -556,17 +568,26 @@ module.exports = {
   formatUserForClient,
 
   // Auth / Users
+  getUserCount() {
+    return db.prepare('SELECT COUNT(*) AS count FROM users').get().count;
+  },
   createUser(data) {
+    const row = Object.assign({
+      gender: '',
+      country: 'India',
+      city: '',
+      education: ''
+    }, data);
     const stmt = db.prepare(`
       INSERT INTO users (
-        uuid, username, email, password_hash, display_name, phone, focus, bio,
+        uuid, username, email, password_hash, display_name, phone, gender, country, city, education, focus, bio,
         role, avatar_url, avatar_color, streak, verified, following_json, followers_json
       ) VALUES (
-        @uuid, @username, @email, @password_hash, @display_name, @phone, @focus, @bio,
+        @uuid, @username, @email, @password_hash, @display_name, @phone, @gender, @country, @city, @education, @focus, @bio,
         @role, @avatar_url, @avatar_color, @streak, @verified, @following_json, @followers_json
       )
     `);
-    return stmt.run(data);
+    return stmt.run(row);
   },
 
   findByUsername(username) {
@@ -577,8 +598,25 @@ module.exports = {
     return db.prepare('SELECT * FROM users WHERE email = ? COLLATE NOCASE').get(email);
   },
 
+  findByPhone(phone) {
+    const digits = String(phone || '').replace(/\D+/g, '');
+    if (digits.length < 7) return null;
+    const rows = db.prepare("SELECT * FROM users WHERE phone != '' AND phone IS NOT NULL").all();
+    return rows.find((r) => {
+      const rDigits = String(r.phone || '').replace(/\D+/g, '');
+      return rDigits === digits || (digits.length >= 10 && rDigits.endsWith(digits.slice(-10)));
+    }) || null;
+  },
+
   findByLogin(identifier) {
-    return db.prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE').get(identifier, identifier);
+    const clean = String(identifier || '').trim().replace(/^@/, '');
+    const byNameOrEmail = db.prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE').get(clean, clean);
+    if (byNameOrEmail) return byNameOrEmail;
+    return this.findByPhone(clean);
+  },
+
+  updatePassword(uuid, passwordHash) {
+    return db.prepare("UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE uuid = ?").run(passwordHash, uuid);
   },
 
   findByUuid(uuid) {
@@ -593,17 +631,21 @@ module.exports = {
     return db.prepare('INSERT INTO login_history (user_id, action, ip_address, user_agent) VALUES (?, ?, ?, ?)').run(userId, action || 'login', ip || '', ua || '');
   },
 
-  updateProfile(uuid, { display_name, focus, bio, avatar_url }) {
+  updateProfile(uuid, { display_name, focus, bio, gender, country, city, education, avatar_url }) {
     const existing = this.findByUuid(uuid);
     if (!existing) return null;
     db.prepare(`
       UPDATE users
-      SET display_name = ?, focus = ?, bio = ?, avatar_url = ?, updated_at = datetime('now')
+      SET display_name = ?, focus = ?, bio = ?, gender = ?, country = ?, city = ?, education = ?, avatar_url = ?, updated_at = datetime('now')
       WHERE uuid = ?
     `).run(
       display_name ?? existing.display_name,
       focus ?? existing.focus,
       bio ?? existing.bio,
+      gender ?? existing.gender,
+      country ?? existing.country,
+      city ?? existing.city,
+      education ?? existing.education,
       avatar_url !== undefined ? avatar_url : existing.avatar_url,
       uuid
     );
@@ -1033,9 +1075,9 @@ module.exports = {
   // Database Management Console Overview
   getDbOverview() {
     const users = db.prepare(`
-      SELECT id, uuid, username, email, display_name, phone, focus, bio, role,
-             password_hash, streak, verified, created_at, updated_at, last_login, is_active
-      FROM users ORDER BY id DESC
+      SELECT id, uuid, display_name, username, email, phone, country, city, gender, bio, education, focus, role,
+             avatar_url, password_hash, streak, verified, created_at, updated_at, last_login, is_active
+      FROM users ORDER BY id ASC
     `).all();
     const loginHistory = db.prepare(`
       SELECT lh.id, lh.action, lh.ip_address, lh.user_agent, lh.logged_at, u.username, u.display_name

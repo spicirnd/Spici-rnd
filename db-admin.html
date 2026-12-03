@@ -78,16 +78,20 @@
         <input id="user-filter" type="search" placeholder="Filter by username, name, or email..." class="w-full max-w-xs rounded-xl border border-white/10 bg-[#060913] px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
       </div>
       <div class="overflow-x-auto">
-        <table class="w-full min-w-[920px] text-left text-xs">
+        <table class="w-full min-w-[1100px] text-left text-xs">
           <thead>
             <tr class="border-b border-white/10 text-[11px] uppercase tracking-wider text-slate-400">
               <th class="py-2.5 pr-3">ID</th>
+              <th class="py-2.5 pr-3">Full Name</th>
               <th class="py-2.5 pr-3">Username</th>
-              <th class="py-2.5 pr-3">Name</th>
-              <th class="py-2.5 pr-3">Email</th>
-              <th class="py-2.5 pr-3">Focus</th>
+              <th class="py-2.5 pr-3">Email ID</th>
+              <th class="py-2.5 pr-3">Mobile Number</th>
+              <th class="py-2.5 pr-3">Country</th>
+              <th class="py-2.5 pr-3">City / Address</th>
+              <th class="py-2.5 pr-3">Pronouns</th>
+              <th class="py-2.5 pr-3">Headline</th>
+              <th class="py-2.5 pr-3">Education</th>
               <th class="py-2.5 pr-3">Role</th>
-              <th class="py-2.5 pr-3">Bcrypt Password Hash</th>
               <th class="py-2.5 pr-3">Created</th>
               <th class="py-2.5">Last Login</th>
             </tr>
@@ -166,19 +170,23 @@
 
         document.getElementById('users-tbody').innerHTML = users.map((u) => `
           <tr class="hover:bg-white/[0.02]">
-            <td class="py-2.5 pr-3 text-slate-400">${esc(u.id)}</td>
+            <td class="py-2.5 pr-3 text-slate-400">#${esc(u.id)}</td>
+            <td class="py-2.5 pr-3 text-white font-medium">${esc(u.display_name)}</td>
             <td class="py-2.5 pr-3 font-semibold text-amber-300">@${esc(u.username)}</td>
-            <td class="py-2.5 pr-3 text-white">${esc(u.display_name)}</td>
             <td class="py-2.5 pr-3 text-cyan-300">${esc(u.email)}</td>
-            <td class="py-2.5 pr-3 text-slate-300">${esc(u.focus || 'Both')}</td>
+            <td class="py-2.5 pr-3 text-slate-300">${esc(u.phone || '-')}</td>
+            <td class="py-2.5 pr-3 text-slate-300">${esc(u.country || 'India')}</td>
+            <td class="py-2.5 pr-3 text-slate-300">${esc(u.city || '-')}</td>
+            <td class="py-2.5 pr-3 text-slate-300">${esc(u.gender || '-')}</td>
+            <td class="py-2.5 pr-3 text-slate-300">${esc(u.bio || '-')}</td>
+            <td class="py-2.5 pr-3 text-slate-300">${esc(u.education || '-')}</td>
             <td class="py-2.5 pr-3">
-              <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold ${(u.role === 'admin' || u.role === 'founder') ? 'bg-amber-400/20 text-amber-300' : 'bg-white/10 text-slate-300'}">${esc(u.role)}</span>
+              <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold ${(u.role === 'admin' || u.role === 'founder') ? 'bg-amber-400/20 text-amber-300' : 'bg-white/10 text-slate-300'}">${u.id === 1 ? '#1 ' : ''}${esc(u.role)}</span>
             </td>
-            <td class="py-2.5 pr-3 font-mono text-[10px] text-emerald-300/90" title="${esc(u.password_hash)}">${esc(String(u.password_hash || '').slice(0, 28))}...</td>
             <td class="py-2.5 pr-3 text-slate-400">${esc(u.created_at || '-')}</td>
             <td class="py-2.5 text-slate-400">${esc(u.last_login || 'Never')}</td>
           </tr>
-        `).join('') || '<tr><td colspan="9" class="py-6 text-center text-slate-500">No matching users.</td></tr>';
+        `).join('') || '<tr><td colspan="13" class="py-6 text-center text-slate-500">No users registered yet (ready for #1 First User).</td></tr>';
 
         document.getElementById('logins-tbody').innerHTML = (data.loginHistory || []).map((l) => `
           <tr>
