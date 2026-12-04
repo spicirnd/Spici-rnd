@@ -10,9 +10,7 @@ const apiRoutes = require('./routes/api');
 
 const app = express();
 const PORT = process.env.PORT || 8080;
-if (process.env.RENDER || db.isCloud) {
-  app.set('trust proxy', 1);
-}
+app.set('trust proxy', 1);
 
 // ── Middleware ──────────────────────────────────────────────────────────────
 app.use(express.json({ limit: '50mb' }));
@@ -20,6 +18,7 @@ app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
 const sessionConfig = {
   secret: process.env.SESSION_SECRET || 'spici-rnd-realtime-session-2026',
+  proxy: true,
   resave: false,
   saveUninitialized: false,
   cookie: {

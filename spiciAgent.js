@@ -31,7 +31,7 @@ const DEFAULT_ENV_MODEL = String(process.env.GEMINI_MODEL || '').trim();
 const MODEL_MODE_MAP = {
   smooth: 'gemini-3.5-flash-lite',
   medium: 'gemini-3-flash-preview',
-  extreme: DEFAULT_ENV_MODEL || 'gemini-4-hydrogen'
+  extreme: 'gemini-3-flash-preview'
 };
 
 function toPublicModelTier(modelName) {
@@ -41,9 +41,8 @@ function toPublicModelTier(modelName) {
 }
 
 const FALLBACK_CHAIN = [
-  'gemini-3-flash-preview',
   'gemini-3.5-flash-lite',
-  'gemini-4-hydrogen'
+  'gemini-3-flash-preview'
 ];
 
 function extractMessageText(content) {
@@ -143,11 +142,11 @@ function chooseAutoModel(queryText, hasMedia, networkProfile = null, styleRule =
     /extreme|comprehensive/i.test(String(styleRule || ''));
 
   if (isComplexOrCoding) {
-    return 'gemini-4-hydrogen';
+    return 'gemini-3-flash-preview';
   }
 
-  // Default Auto tier runs at Medium level (fast, real-time, accurate)
-  return 'gemini-3-flash-preview';
+  // Default Auto tier uses fast reliable Flash-Lite (~1.6s response for mobile/Render)
+  return 'gemini-3.5-flash-lite';
 }
 
 function buildModelOrder(modelMode, queryText, hasMedia, networkProfile = null, styleRule = '') {
@@ -654,6 +653,8 @@ function buildSystemPrompt({ user, memories, styleRule, lang, media, postContext
   ].filter(Boolean).join('\n\n');
 }
 
+const GEMINI_BASE_URL = String(process.env.GEMINI_BASE_URL || '').trim();
+
 async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, onProgress }) {
   let lastErr = null;
   for (let i = 0; i < modelOrder.length; i++) {
@@ -662,14 +663,18 @@ async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, 
       if (onProgress) {
         onProgress({ type: 'thinking', label: 'Thinking — working on it...' });
       }
-      const llm = new ChatGoogleGenerativeAI({
+      const llmConfig = {
         model: modelName,
         apiKey,
         temperature: 0.35,
         maxRetries: 0
-      });
+      };
+      if (GEMINI_BASE_URL) {
+        llmConfig.baseUrl = GEMINI_BASE_URL;
+      }
+      const llm = new ChatGoogleGenerativeAI(llmConfig);
       const runnable = tools && tools.length ? llm.bindTools(tools) : llm;
-      const timeoutMs = modelName.includes('hydrogen') ? 22000 : 18000;
+      const timeoutMs = modelName.includes('flash-lite') ? 10000 : 12000;
       const response = await Promise.race([
         runnable.invoke(lcMessages),
         new Promise((_, reject) => setTimeout(() => reject(new Error(`Timeout on ${modelName}`)), timeoutMs))
@@ -677,10 +682,60 @@ async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, 
       return { response, modelUsed: modelName };
     } catch (err) {
       lastErr = err;
-      console.warn(`[SpiciAgent] Model "${modelName}" failed:`, err.message);
+      const msg = String((err && err.message) || '');
+      console.warn(`[SpiciAgent] Model "${modelName}" failed:`, msg);
+      if (/location is not supported/i.test(msg)) {
+        err.isLocationBlocked = true;
+        console.error('[SpiciAgent] GEO-BLOCK DETECTED: This Render region is blocked by generativelanguage.googleapis.com. Deploy your Render service in Oregon (US West) / Ohio (US East) / Singapore, or set GEMINI_BASE_URL.');
+        break;
+      }
     }
   }
   throw lastErr || new Error('All Gemini models failed.');
+}
+
+async function buildSmartFallback({ queryText, postContext }) {
+  const q = String(queryText || '').replace(/@spici\b/gi, '').trim();
+  const cleanExpr = q.replace(/[^0-9+\-*/().%\s]/g, '').trim();
+  if (/^[\d.+\-*/()% ]+$/.test(q) && cleanExpr && /[+\-*/%]/.test(cleanExpr)) {
+    try {
+      const val = Function(`"use strict"; return (${cleanExpr});`)();
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        return { text: String(val), sources: ['Spici AI Math'] };
+      }
+    } catch {}
+  }
+
+  const wikiTerms = tokenizeQuery(q).slice(0, 5).join(' ');
+  if (wikiTerms && !postContext) {
+    try {
+      const searchUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(wikiTerms)}&format=json&srlimit=1&origin=*`;
+      const sResp = await fetch(searchUrl, { headers: { 'User-Agent': 'SpiciRnD/1.0' } });
+      if (sResp.ok) {
+        const sData = await sResp.json();
+        const hit = sData && sData.query && sData.query.search && sData.query.search[0];
+        if (hit && hit.title) {
+          const sumUrl = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(hit.title.replace(/ /g, '_'))}`;
+          const sumResp = await fetch(sumUrl, { headers: { 'User-Agent': 'SpiciRnD/1.0' } });
+          if (sumResp.ok) {
+            const sumData = await sumResp.json();
+            const extract = String((sumData && sumData.extract) || '').trim();
+            if (extract) {
+              const firstTwo = (extract.match(/[^.!?]+[.!?]+/g) || [extract]).slice(0, 2).join(' ').trim();
+              if (firstTwo) {
+                return { text: firstTwo, sources: [`Wikipedia: ${hit.title}`] };
+              }
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
+  return {
+    text: spiciBot.generateReply(queryText, postContext ? postContext.category : 'Spirituality'),
+    sources: ['Spici Offline Vault']
+  };
 }
 
 function ensureFirstTurnGreeting(replyText, isFirstTurn, postContext) {
@@ -759,7 +814,7 @@ async function runSpiciAgent({
 }) {
   const queryText = String(message || '').trim();
   const lang = detectLanguage(queryText);
-  const apiKey = String(customApiKey || process.env.GEMINI_API_KEY || '').trim();
+  const apiKey = String(customApiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
   const existingDbSession = (user && !tempMode && !postContext && sessionId)
     ? await db.getAgentSession(sessionId, user.uuid)
     : null;
@@ -826,11 +881,15 @@ async function runSpiciAgent({
       if (h.role === 'user') initialMsgs.push(new HumanMessage(String(h.text)));
       else initialMsgs.push(new AIMessage(String(h.text)));
     }
-    const humanParts = [{ type: 'text', text: queryText || `Please analyze the uploaded ${media?.type || 'media'}.` }];
     if (media && media.type === 'image' && media.url && String(media.url).startsWith('data:image/')) {
-      humanParts.push({ type: 'image_url', image_url: { url: media.url } });
+      const humanParts = [
+        { type: 'text', text: queryText || `Please analyze the uploaded ${media?.type || 'media'}.` },
+        { type: 'image_url', image_url: { url: media.url } }
+      ];
+      initialMsgs.push(new HumanMessage({ content: humanParts }));
+    } else {
+      initialMsgs.push(new HumanMessage(queryText || `Please analyze the uploaded ${media?.type || 'media'}.`));
     }
-    initialMsgs.push(new HumanMessage({ content: humanParts }));
     return { messages: initialMsgs, steps: [] };
   };
 
@@ -942,20 +1001,20 @@ async function runSpiciAgent({
     finalState = await graph.invoke({});
   } catch (err) {
     console.error('[SpiciAgent] Graph execution error:', err);
-    const rawFallback = spiciBot.generateReply(queryText, postContext ? postContext.category : 'Spirituality');
-    const fallback = ensureFirstTurnGreeting(rawFallback, isFirstTurn, postContext);
+    const smart = await buildSmartFallback({ queryText, postContext });
+    const fallback = ensureFirstTurnGreeting(smart.text, isFirstTurn, postContext);
     const savedSession = await persistTurnToSession({
       user, sessionId, tempMode, postContext, queryText, media,
-      replyText: fallback, sources: ['Spici Offline Vault'], steps: ['Offline Fallback'],
-      actionsTaken: [], modelUsed: 'Offline Vault', modelMode, history: baseHistory
+      replyText: fallback, sources: smart.sources, steps: ['Live Fallback'],
+      actionsTaken: [], modelUsed: 'Spici AI', modelMode, history: baseHistory
     });
     return {
       reply: fallback,
-      sources: ['Spici Offline Vault'],
-      steps: ['Offline Fallback'],
+      sources: smart.sources,
+      steps: ['Live Fallback'],
       actionsTaken: [],
-      modelUsed: 'Offline Vault',
-      geminiModel: 'offline-vault',
+      modelUsed: 'Spici AI',
+      geminiModel: err && err.isLocationBlocked ? 'geo-blocked-fallback' : 'offline-vault',
       lang,
       needsSync: false,
       session: savedSession

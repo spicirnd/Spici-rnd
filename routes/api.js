@@ -47,8 +47,9 @@ async function sendSnapshot(res, userUuid, extra = {}, status = 200) {
 // ── Real-Time SSE Stream ────────────────────────────────────────────────────
 router.get('/events', (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
   if (typeof res.flushHeaders === 'function') res.flushHeaders();
 
   res.write(`data: ${JSON.stringify({ type: 'connected', ts: Date.now() })}\n\n`);
@@ -64,6 +65,18 @@ router.get('/events', (req, res) => {
 
   req.on('close', () => {
     clearInterval(keepAlive);
+  });
+});
+
+// ── Health & Runtime Diagnostics (No secrets exposed) ───────────────────────
+router.get('/health', (req, res) => {
+  return res.json({
+    ok: true,
+    db: db.isCloud ? 'postgres' : 'sqlite',
+    aiConfigured: Boolean(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY),
+    customGeminiBaseUrl: Boolean(process.env.GEMINI_BASE_URL),
+    render: Boolean(process.env.RENDER),
+    serverTime: new Date().toISOString()
   });
 });
 
@@ -274,15 +287,28 @@ router.post('/agent/chat', requireAuth, async (req, res) => {
 
 router.post('/agent/chat/stream', requireAuth, async (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
   if (typeof res.flushHeaders === 'function') res.flushHeaders();
 
   const sendEvent = (event, data) => {
     try {
-      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      if (!res.writableEnded) {
+        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      }
     } catch {}
   };
+
+  // Prevent reverse proxies (Render / Cloudflare) or mobile carriers from closing idle SSE streams
+  const streamHeartbeat = setInterval(() => {
+    try {
+      if (!res.writableEnded) res.write(': keepalive\n\n');
+    } catch {
+      clearInterval(streamHeartbeat);
+    }
+  }, 5000);
+  req.on('close', () => clearInterval(streamHeartbeat));
 
   try {
     const message = String(req.body.message || '').trim();
@@ -322,11 +348,15 @@ router.post('/agent/chat/stream', requireAuth, async (req, res) => {
       payload.state = await db.getFullStateSnapshot(req.currentUser.uuid);
     }
     sendEvent('done', payload);
-    return res.end();
+    if (!res.writableEnded) res.end();
+    return;
   } catch (err) {
     console.error('Agent stream error:', err);
-    sendEvent('error', { error: err.message || 'Spici AI Agent failed.' });
-    return res.end();
+    sendEvent('error', { error: err.message || 'Spici AI failed.' });
+    if (!res.writableEnded) res.end();
+    return;
+  } finally {
+    clearInterval(streamHeartbeat);
   }
 });
 

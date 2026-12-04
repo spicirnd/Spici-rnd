@@ -1318,12 +1318,16 @@
         if (fh) fh.textContent = msgText;
         if (fa) fa.textContent = msgText;
 
+        const siteHeader = document.getElementById('site-main-header');
         const webShell = document.getElementById('website-shell');
         const appShell = document.getElementById('app-shell');
         const mobileBar = document.getElementById('mobile-app-bar');
         const gateway = document.getElementById('app-realm-gateway');
         const workspace = document.getElementById('app-workspace');
         if (!webShell || !appShell) return;
+
+        const isWorkspaceActive = state.mode === 'app' && state.appViewState !== 'gateway';
+        if (siteHeader) siteHeader.classList.toggle('hidden', isWorkspaceActive);
 
         if (state.mode === 'website') {
           webShell.classList.remove('hidden');
@@ -1350,7 +1354,6 @@
             if (activeView) activeView.classList.remove('hidden');
 
             const isBotTab = state.appTab === 'bot';
-            if (mobileBar) mobileBar.classList.toggle('hidden', isBotTab);
             const wsGrid = document.getElementById('app-workspace-grid');
             const leftRail = document.getElementById('app-left-rail');
             const rightRail = document.getElementById('app-right-rail');
@@ -2624,7 +2627,7 @@
         const processFrame = (frame) => {
           let evType = 'message';
           let dataLine = '';
-          for (const line of frame.split('\n')) {
+          for (const line of frame.split(/\r?\n/)) {
             if (line.startsWith('event:')) evType = line.slice(6).trim();
             else if (line.startsWith('data:')) dataLine += line.slice(5).trim();
           }
@@ -2644,13 +2647,13 @@
           const { value, done } = await reader.read();
           if (done) break;
           buffer += decoder.decode(value, { stream: true });
-          const frames = buffer.split('\n\n');
+          const frames = buffer.split(/\r?\n\r?\n/);
           buffer = frames.pop() || '';
           for (const frame of frames) processFrame(frame);
         }
         buffer += decoder.decode();
         if (buffer.trim()) {
-          for (const frame of buffer.split('\n\n')) {
+          for (const frame of buffer.split(/\r?\n\r?\n/)) {
             if (frame.trim()) processFrame(frame);
           }
         }
@@ -4066,7 +4069,7 @@
                 </div>
               `}
               ${spiciVoiceMode ? `
-                <div id="spici-voice-floating-orb" class="pointer-events-none absolute bottom-20 right-3 sm:right-5 z-30 flex flex-col items-end fade-in">
+                <div id="spici-voice-floating-orb" class="pointer-events-none absolute bottom-24 sm:bottom-20 right-3 sm:right-5 z-30 flex flex-col items-end fade-in">
                   <div id="spici-voice-bubble" class="pointer-events-auto relative flex w-44 flex-col items-center gap-2 rounded-3xl border border-slate-200/90 bg-white/95 p-3 shadow-2xl backdrop-blur-md select-none">
                     <button type="button" id="bot-voice-mode-end-btn" class="absolute right-2 top-2 inline-flex h-6 w-6 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 hover:bg-slate-900 hover:text-white transition" title="Close Voice Mode" aria-label="Close Voice Mode">
                       <i data-lucide="x" class="h-3.5 w-3.5"></i>
@@ -5521,22 +5524,27 @@
                 }
               }
             }).then(handleAgentSuccess).catch(async (err) => {
+              const fallbackBody = {
+                sessionId: state.botTempMode ? null : state.activeBotSessionId,
+                message: txt,
+                history: prevHistory,
+                media: mediaCopy && mediaCopy.type === 'image' ? mediaCopy : null,
+                modelMode: (state.aiConfig && state.aiConfig.modelMode) || 'auto',
+                styleRule: combinedStyleRule,
+                tempMode: Boolean(state.botTempMode),
+                customApiKey: (state.aiConfig && state.aiConfig.geminiKey) || '',
+                networkProfile: getClientNetworkProfile()
+              };
               try {
-                const fallbackPayload = await spiciApi('/api/agent/chat', {
-                  method: 'POST',
-                  body: {
-                    sessionId: state.botTempMode ? null : state.activeBotSessionId,
-                    message: txt,
-                    history: prevHistory,
-                    media: mediaCopy && mediaCopy.type === 'image' ? mediaCopy : null,
-                    modelMode: (state.aiConfig && state.aiConfig.modelMode) || 'auto',
-                    styleRule: combinedStyleRule,
-                    tempMode: Boolean(state.botTempMode),
-                    customApiKey: (state.aiConfig && state.aiConfig.geminiKey) || '',
-                    networkProfile: getClientNetworkProfile()
-                  }
-                });
+                const fallbackPayload = await spiciApi('/api/agent/chat', { method: 'POST', body: fallbackBody });
                 handleAgentSuccess(fallbackPayload);
+                return;
+              } catch (_) {}
+
+              // If session cookie expired on Render/mobile proxy, fall back to stateless guest-chat instead of offline canned text
+              try {
+                const guestPayload = await spiciApi('/api/agent/guest-chat', { method: 'POST', body: fallbackBody });
+                handleAgentSuccess(guestPayload);
                 return;
               } catch (_) {}
 

@@ -333,7 +333,17 @@
       border-radius: 20px;
       box-shadow: 0 4px 24px rgba(15, 23, 42, 0.05);
       overflow: hidden;
-      min-height: clamp(560px, calc(100vh - 110px), 860px);
+      min-height: clamp(560px, calc(100vh - 48px), 880px);
+    }
+    @media (max-width: 1023px) {
+      .grok-shell {
+        min-height: calc(100dvh - 96px);
+        height: calc(100dvh - 96px);
+        border-radius: 16px;
+      }
+      #bot-messages-list {
+        max-height: none !important;
+      }
     }
     .grok-sidebar {
       background: #f8fafc;
