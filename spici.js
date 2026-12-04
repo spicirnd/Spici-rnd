@@ -855,6 +855,7 @@
       let isBotSpeaking = false;
       let isBotThinking = false;
       let voiceLiveTranscript = '';
+      let activeBotMsgMenuIdx = null;
 
       function esc(str) {
         return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -1247,6 +1248,7 @@
             if (activeView) activeView.classList.remove('hidden');
 
             const isBotTab = state.appTab === 'bot';
+            if (mobileBar) mobileBar.classList.toggle('hidden', isBotTab);
             const wsGrid = document.getElementById('app-workspace-grid');
             const leftRail = document.getElementById('app-left-rail');
             const rightRail = document.getElementById('app-right-rail');
@@ -2468,10 +2470,18 @@
           return;
         }
         try {
+          const cleanSpeech = String(text || '')
+            .replace(/[`*_#>\[\]]+/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+          if (!cleanSpeech) {
+            if (typeof onDone === 'function') onDone();
+            return;
+          }
           window.speechSynthesis.cancel();
           const gender = (state.aiConfig && state.aiConfig.voiceGender) || 'female';
-          const targetLang = forceLang || detectInputLanguage(text) || (state.aiConfig && state.aiConfig.voiceLang) || 'en-IN';
-          const utter = new SpeechSynthesisUtterance(text);
+          const targetLang = forceLang || detectInputLanguage(cleanSpeech) || (state.aiConfig && state.aiConfig.voiceLang) || 'en-IN';
+          const utter = new SpeechSynthesisUtterance(cleanSpeech);
           utter.lang = targetLang;
           const voice = pickSweetFemaleVoice(targetLang);
           if (voice) utter.voice = voice;
@@ -2491,7 +2501,15 @@
             if (spiciVoiceMode) { renderBotView(); if (window.lucide) window.lucide.createIcons(); }
             if (typeof onDone === 'function') onDone();
           };
-          window.speechSynthesis.speak(utter);
+          setTimeout(() => {
+            try {
+              if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+              window.speechSynthesis.speak(utter);
+            } catch (err) {
+              isBotSpeaking = false;
+              if (typeof onDone === 'function') onDone();
+            }
+          }, 45);
         } catch (e) {
           isBotSpeaking = false;
           if (typeof onDone === 'function') onDone();
@@ -3404,15 +3422,15 @@
               </div>
             </aside>
 
-            <!-- Main Grok Canvas -->
-            <div class="flex min-w-0 flex-1 flex-col justify-between bg-white">
+            <!-- Main Spici AI Workspace Canvas -->
+            <div class="relative flex min-w-0 flex-1 flex-col justify-between bg-white">
               <!-- Top Header Bar (Centered Spici AI Logo + Icon, Large Incognito Only on Right) -->
               <div class="relative flex items-center justify-between gap-2 px-4 py-3">
                 <div class="flex items-center gap-2 min-w-0 z-10">
                   <button type="button" id="bot-mobile-sidebar-btn" class="${sidebarCollapsed ? 'inline-flex' : 'inline-flex md:hidden'} h-8 w-8 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100" title="Open sidebar">
                     <i data-lucide="panel-left" class="h-4 w-4"></i>
                   </button>
-                  <button type="button" data-app-tab="feed" class="hidden sm:inline-flex items-center gap-1 rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900">
+                  <button type="button" data-app-tab="feed" class="inline-flex items-center gap-1 rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-900">
                     <i data-lucide="arrow-left" class="h-3 w-3"></i><span>Feed</span>
                   </button>
                 </div>
@@ -3433,55 +3451,8 @@
                 </div>
               </div>
 
-              <!-- Exclusive Full-Canvas Stage: Voice Mode OR Library Page OR Bot Memory & Config Page OR Project Page OR Chat Page -->
-              ${spiciVoiceMode ? `
-                <div class="voice-orb-overlay relative flex flex-1 flex-col items-center justify-between p-6 text-white fade-in">
-                  <div class="flex w-full items-center justify-between gap-3">
-                    <div class="flex items-center gap-2">
-                      <span class="h-2.5 w-2.5 rounded-full bg-emerald-400"></span>
-                      <span class="text-xs font-bold tracking-wide text-sky-200">Voice Mode</span>
-                    </div>
-                    <div class="flex items-center gap-2">
-                      <select id="bot-voice-overlay-lang" class="rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-semibold text-white focus:outline-none">
-                        <option value="en-IN" class="text-slate-900" ${lang === 'en-IN' ? 'selected' : ''}>English</option>
-                        <option value="te-IN" class="text-slate-900" ${lang === 'te-IN' ? 'selected' : ''}>తెలుగు (Telugu)</option>
-                        <option value="hi-IN" class="text-slate-900" ${lang === 'hi-IN' ? 'selected' : ''}>हिन्दी (Hindi)</option>
-                        <option value="ta-IN" class="text-slate-900" ${lang === 'ta-IN' ? 'selected' : ''}>தமிழ் (Tamil)</option>
-                        <option value="kn-IN" class="text-slate-900" ${lang === 'kn-IN' ? 'selected' : ''}>ಕನ್ನಡ (Kannada)</option>
-                        <option value="ml-IN" class="text-slate-900" ${lang === 'ml-IN' ? 'selected' : ''}>മലയാളം (Malayalam)</option>
-                        <option value="bn-IN" class="text-slate-900" ${lang === 'bn-IN' ? 'selected' : ''}>বাংলা (Bengali)</option>
-                        <option value="mr-IN" class="text-slate-900" ${lang === 'mr-IN' ? 'selected' : ''}>मराठी (Marathi)</option>
-                        <option value="gu-IN" class="text-slate-900" ${lang === 'gu-IN' ? 'selected' : ''}>ગુજરાતી (Gujarati)</option>
-                      </select>
-                      <button type="button" id="bot-voice-mode-end-btn" class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white hover:bg-rose-600 transition" title="Close Voice Mode"><i data-lucide="x" class="h-4 w-4"></i></button>
-                    </div>
-                  </div>
-
-                  <div class="my-auto flex flex-col items-center gap-6 py-8 text-center">
-                    <div class="voice-orb-ring ${voiceStage}">
-                      <div class="voice-orb-bars" aria-hidden="true">
-                        <span></span><span></span><span></span><span></span><span></span>
-                      </div>
-                    </div>
-                    <div class="space-y-1.5 max-w-md">
-                      <p class="text-lg font-bold tracking-wide ${voiceStage === 'speaking' ? 'text-sky-300' : voiceStage === 'thinking' ? 'text-cyan-200' : 'text-white'}">
-                        ${voiceStage === 'speaking' ? 'Speaking...' : voiceStage === 'thinking' ? 'Thinking...' : (isBotListening ? 'Listening...' : 'Ready to Listen')}
-                      </p>
-                      <p id="spici-voice-live-subtitle" class="text-xs text-sky-100/80 min-h-[1.25rem]">
-                        ${voiceLiveTranscript ? esc(voiceLiveTranscript) : (voiceStage === 'speaking' ? 'Speaking Spici AI reply...' : voiceStage === 'thinking' ? 'Thinking...' : 'Speak naturally in తెలుగు, English, or any language — say "తెలుగులో మాట్లాడు" anytime')}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div class="flex flex-wrap items-center justify-center gap-3">
-                    <button type="button" id="bot-voice-mode-mic-btn" class="rounded-full px-5 py-2.5 text-xs font-bold transition ${isBotListening ? 'bg-rose-600 text-white' : 'bg-sky-600 text-white hover:bg-sky-500'}">
-                      ${isBotListening ? 'Stop Mic' : 'Speak Now'}
-                    </button>
-                    <button type="button" id="bot-voice-mode-test-btn" class="rounded-full border border-white/25 bg-white/10 px-4 py-2.5 text-xs font-semibold text-white hover:bg-white/20">Test Voice (${gender === 'male' ? 'Male' : 'Female'})</button>
-                    <button type="button" id="bot-voice-mode-end-btn" class="rounded-full border border-rose-400/40 bg-rose-500/20 px-4 py-2.5 text-xs font-semibold text-rose-200 hover:bg-rose-600 hover:text-white">End</button>
-                  </div>
-                </div>
-              ` : state.botPanelOpen ? `
+              <!-- Normal Workspace Content (Chat / Library / Project) -->
+              ${state.botPanelOpen ? `
                 <div class="mx-auto w-full max-w-[820px] flex-1 overflow-y-auto p-5 space-y-5 fade-in">
                   <div class="flex items-center justify-between border-b border-slate-200 pb-3">
                     <div class="flex items-center gap-2">
@@ -3667,21 +3638,42 @@
                       `;
                     }
                     const showFollowUps = idx === msgs.length - 1 && !m.statusText && state.spiciSettings && state.spiciSettings.appearance && state.spiciSettings.appearance.showSuggestions && state.spiciSettings.appearance.followUps;
+                    const menuOpen = activeBotMsgMenuIdx === idx;
                     return `
                       <div class="flex items-start gap-3">
                         <span class="mt-0.5 h-7 w-7 shrink-0 rounded-xl overflow-hidden border border-slate-200">${SPICI_BOT_LOGO_SVG}</span>
                         <div class="min-w-0 flex-1 space-y-1.5 text-sm text-slate-800">
                           <div class="flex items-center justify-between gap-2">
-                            <div class="flex items-center gap-2 min-w-0">
-                              <span class="text-xs font-bold text-slate-900">${esc(cfg.botName || 'Spici AI')}</span>
-                            </div>
-                            <button type="button" data-speak-msg="${idx}" class="text-slate-400 hover:text-slate-900 shrink-0" title="Listen"><i data-lucide="volume-2" class="h-3.5 w-3.5"></i></button>
+                            <span class="text-xs font-bold text-slate-900">${esc(cfg.botName || 'Spici AI')}</span>
+                            <button type="button" data-speak-msg="${idx}" class="text-slate-400 hover:text-slate-900 shrink-0 p-1 rounded-md hover:bg-slate-100" title="Listen / Read Aloud"><i data-lucide="volume-2" class="h-3.5 w-3.5"></i></button>
                           </div>
-                          ${m.statusText ? `<p class="text-xs italic text-sky-600 animate-pulse">${esc(m.statusText)}</p>` : ''}
+                          ${m.statusText ? `
+                            <div class="flex items-center gap-2 text-xs text-sky-600 py-0.5">
+                              <span class="inline-block h-3.5 w-3.5 rounded-full border-2 border-sky-600 border-t-transparent animate-spin shrink-0"></span>
+                              <span class="font-medium">${esc(m.statusText)}</span>
+                            </div>
+                          ` : ''}
                           <div class="leading-relaxed space-y-1.5 text-[13.5px] ${state.spiciSettings?.appearance?.wrapCodeBlocks ? 'break-words' : 'overflow-x-auto'}">${formatAgentReplyHTML(m.text)}</div>
                           ${m.actionsTaken && m.actionsTaken.length ? `<div class="flex flex-wrap gap-1 pt-1">${m.actionsTaken.map((a) => `<span class="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-800">⚡ ${esc(a.label || a.type)}</span>`).join('')}</div>` : ''}
-                          ${m.steps && m.steps.length ? `<div class="flex flex-wrap gap-1 pt-0.5">${m.steps.map((st) => `<span class="rounded-full bg-sky-50 px-2.5 py-0.5 text-[10px] text-sky-700">✓ ${esc(st)}</span>`).join('')}</div>` : ''}
-                          ${m.sources && m.sources.length ? `<div class="flex flex-wrap gap-1 pt-0.5">${m.sources.map((s) => `<span class="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] text-emerald-700">${esc(s)}</span>`).join('')}</div>` : ''}
+                          ${!m.statusText && m.text ? `
+                            <div class="relative flex items-center gap-1 pt-1.5 text-slate-500">
+                              <button type="button" data-copy-msg="${idx}" class="inline-flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 hover:text-slate-900 transition" title="Copy response"><i data-lucide="copy" class="h-3.5 w-3.5"></i></button>
+                              <button type="button" data-rate-msg="${idx}" data-rate="good" class="inline-flex h-7 w-7 items-center justify-center rounded-lg transition ${m.rating === 'good' ? 'bg-emerald-50 text-emerald-600' : 'hover:bg-slate-100 hover:text-slate-900'}" title="Good response"><i data-lucide="thumbs-up" class="h-3.5 w-3.5"></i></button>
+                              <button type="button" data-rate-msg="${idx}" data-rate="bad" class="inline-flex h-7 w-7 items-center justify-center rounded-lg transition ${m.rating === 'bad' ? 'bg-rose-50 text-rose-600' : 'hover:bg-slate-100 hover:text-slate-900'}" title="Bad response"><i data-lucide="thumbs-down" class="h-3.5 w-3.5"></i></button>
+                              <button type="button" data-more-msg="${idx}" class="inline-flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 hover:text-slate-900 transition" title="More actions"><i data-lucide="more-horizontal" class="h-3.5 w-3.5"></i></button>
+                              ${menuOpen ? `
+                                <div class="bot-msg-more-menu absolute left-0 top-8 z-30 w-52 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl text-xs space-y-0.5 fade-in">
+                                  <div class="px-2.5 py-1.5 text-[11px] font-semibold text-slate-400 border-b border-slate-100">Today • ${esc(m.time && m.time !== 'Now' ? m.time : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</div>
+                                  <button type="button" data-branch-msg="${idx}" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="git-branch" class="h-3.5 w-3.5 text-slate-500"></i><span>Branch in New Chat</span></button>
+                                  <button type="button" data-share-msg="${idx}" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="share-2" class="h-3.5 w-3.5 text-slate-500"></i><span>Share</span></button>
+                                  <button type="button" data-speak-msg="${idx}" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="volume-2" class="h-3.5 w-3.5 text-slate-500"></i><span>Read Aloud</span></button>
+                                  <button type="button" data-export-pdf-msg="${idx}" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="file-text" class="h-3.5 w-3.5 text-slate-500"></i><span>Export to PDF</span></button>
+                                  <div class="my-0.5 border-t border-slate-100"></div>
+                                  <button type="button" data-report-msg="${idx}" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left font-medium text-rose-600 hover:bg-rose-50"><i data-lucide="flag" class="h-3.5 w-3.5"></i><span>Report Message</span></button>
+                                </div>
+                              ` : ''}
+                            </div>
+                          ` : ''}
                           ${showFollowUps ? `
                             <div class="flex flex-wrap gap-1.5 pt-2">
                               <button type="button" data-bot-sample="Explain this even more simply" class="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100">Explain simpler</button>
@@ -3698,6 +3690,21 @@
                   ${composerHTML}
                 </div>
               `}
+              ${spiciVoiceMode ? `
+                <div id="spici-voice-backdrop" class="voice-orb-overlay absolute inset-0 z-30 flex items-center justify-center p-4 cursor-pointer fade-in" title="Tap outside bubble to close Voice Mode">
+                  <button type="button" id="bot-voice-mode-end-btn" class="absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white/90 text-slate-700 shadow-sm hover:bg-slate-900 hover:text-white transition" title="Close Voice Mode" aria-label="Close Voice Mode">
+                    <i data-lucide="x" class="h-4 w-4"></i>
+                  </button>
+                  <div id="spici-voice-bubble" class="flex flex-col items-center gap-3 cursor-default select-none">
+                    <div class="voice-orb-ring ${voiceStage}">
+                      <div class="voice-orb-bars" aria-hidden="true">
+                        <span></span><span></span><span></span><span></span><span></span>
+                      </div>
+                    </div>
+                    <p id="spici-voice-live-subtitle" class="max-w-xs text-center text-xs font-medium text-slate-700">${voiceLiveTranscript ? esc(voiceLiveTranscript) : (voiceStage === 'speaking' ? 'Speaking...' : voiceStage === 'thinking' ? 'Thinking...' : 'Listening...')}</p>
+                  </div>
+                </div>
+              ` : ''}
             </div>
           </div>
           ${renderBotSettingsAndModalsHTML()}
@@ -4597,7 +4604,11 @@
           showToast(`Testing ${vGender === 'male' ? 'Male' : 'Female'} voice (${vLang})`);
           return;
         }
-        if (t.closest('#bot-voice-mode-end-btn')) { stopSpiciVoiceMode(); return; }
+        if (t.closest('#bot-voice-mode-end-btn') || (t.closest('#spici-voice-backdrop') && !t.closest('#spici-voice-bubble'))) { stopSpiciVoiceMode(); return; }
+        if (t.closest('#spici-voice-bubble')) {
+          if (spiciVoiceMode && !isBotListening && !isBotSpeaking && !isBotThinking) toggleBotVoice(true);
+          return;
+        }
         if (t.closest('#bot-upload-media-btn')) { const mi = document.getElementById('bot-media-input'); if (mi) mi.click(); return; }
         if (t.closest('#bot-clear-media-btn')) { pendingBotMedia = null; renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
         const botSampleBtn = t.closest('[data-bot-sample]');
@@ -4607,7 +4618,87 @@
           return;
         }
         const speakBtn = t.closest('[data-speak-msg]');
-        if (speakBtn) { const m = state.botMessages[Number(speakBtn.dataset.speakMsg)]; if (m) speakBotText(m.text); return; }
+        if (speakBtn) {
+          activeBotMsgMenuIdx = null;
+          const m = state.botMessages[Number(speakBtn.dataset.speakMsg)];
+          if (m && m.text) speakBotText(m.text);
+          else showToast('Nothing to read aloud yet', 'error');
+          return;
+        }
+        const copyMsgBtn = t.closest('[data-copy-msg]');
+        if (copyMsgBtn) {
+          const m = state.botMessages[Number(copyMsgBtn.dataset.copyMsg)];
+          if (m && m.text) { copyTextSafe(m.text); showToast('Response copied!'); }
+          return;
+        }
+        const rateMsgBtn = t.closest('[data-rate-msg]');
+        if (rateMsgBtn) {
+          const m = state.botMessages[Number(rateMsgBtn.dataset.rateMsg)];
+          const rate = rateMsgBtn.dataset.rate;
+          if (m) {
+            m.rating = m.rating === rate ? '' : rate;
+            saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+            if (m.rating) showToast(m.rating === 'good' ? 'Thanks — marked Good response!' : 'Thanks — noted Bad response');
+          }
+          return;
+        }
+        const moreMsgBtn = t.closest('[data-more-msg]');
+        if (moreMsgBtn) {
+          const idx = Number(moreMsgBtn.dataset.moreMsg);
+          activeBotMsgMenuIdx = activeBotMsgMenuIdx === idx ? null : idx;
+          renderBotView(); if (window.lucide) window.lucide.createIcons();
+          return;
+        }
+        const branchMsgBtn = t.closest('[data-branch-msg]');
+        if (branchMsgBtn) {
+          const idx = Number(branchMsgBtn.dataset.branchMsg);
+          activeBotMsgMenuIdx = null;
+          state.botMessages = structuredClone((state.botMessages || []).slice(0, idx + 1));
+          state.activeBotSessionId = 'bs-' + Date.now();
+          state.botTempMode = false;
+          saveState(); showToast('Branched into a new chat!'); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          const inpEl = document.getElementById('bot-prompt-input'); if (inpEl) inpEl.focus();
+          return;
+        }
+        const shareMsgBtn = t.closest('[data-share-msg]');
+        if (shareMsgBtn) {
+          const m = state.botMessages[Number(shareMsgBtn.dataset.shareMsg)];
+          activeBotMsgMenuIdx = null;
+          const shareUrl = `${window.location.href.split('#')[0]}#/shared/${Date.now().toString(36)}`;
+          if (!Array.isArray(state.sharedLinks)) state.sharedLinks = [];
+          state.sharedLinks.unshift({ id: 'sl-' + Date.now(), title: (m && m.text || 'Spici AI Answer').slice(0, 48), url: shareUrl });
+          copyTextSafe(shareUrl);
+          saveState(); showToast('Share link copied!'); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          return;
+        }
+        const pdfMsgBtn = t.closest('[data-export-pdf-msg]');
+        if (pdfMsgBtn) {
+          const idx = Number(pdfMsgBtn.dataset.exportPdfMsg);
+          const m = state.botMessages[idx];
+          activeBotMsgMenuIdx = null;
+          renderBotView(); if (window.lucide) window.lucide.createIcons();
+          if (m && m.text) {
+            const w = window.open('', '_blank', 'width=760,height=640');
+            if (w) {
+              w.document.write(`<!doctype html><html><head><title>Spici AI Export</title><style>body{font-family:system-ui,sans-serif;padding:32px;line-height:1.6;color:#0f172a}h2{margin:0 0 8px}pre,p{white-space:pre-wrap;font-size:14px}</style></head><body><h2>Spici AI Response</h2><p style="color:#64748b;font-size:12px">Exported Today • ${esc(m.time || '')}</p><hr/><p>${esc(m.text)}</p></body></html>`);
+              w.document.close();
+              w.focus();
+              setTimeout(() => w.print(), 250);
+            }
+          }
+          return;
+        }
+        const repMsgBtn = t.closest('[data-report-msg]');
+        if (repMsgBtn) {
+          activeBotMsgMenuIdx = null;
+          renderBotView(); if (window.lucide) window.lucide.createIcons();
+          showToast('Message reported for review. Thank you.');
+          return;
+        }
+        if (activeBotMsgMenuIdx !== null && !t.closest('.bot-msg-more-menu')) {
+          activeBotMsgMenuIdx = null;
+          renderBotView(); if (window.lucide) window.lucide.createIcons();
+        }
         const delKvBtn = t.closest('[data-delete-kv]');
         if (delKvBtn) {
           const kvId = delKvBtn.dataset.deleteKv;
@@ -4899,7 +4990,8 @@
 
           const mediaCopy = pendingBotMedia ? { ...pendingBotMedia } : null;
           const prevHistory = (state.botMessages || []).slice(-12).map((m) => ({ role: m.role, text: m.text }));
-          const userMsg = { id: 'bm-u-' + Date.now(), role: 'user', text: txt || `Uploaded ${mediaCopy.type}: ${mediaCopy.name}`, media: mediaCopy, time: 'Now' };
+          const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          const userMsg = { id: 'bm-u-' + Date.now(), role: 'user', text: txt || `Uploaded ${mediaCopy.type}: ${mediaCopy.name}`, media: mediaCopy, time: nowLabel };
           state.botMessages.push(userMsg);
           pendingBotMedia = null;
           if (inp) inp.value = '';
@@ -4912,7 +5004,7 @@
             }
             if (spiciVoiceMode) isBotThinking = true;
             const msgId = 'bm-b-' + Date.now();
-            const botMsg = { id: msgId, role: 'bot', text: '', statusText: 'Connecting to Spici AI...', sources: [], steps: [], actionsTaken: [], time: 'Now' };
+            const botMsg = { id: msgId, role: 'bot', text: '', statusText: 'Thinking — working on it...', sources: [], steps: [], actionsTaken: [], time: nowLabel };
             state.botMessages.push(botMsg);
             renderBotView(); if (window.lucide) window.lucide.createIcons();
             const autoScrollOn = !(state.spiciSettings && state.spiciSettings.behavior && state.spiciSettings.behavior.autoScroll === false);

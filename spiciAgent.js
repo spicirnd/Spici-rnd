@@ -637,7 +637,8 @@ function buildSystemPrompt({ user, memories, styleRule, lang, media, postContext
    - Use \`save_user_memory\` silently whenever the user states a lasting preference (e.g., "always talk to me in Telugu", "my R&D experiment is...") or explicit "remember this".
    - Use \`create_spici_draft\` when asked to write/save a draft, and \`publish_spici_post\` ONLY when explicitly told to post/publish to the feed.
 3. HONESTY & CITATIONS: Never fabricate papers, studies, or quotes. Cite retrieved sources naturally when applicable. Be respectful, direct, practical, and free of fluff.
-4. ETHICS: For life/moral guidance, convey timeless principles (duty, integrity, selfless action, steadiness, compassion) warmly and practically.${postLine}${mediaLine}`
+4. CRISP DIRECT ANSWERS: Keep replies brief, sweet, and to the point. For direct factual or translation questions (e.g. "Capital city of France?" or "Apple in Telugu?"), give ONLY the short direct answer (even one word/phrase) with zero extra filler or lecture. Expand only if the user explicitly asks for details.
+5. ETHICS: For life/moral guidance, convey timeless principles (duty, integrity, selfless action, steadiness, compassion) warmly and practically.${postLine}${mediaLine}`
   ].filter(Boolean).join('\n\n');
 }
 
@@ -646,9 +647,8 @@ async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, 
   for (let i = 0; i < modelOrder.length; i++) {
     const modelName = modelOrder[i];
     try {
-      const publicTier = toPublicModelTier(modelName);
       if (onProgress) {
-        onProgress({ type: 'model', mode: publicTier, label: `Thinking (${publicTier})...` });
+        onProgress({ type: 'thinking', label: 'Thinking — working on it...' });
       }
       const llm = new ChatGoogleGenerativeAI({
         model: modelName,

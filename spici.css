@@ -404,21 +404,25 @@
       transition-duration: 0.01ms !important;
     }
 
-    /* Dark Blue Circular Gemini-Style Voice Mode Overlay */
+    /* Minimal Floating Round Bubble Voice Mode over Normal Chat Page */
     .voice-orb-overlay {
-      background: radial-gradient(circle at 50% 44%, #0d214f 0%, #061028 55%, #030712 100%);
+      background: rgba(255, 255, 255, 0.72);
+      backdrop-filter: blur(6px);
+    }
+    html.dark .voice-orb-overlay {
+      background: rgba(5, 8, 18, 0.74);
     }
     .voice-orb-ring {
       position: relative;
-      width: 196px;
-      height: 196px;
+      width: 152px;
+      height: 152px;
       border-radius: 9999px;
       display: flex;
       align-items: center;
       justify-content: center;
-      background: radial-gradient(circle at 38% 32%, #38bdf8 0%, #2563eb 48%, #0f172a 100%);
-      box-shadow: 0 0 42px rgba(37, 99, 235, 0.45), inset 0 0 28px rgba(125, 211, 252, 0.4);
-      transition: transform 0.25s ease, box-shadow 0.25s ease;
+      background: radial-gradient(circle at 38% 32%, #38bdf8 0%, #2563eb 52%, #0f172a 100%);
+      box-shadow: 0 12px 40px rgba(37, 99, 235, 0.35), inset 0 0 24px rgba(125, 211, 252, 0.45);
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
     }
     /* Listening state: stable zero-motion calm orb */
     .voice-orb-ring.listening {

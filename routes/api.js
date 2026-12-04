@@ -182,7 +182,7 @@ router.get('/agent/bootstrap', requireAuth, async (req, res) => {
     return res.json({
       success: true,
       models: spiciAgent.MODEL_CATALOG,
-      defaultModel: process.env.GEMINI_MODEL || 'gemini-4-hydrogen',
+      defaultModel: 'auto',
       sessions,
       memory,
       vault
