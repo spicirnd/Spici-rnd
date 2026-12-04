@@ -3640,58 +3640,138 @@
         if (uInp) { uInp.value = pickBtn.dataset.pickUsername; uInp.focus(); }
       });
 
-      // Forgot Password flow
+      // Forgot Password flow (Step 1: Identifier -> Step 2: Verify OTP -> Step 3: Create New Password)
       let pendingResetIdentifier = '';
+      let pendingResetToken = '';
+
+      function showForgotStep(step) {
+        const reqForm = document.getElementById('forgot-request-form');
+        const otpForm = document.getElementById('forgot-otp-form');
+        const pwForm = document.getElementById('forgot-newpw-form');
+        const title = document.getElementById('forgot-step-title');
+        if (reqForm) reqForm.classList.toggle('hidden', step !== 'request');
+        if (otpForm) otpForm.classList.toggle('hidden', step !== 'otp');
+        if (pwForm) pwForm.classList.toggle('hidden', step !== 'newpw');
+        if (title) {
+          title.textContent = step === 'otp'
+            ? 'Verify Reset OTP'
+            : (step === 'newpw' ? 'Create New Password' : 'Reset Password');
+        }
+        ['forgot-request-error', 'forgot-otp-error', 'forgot-reset-error'].forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.classList.add('hidden');
+        });
+      }
+
+      async function sendForgotOtpRequest(identifier, btn, errEl, defaultLabel) {
+        if (errEl) errEl.classList.add('hidden');
+        if (btn) { btn.disabled = true; btn.textContent = 'Sending OTP...'; }
+        try {
+          const data = await spiciApi('/api/auth/forgot-password', { method: 'POST', body: { identifier } });
+          pendingResetIdentifier = identifier;
+          pendingResetToken = '';
+          const otpInput = document.getElementById('forgot-otp-input');
+          if (otpInput) otpInput.value = '';
+          showForgotStep('otp');
+          const hint = document.getElementById('forgot-otp-hint');
+          if (hint) hint.textContent = data.message || `Enter the 6-digit OTP sent to ${data.email}.`;
+          const sb = document.getElementById('forgot-sandbox-box');
+          const sn = document.getElementById('forgot-sandbox-note');
+          const sl = document.getElementById('forgot-preview-link');
+          if (sb && sn && sl) {
+            if (data.deliveryMode !== 'smtp' && (data.sandboxOtp || data.previewUrl)) {
+              sb.classList.remove('hidden');
+              sn.textContent = data.sandboxOtp ? `Your Reset OTP: ${data.sandboxOtp}` : 'Email preview available:';
+              if (data.previewUrl) { sl.href = data.previewUrl; sl.classList.remove('hidden'); }
+              else sl.classList.add('hidden');
+            } else {
+              sb.classList.add('hidden');
+            }
+          }
+          if (otpInput) otpInput.focus();
+          showToast(`Reset OTP prepared for ${data.email}`);
+        } catch (fpErr) {
+          if (errEl) {
+            errEl.textContent = fpErr.message || 'Could not find account.';
+            errEl.classList.remove('hidden');
+          }
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = defaultLabel; }
+        }
+      }
+
       on('forgot-password-btn', 'click', () => {
+        pendingResetIdentifier = '';
+        pendingResetToken = '';
+        ['forgot-otp-input', 'forgot-new-password', 'forgot-confirm-password'].forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.value = '';
+        });
         document.getElementById('login-form').classList.add('hidden');
         document.getElementById('forgot-password-step').classList.remove('hidden');
-        document.getElementById('forgot-request-form').classList.remove('hidden');
-        document.getElementById('forgot-reset-form').classList.add('hidden');
-        document.getElementById('forgot-request-error').classList.add('hidden');
-        document.getElementById('forgot-reset-error').classList.add('hidden');
+        showForgotStep('request');
         const loginIdf = document.getElementById('login-identifier').value.trim();
         if (loginIdf) document.getElementById('forgot-identifier').value = loginIdf;
       });
       on('back-to-login-btn', 'click', () => {
+        pendingResetIdentifier = '';
+        pendingResetToken = '';
         document.getElementById('forgot-password-step').classList.add('hidden');
         document.getElementById('login-form').classList.remove('hidden');
+      });
+      on('forgot-change-id-btn', 'click', () => {
+        pendingResetToken = '';
+        showForgotStep('request');
       });
       on('forgot-request-form', 'submit', async (e) => {
         e.preventDefault();
         const idf = document.getElementById('forgot-identifier').value.trim().replace(/^@/, '');
         const err = document.getElementById('forgot-request-error');
         const btn = document.getElementById('forgot-request-btn');
-        err.classList.add('hidden');
-        if (btn) { btn.disabled = true; btn.textContent = 'Sending OTP...'; }
-        try {
-          const data = await spiciApi('/api/auth/forgot-password', { method: 'POST', body: { identifier: idf } });
-          pendingResetIdentifier = idf;
-          document.getElementById('forgot-request-form').classList.add('hidden');
-          document.getElementById('forgot-reset-form').classList.remove('hidden');
-          document.getElementById('forgot-otp-hint').textContent = data.message || `Enter the 6-digit OTP sent to ${data.email}.`;
-          const sb = document.getElementById('forgot-sandbox-box');
-          const sn = document.getElementById('forgot-sandbox-note');
-          const sl = document.getElementById('forgot-preview-link');
-          if (data.deliveryMode !== 'smtp' && (data.sandboxOtp || data.previewUrl)) {
-            sb.classList.remove('hidden');
-            sn.textContent = data.sandboxOtp ? `Your Reset OTP: ${data.sandboxOtp}` : 'Email preview available:';
-            if (data.previewUrl) { sl.href = data.previewUrl; sl.classList.remove('hidden'); }
-            else sl.classList.add('hidden');
-          } else {
-            sb.classList.add('hidden');
-          }
-          showToast(`Reset OTP prepared for ${data.email}`);
-        } catch (fpErr) {
-          err.textContent = fpErr.message || 'Could not find account.';
-          err.classList.remove('hidden');
-        } finally {
-          if (btn) { btn.disabled = false; btn.textContent = 'Send Reset OTP'; }
-        }
+        await sendForgotOtpRequest(idf, btn, err, 'Send Reset OTP');
       });
-      on('forgot-reset-form', 'submit', async (e) => {
+      on('forgot-resend-otp-btn', 'click', async () => {
+        if (!pendingResetIdentifier) { showForgotStep('request'); return; }
+        const btn = document.getElementById('forgot-resend-otp-btn');
+        const err = document.getElementById('forgot-otp-error');
+        await sendForgotOtpRequest(pendingResetIdentifier, btn, err, 'Resend OTP');
+      });
+      on('forgot-otp-form', 'submit', async (e) => {
         e.preventDefault();
         const otp = document.getElementById('forgot-otp-input').value.trim();
+        const err = document.getElementById('forgot-otp-error');
+        const btn = document.getElementById('forgot-verify-otp-btn');
+        err.classList.add('hidden');
+        if (!/^\d{6}$/.test(otp)) {
+          err.textContent = 'Please enter the 6-digit numeric OTP.';
+          err.classList.remove('hidden');
+          return;
+        }
+        if (btn) { btn.disabled = true; btn.textContent = 'Verifying OTP...'; }
+        try {
+          const data = await spiciApi('/api/auth/forgot-password/verify-otp', {
+            method: 'POST',
+            body: { identifier: pendingResetIdentifier, otp }
+          });
+          pendingResetToken = data.resetToken || '';
+          const np = document.getElementById('forgot-new-password');
+          const cp = document.getElementById('forgot-confirm-password');
+          if (np) np.value = '';
+          if (cp) cp.value = '';
+          showForgotStep('newpw');
+          showToast('OTP verified! Create your new password.');
+          if (np) np.focus();
+        } catch (otpErr) {
+          err.textContent = otpErr.message || 'Incorrect OTP code.';
+          err.classList.remove('hidden');
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Verify OTP'; }
+        }
+      });
+      on('forgot-newpw-form', 'submit', async (e) => {
+        e.preventDefault();
         const newPassword = document.getElementById('forgot-new-password').value;
+        const confirmPassword = document.getElementById('forgot-confirm-password').value;
         const err = document.getElementById('forgot-reset-error');
         const btn = document.getElementById('forgot-reset-btn');
         err.classList.add('hidden');
@@ -3700,12 +3780,19 @@
           err.classList.remove('hidden');
           return;
         }
-        if (btn) { btn.disabled = true; btn.textContent = 'Resetting...'; }
+        if (newPassword !== confirmPassword) {
+          err.textContent = 'Passwords do not match. Please enter the same password.';
+          err.classList.remove('hidden');
+          return;
+        }
+        if (btn) { btn.disabled = true; btn.textContent = 'Updating Password...'; }
         try {
           const data = await spiciApi('/api/auth/reset-password', {
             method: 'POST',
-            body: { identifier: pendingResetIdentifier, otp, newPassword }
+            body: { identifier: pendingResetIdentifier, resetToken: pendingResetToken, newPassword }
           });
+          pendingResetIdentifier = '';
+          pendingResetToken = '';
           applyServerSnapshot(data.state, data.user);
           document.getElementById('forgot-password-step').classList.add('hidden');
           document.getElementById('login-form').classList.remove('hidden');
@@ -3715,7 +3802,7 @@
           err.textContent = rsErr.message || 'Could not reset password.';
           err.classList.remove('hidden');
         } finally {
-          if (btn) { btn.disabled = false; btn.textContent = 'Reset Password & Login'; }
+          if (btn) { btn.disabled = false; btn.textContent = 'Create New Password & Login'; }
         }
       });
 

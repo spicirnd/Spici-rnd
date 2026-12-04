@@ -136,27 +136,44 @@
               </div>
             </form>
 
-            <!-- Forgot Password Recovery Step -->
+            <!-- Forgot Password Recovery Steps (1: Find Account -> 2: Verify OTP -> 3: Create New Password) -->
             <div id="forgot-password-step" class="hidden space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
               <div class="flex items-center justify-between gap-2">
-                <p class="text-xs font-bold text-slate-900">Reset Password</p>
+                <p id="forgot-step-title" class="text-xs font-bold text-slate-900">Reset Password</p>
                 <button type="button" id="back-to-login-btn" class="text-xs font-semibold text-sky-600 hover:underline">&larr; Back to Login</button>
               </div>
               <form id="forgot-request-form" class="space-y-2.5">
+                <p class="text-[11px] text-slate-600">Enter your username, email ID, or mobile number to get a 6-digit OTP on your email.</p>
                 <input id="forgot-identifier" type="text" required placeholder="Username, Email ID, or Mobile Number" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder-slate-500 focus:border-sky-500 focus:outline-none" />
                 <p id="forgot-request-error" class="hidden text-xs font-semibold text-rose-600"></p>
                 <button type="submit" id="forgot-request-btn" class="w-full rounded-xl bg-gradient-to-r from-[#F5B041] to-[#22D3EE] py-2 text-xs font-bold text-slate-950">Send Reset OTP</button>
               </form>
-              <form id="forgot-reset-form" class="hidden space-y-2.5">
+              <form id="forgot-otp-form" class="hidden space-y-2.5">
                 <p id="forgot-otp-hint" class="text-xs text-slate-600"></p>
                 <div id="forgot-sandbox-box" class="hidden rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-800 space-y-1">
                   <p id="forgot-sandbox-note"></p>
                   <a id="forgot-preview-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden inline-block font-semibold text-sky-600 underline">Open Email Preview &rarr;</a>
                 </div>
-                <input id="forgot-otp-input" type="text" inputmode="numeric" maxlength="6" required placeholder="Enter 6-digit OTP" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-center font-mono text-sm tracking-[0.25em] text-slate-900" />
-                <input id="forgot-new-password" type="password" required minlength="8" placeholder="Create a strong password (8+ characters)" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900" />
+                <input id="forgot-otp-input" type="text" inputmode="numeric" maxlength="6" required autocomplete="one-time-code" placeholder="Enter 6-digit OTP" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-center font-mono text-sm tracking-[0.25em] text-slate-900" />
+                <p id="forgot-otp-error" class="hidden text-xs font-semibold text-rose-600"></p>
+                <button type="submit" id="forgot-verify-otp-btn" class="w-full rounded-xl bg-gradient-to-r from-[#F5B041] to-[#22D3EE] py-2 text-xs font-bold text-slate-950">Verify OTP</button>
+                <div class="flex items-center justify-between pt-0.5 text-[11px]">
+                  <button type="button" id="forgot-resend-otp-btn" class="font-semibold text-sky-600 hover:underline">Resend OTP</button>
+                  <button type="button" id="forgot-change-id-btn" class="text-slate-600 hover:underline">&larr; Change Account</button>
+                </div>
+              </form>
+              <form id="forgot-newpw-form" class="hidden space-y-2.5">
+                <div class="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">&#10003; Email OTP verified! Create your new password.</div>
+                <div class="relative">
+                  <input id="forgot-new-password" type="password" required minlength="8" autocomplete="new-password" placeholder="Create a new password (8+ characters)" class="w-full rounded-xl border border-slate-300 bg-white py-2 pl-3.5 pr-16 text-sm text-slate-900 placeholder-slate-500 focus:border-sky-500 focus:outline-none" />
+                  <button type="button" data-toggle-pw="forgot-new-password" class="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800">Show</button>
+                </div>
+                <div class="relative">
+                  <input id="forgot-confirm-password" type="password" required minlength="8" autocomplete="new-password" placeholder="Confirm new password" class="w-full rounded-xl border border-slate-300 bg-white py-2 pl-3.5 pr-16 text-sm text-slate-900 placeholder-slate-500 focus:border-sky-500 focus:outline-none" />
+                  <button type="button" data-toggle-pw="forgot-confirm-password" class="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800">Show</button>
+                </div>
                 <p id="forgot-reset-error" class="hidden text-xs font-semibold text-rose-600"></p>
-                <button type="submit" id="forgot-reset-btn" class="w-full rounded-xl bg-gradient-to-r from-[#F5B041] to-[#22D3EE] py-2 text-xs font-bold text-slate-950">Reset Password &amp; Login</button>
+                <button type="submit" id="forgot-reset-btn" class="w-full rounded-xl bg-gradient-to-r from-[#22D3EE] to-[#F5B041] py-2 text-xs font-bold text-slate-950">Create New Password &amp; Login</button>
               </form>
             </div>
 

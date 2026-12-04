@@ -515,43 +515,114 @@ router.post('/forgot-password', async (req, res) => {
   }
 });
 
-// ── POST /api/auth/reset-password ───────────────────────────────────────────
-router.post('/reset-password', async (req, res) => {
+// Shared lookup & validation for password-reset records
+async function loadPendingReset(rawLogin) {
+  const user = await db.findByLogin(rawLogin);
+  if (!user) return { errorStatus: 404, error: 'Account not found.' };
+
+  const resetKey = `reset:${user.email.toLowerCase()}`;
+  const pending = await db.getPendingOtpByEmail(resetKey);
+  if (!pending) {
+    return { errorStatus: 400, error: 'Reset session expired or not found. Please request a new OTP.' };
+  }
+  if (Date.now() > Number(pending.expires_ts)) {
+    await db.deletePendingOtp(resetKey);
+    return { errorStatus: 400, error: 'OTP expired. Please request a new reset OTP.' };
+  }
+  if (pending.attempts >= OTP_MAX_ATTEMPTS) {
+    await db.deletePendingOtp(resetKey);
+    return { errorStatus: 429, error: 'Too many invalid attempts. Please request a new OTP.' };
+  }
+  return { user, resetKey, pending };
+}
+
+// ── POST /api/auth/forgot-password/verify-otp ───────────────────────────────
+router.post('/forgot-password/verify-otp', async (req, res) => {
   try {
     const rawLogin = String(req.body.identifier || req.body.login || '').trim().replace(/^@/, '');
     const otp = String(req.body.otp || '').trim();
-    const newPassword = String(req.body.newPassword || '');
-
-    if (!rawLogin || !otp || !newPassword) {
-      return res.status(400).json({ success: false, error: 'Identifier, 6-digit OTP, and new password are required.' });
-    }
-    if (newPassword.length < 8) {
-      return res.status(400).json({ success: false, error: 'New password must be at least 8 characters.' });
+    if (!rawLogin || !otp) {
+      return res.status(400).json({ success: false, error: 'Identifier and 6-digit OTP are required.' });
     }
 
-    const user = await db.findByLogin(rawLogin);
-    if (!user) {
-      return res.status(404).json({ success: false, error: 'Account not found.' });
+    const loaded = await loadPendingReset(rawLogin);
+    if (loaded.error) {
+      return res.status(loaded.errorStatus).json({ success: false, error: loaded.error });
     }
-
-    const resetKey = `reset:${user.email.toLowerCase()}`;
-    const pending = await db.getPendingOtpByEmail(resetKey);
-    if (!pending) {
-      return res.status(400).json({ success: false, error: 'Reset session expired or not found. Please request a new OTP.' });
-    }
-    if (Date.now() > Number(pending.expires_ts)) {
-      await db.deletePendingOtp(resetKey);
-      return res.status(400).json({ success: false, error: 'OTP expired. Please request a new reset OTP.' });
-    }
-    if (pending.attempts >= OTP_MAX_ATTEMPTS) {
-      await db.deletePendingOtp(resetKey);
-      return res.status(429).json({ success: false, error: 'Too many invalid attempts. Please request a new OTP.' });
+    const { user, resetKey, pending } = loaded;
+    const payload = JSON.parse(pending.payload_json || '{}');
+    if (payload.verified) {
+      return res.status(400).json({ success: false, error: 'Reset OTP already verified. Please request a new OTP if needed.' });
     }
 
     const validOtp = await bcrypt.compare(otp, pending.otp_hash);
     if (!validOtp) {
       await db.incrementOtpAttempts(resetKey);
-      return res.status(400).json({ success: false, error: 'Incorrect OTP code. Please try again.' });
+      const remaining = Math.max(0, OTP_MAX_ATTEMPTS - 1 - Number(pending.attempts || 0));
+      return res.status(400).json({
+        success: false,
+        error: remaining > 0
+          ? `Incorrect OTP code (${remaining} attempt${remaining === 1 ? '' : 's'} left). Please try again.`
+          : 'Incorrect OTP code. Please click Resend OTP for a fresh code.'
+      });
+    }
+
+    const resetToken = crypto.randomBytes(24).toString('hex');
+    const tokenHash = await bcrypt.hash(resetToken, 8);
+    await db.savePendingOtp({
+      email: resetKey,
+      username: `reset_${user.username}`,
+      otp_hash: await bcrypt.hash(crypto.randomBytes(16).toString('hex'), 8),
+      payload_json: JSON.stringify({ uuid: user.uuid, email: user.email, verified: true, tokenHash }),
+      expires_ts: Date.now() + OTP_TTL_MS
+    });
+
+    return res.json({
+      success: true,
+      verified: true,
+      email: user.email,
+      resetToken,
+      message: 'OTP verified! Now create your new password.'
+    });
+  } catch (err) {
+    console.error('Verify forgot-password OTP error:', err);
+    return res.status(500).json({ success: false, error: 'Server error while verifying OTP.' });
+  }
+});
+
+// ── POST /api/auth/reset-password ───────────────────────────────────────────
+router.post('/reset-password', async (req, res) => {
+  try {
+    const rawLogin = String(req.body.identifier || req.body.login || '').trim().replace(/^@/, '');
+    const otp = String(req.body.otp || '').trim();
+    const resetToken = String(req.body.resetToken || '').trim();
+    const newPassword = String(req.body.newPassword || '');
+
+    if (!rawLogin || (!otp && !resetToken) || !newPassword) {
+      return res.status(400).json({ success: false, error: 'Identifier, verification token or OTP, and new password are required.' });
+    }
+    if (newPassword.length < 8) {
+      return res.status(400).json({ success: false, error: 'New password must be at least 8 characters.' });
+    }
+
+    const loaded = await loadPendingReset(rawLogin);
+    if (loaded.error) {
+      return res.status(loaded.errorStatus).json({ success: false, error: loaded.error });
+    }
+    const { user, resetKey, pending } = loaded;
+    const payload = JSON.parse(pending.payload_json || '{}');
+
+    if (payload.verified && payload.tokenHash) {
+      if (!resetToken || !(await bcrypt.compare(resetToken, payload.tokenHash))) {
+        await db.incrementOtpAttempts(resetKey);
+        return res.status(400).json({ success: false, error: 'Invalid or expired reset session. Please verify OTP again.' });
+      }
+    } else {
+      const validOtp = otp ? await bcrypt.compare(otp, pending.otp_hash) : false;
+      if (!validOtp) {
+        await db.incrementOtpAttempts(resetKey);
+        return res.status(400).json({ success: false, error: 'Incorrect OTP code. Please try again.' });
+      }
     }
 
     const newHash = await bcrypt.hash(newPassword, 10);
