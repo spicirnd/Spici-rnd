@@ -196,6 +196,41 @@ db.exec(`
     expires_ts   INTEGER NOT NULL,
     created_at   TEXT DEFAULT (datetime('now'))
   );
+
+  CREATE TABLE IF NOT EXISTS agent_sessions (
+    id            TEXT PRIMARY KEY,
+    user_id       TEXT NOT NULL,
+    title         TEXT NOT NULL,
+    messages_json TEXT DEFAULT '[]',
+    model_mode    TEXT DEFAULT 'auto',
+    updated_label TEXT DEFAULT 'Just now',
+    created_ts    INTEGER DEFAULT 0,
+    updated_ts    INTEGER DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS knowledge_vault (
+    id         TEXT PRIMARY KEY,
+    owner_id   TEXT DEFAULT 'global',
+    title      TEXT NOT NULL,
+    category   TEXT DEFAULT 'Spirituality',
+    tags       TEXT DEFAULT '',
+    content    TEXT NOT NULL,
+    content_te TEXT DEFAULT '',
+    content_hi TEXT DEFAULT '',
+    source     TEXT DEFAULT 'Spici Knowledge Vault',
+    is_public  INTEGER DEFAULT 1,
+    created_ts INTEGER DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS agent_memory (
+    id           TEXT PRIMARY KEY,
+    user_id      TEXT NOT NULL,
+    memory_key   TEXT NOT NULL,
+    memory_value TEXT NOT NULL,
+    category     TEXT DEFAULT 'preference',
+    updated_ts   INTEGER DEFAULT 0
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_memory_user_key ON agent_memory (user_id, memory_key);
 `);
 
 // Safely migrate older `users` or `login_history` tables if created by earlier run
@@ -671,6 +706,9 @@ const sqliteApi = {
       db.prepare('DELETE FROM stories WHERE user_id = ?').run(uuid);
       db.prepare('DELETE FROM highlights WHERE user_id = ?').run(uuid);
       db.prepare('DELETE FROM notifications WHERE user_id = ? OR from_id = ?').run(uuid, uuid);
+      db.prepare('DELETE FROM agent_sessions WHERE user_id = ?').run(uuid);
+      db.prepare('DELETE FROM agent_memory WHERE user_id = ?').run(uuid);
+      db.prepare('DELETE FROM knowledge_vault WHERE owner_id = ?').run(uuid);
       db.prepare('DELETE FROM users WHERE uuid = ?').run(uuid);
     });
     tx();
@@ -845,6 +883,9 @@ const sqliteApi = {
 
     const featuredRow = db.prepare('SELECT value_json FROM meta_kv WHERE key = ?').get('featuredPostId');
     const subsRow = db.prepare('SELECT value_json FROM meta_kv WHERE key = ?').get('newsletterSubscribers');
+    const agentSessions = currentUserUuid ? this.getAgentSessions(currentUserUuid) : [];
+    const agentMemory = currentUserUuid ? this.getUserMemories(currentUserUuid) : [];
+    const knowledgeVault = this.getKnowledgeVault(currentUserUuid);
 
     return {
       users,
@@ -860,7 +901,10 @@ const sqliteApi = {
       blogs,
       reportedPosts,
       featuredPostId: featuredRow ? parseJson(featuredRow.value_json, 'post-1') : 'post-1',
-      newsletterSubscribers: subsRow ? parseJson(subsRow.value_json, []) : []
+      newsletterSubscribers: subsRow ? parseJson(subsRow.value_json, []) : [],
+      agentSessions,
+      agentMemory,
+      knowledgeVault
     };
   },
 
@@ -1057,6 +1101,126 @@ const sqliteApi = {
   },
   dismissReport(reportId) {
     db.prepare('DELETE FROM reported_posts WHERE id = ?').run(reportId);
+  },
+
+  // Spici AI Agent: Persistent Sessions, Knowledge Vault & Long-Term Memory
+  ensureDefaultKnowledgeVault() {
+    const count = db.prepare('SELECT COUNT(*) AS c FROM knowledge_vault').get().c;
+    if (count > 0) return;
+    const { DEFAULT_KNOWLEDGE_VAULT } = require('./spiciBot');
+    const stmt = db.prepare(`
+      INSERT OR IGNORE INTO knowledge_vault (id, owner_id, title, category, tags, content, content_te, content_hi, source, is_public, created_ts)
+      VALUES (?, 'global', ?, ?, ?, ?, ?, ?, ?, 1, ?)
+    `);
+    const now = Date.now();
+    DEFAULT_KNOWLEDGE_VAULT.forEach((k, idx) => {
+      stmt.run(k.id, k.title, k.category, k.tags || '', k.content, k.contentTe || '', k.contentHi || '', k.source || 'Spici Knowledge Vault', now - idx * 1000);
+    });
+  },
+  getKnowledgeVault(userId = null) {
+    this.ensureDefaultKnowledgeVault();
+    const rows = userId
+      ? db.prepare('SELECT * FROM knowledge_vault WHERE is_public = 1 OR owner_id = ? ORDER BY created_ts DESC').all(userId)
+      : db.prepare('SELECT * FROM knowledge_vault WHERE is_public = 1 ORDER BY created_ts DESC').all();
+    return rows.map((r) => ({
+      id: r.id,
+      ownerId: r.owner_id,
+      title: r.title,
+      category: r.category,
+      tags: r.tags || '',
+      content: r.content,
+      contentTe: r.content_te || '',
+      contentHi: r.content_hi || '',
+      source: r.source || 'Spici Knowledge Vault',
+      isPublic: Boolean(r.is_public)
+    }));
+  },
+  addKnowledgeVaultEntry(entry) {
+    this.ensureDefaultKnowledgeVault();
+    const id = entry.id || ('kv-' + Date.now() + '-' + Math.floor(Math.random() * 1000));
+    db.prepare(`
+      INSERT OR REPLACE INTO knowledge_vault (id, owner_id, title, category, tags, content, content_te, content_hi, source, is_public, created_ts)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      id,
+      entry.ownerId || 'global',
+      entry.title,
+      entry.category || 'Spirituality',
+      entry.tags || '',
+      entry.content,
+      entry.contentTe || '',
+      entry.contentHi || '',
+      entry.source || 'Spici Knowledge Vault',
+      entry.isPublic === false ? 0 : 1,
+      Date.now()
+    );
+    return id;
+  },
+  deleteKnowledgeVaultEntry(id, ownerId, isAdmin = false) {
+    const row = db.prepare('SELECT * FROM knowledge_vault WHERE id = ?').get(id);
+    if (!row) return false;
+    if (!isAdmin && row.owner_id !== ownerId) return false;
+    db.prepare('DELETE FROM knowledge_vault WHERE id = ?').run(id);
+    return true;
+  },
+  getAgentSessions(userId) {
+    return db.prepare('SELECT * FROM agent_sessions WHERE user_id = ? ORDER BY updated_ts DESC LIMIT 40').all(userId).map((s) => ({
+      id: s.id,
+      title: s.title,
+      modelMode: s.model_mode || 'auto',
+      updatedAt: s.updated_label || 'Just now',
+      messages: parseJson(s.messages_json, [])
+    }));
+  },
+  getAgentSession(sessionId, userId) {
+    const s = db.prepare('SELECT * FROM agent_sessions WHERE id = ? AND user_id = ?').get(sessionId, userId);
+    if (!s) return null;
+    return {
+      id: s.id,
+      title: s.title,
+      modelMode: s.model_mode || 'auto',
+      updatedAt: s.updated_label || 'Just now',
+      messages: parseJson(s.messages_json, [])
+    };
+  },
+  saveAgentSession({ id, userId, title, messages, modelMode = 'auto', updatedLabel = 'Just now' }) {
+    const existing = db.prepare('SELECT created_ts FROM agent_sessions WHERE id = ? AND user_id = ?').get(id, userId);
+    const now = Date.now();
+    const createdTs = existing ? existing.created_ts : now;
+    db.prepare(`
+      INSERT OR REPLACE INTO agent_sessions (id, user_id, title, messages_json, model_mode, updated_label, created_ts, updated_ts)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, userId, title || 'New Chat', JSON.stringify(messages || []), modelMode, updatedLabel, createdTs, now);
+    return this.getAgentSession(id, userId);
+  },
+  deleteAgentSession(sessionId, userId) {
+    db.prepare('DELETE FROM agent_sessions WHERE id = ? AND user_id = ?').run(sessionId, userId);
+    return true;
+  },
+  getUserMemories(userId) {
+    return db.prepare('SELECT * FROM agent_memory WHERE user_id = ? ORDER BY updated_ts DESC LIMIT 40').all(userId).map((m) => ({
+      id: m.id,
+      key: m.memory_key,
+      value: m.memory_value,
+      category: m.category || 'preference',
+      updatedTs: m.updated_ts
+    }));
+  },
+  upsertUserMemory({ userId, memoryKey, memoryValue, category = 'preference' }) {
+    const cleanKey = String(memoryKey || '').trim().toLowerCase().slice(0, 80);
+    const cleanVal = String(memoryValue || '').trim().slice(0, 500);
+    if (!cleanKey || !cleanVal) return null;
+    const id = 'mem-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+    db.prepare(`
+      INSERT INTO agent_memory (id, user_id, memory_key, memory_value, category, updated_ts)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id, memory_key) DO UPDATE SET memory_value = excluded.memory_value, category = excluded.category, updated_ts = excluded.updated_ts
+    `).run(id, userId, cleanKey, cleanVal, category, Date.now());
+    return this.getUserMemories(userId);
+  },
+  deleteUserMemory(id, userId) {
+    db.prepare('DELETE FROM agent_memory WHERE id = ? AND user_id = ?').run(id, userId);
+    return true;
   },
 
   // Registration Email OTP Persistence

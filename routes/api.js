@@ -2,6 +2,7 @@ const express = require('express');
 const db = require('../db');
 const realtime = require('../realtime');
 const spiciBot = require('../spiciBot');
+const spiciAgent = require('../spiciAgent');
 
 const router = express.Router();
 
@@ -138,7 +139,7 @@ router.post('/posts', requireAuth, async (req, res) => {
       createdAt: 'Today • Just now'
     });
     if (spiciBot.hasSpiciMention(text)) {
-      const aiText = spiciBot.generateReply(text, category);
+      const aiText = await spiciAgent.runQuickSpiciMention({ text, category, user: req.currentUser });
       await db.addPostComment(id, {
         id: 'c-ai-' + Date.now(),
         authorId: 'spici_ai',
@@ -155,18 +156,227 @@ router.post('/posts', requireAuth, async (req, res) => {
 });
 
 // Guest / Live @SPICI mention preview endpoint (responds only when @SPICI is tagged)
-router.post('/spici/ask', (req, res) => {
+router.post('/spici/ask', async (req, res) => {
   const text = String(req.body.text || '').trim();
   const category = String(req.body.category || 'Spirituality');
   if (!text) return res.status(400).json({ success: false, error: 'Prompt text is required.' });
   if (!spiciBot.hasSpiciMention(text)) {
     return res.json({ success: true, triggered: false, reply: null });
   }
+  const reply = await spiciAgent.runQuickSpiciMention({ text, category });
   return res.json({
     success: true,
     triggered: true,
-    reply: spiciBot.generateReply(text, category)
+    reply
   });
+});
+
+// ── Spici LangGraph AI Agent Routes (Authenticated Post-Login Agent) ─────────
+router.get('/agent/bootstrap', requireAuth, async (req, res) => {
+  try {
+    const [sessions, memory, vault] = await Promise.all([
+      db.getAgentSessions(req.currentUser.uuid),
+      db.getUserMemories(req.currentUser.uuid),
+      db.getKnowledgeVault(req.currentUser.uuid)
+    ]);
+    return res.json({
+      success: true,
+      models: spiciAgent.MODEL_CATALOG,
+      defaultModel: process.env.GEMINI_MODEL || 'gemini-4-hydrogen',
+      sessions,
+      memory,
+      vault
+    });
+  } catch (err) {
+    console.error('Agent bootstrap error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to load AI agent workspace.' });
+  }
+});
+
+router.post('/agent/chat', requireAuth, async (req, res) => {
+  try {
+    const message = String(req.body.message || '').trim();
+    const media = req.body.media || null;
+    if (!message && !media) {
+      return res.status(400).json({ success: false, error: 'Message or media is required.' });
+    }
+    const result = await spiciAgent.runSpiciAgent({
+      user: req.currentUser,
+      sessionId: req.body.sessionId || null,
+      message,
+      history: Array.isArray(req.body.history) ? req.body.history : [],
+      media,
+      modelMode: String(req.body.modelMode || 'auto'),
+      styleRule: String(req.body.styleRule || ''),
+      tempMode: Boolean(req.body.tempMode),
+      postContext: req.body.postContext || null,
+      customApiKey: String(req.body.customApiKey || ''),
+      networkProfile: req.body.networkProfile || null
+    });
+    const [sessions, memory, vault] = await Promise.all([
+      db.getAgentSessions(req.currentUser.uuid),
+      db.getUserMemories(req.currentUser.uuid),
+      db.getKnowledgeVault(req.currentUser.uuid)
+    ]);
+    const payload = {
+      success: true,
+      ...result,
+      sessions,
+      memory,
+      vault
+    };
+    if (result.needsSync) {
+      payload.state = await db.getFullStateSnapshot(req.currentUser.uuid);
+    }
+    return res.json(payload);
+  } catch (err) {
+    console.error('Agent chat error:', err);
+    return res.status(500).json({ success: false, error: 'Spici AI Agent encountered an error.' });
+  }
+});
+
+router.post('/agent/chat/stream', requireAuth, async (req, res) => {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+  const sendEvent = (event, data) => {
+    try {
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    } catch {}
+  };
+
+  try {
+    const message = String(req.body.message || '').trim();
+    const media = req.body.media || null;
+    if (!message && !media) {
+      sendEvent('error', { error: 'Message or media is required.' });
+      return res.end();
+    }
+    sendEvent('progress', { type: 'start', label: 'Connecting to Spici AI...' });
+    const result = await spiciAgent.runSpiciAgent({
+      user: req.currentUser,
+      sessionId: req.body.sessionId || null,
+      message,
+      history: Array.isArray(req.body.history) ? req.body.history : [],
+      media,
+      modelMode: String(req.body.modelMode || 'auto'),
+      styleRule: String(req.body.styleRule || ''),
+      tempMode: Boolean(req.body.tempMode),
+      postContext: req.body.postContext || null,
+      customApiKey: String(req.body.customApiKey || ''),
+      networkProfile: req.body.networkProfile || null,
+      onProgress: (ev) => sendEvent('progress', ev)
+    });
+    const [sessions, memory, vault] = await Promise.all([
+      db.getAgentSessions(req.currentUser.uuid),
+      db.getUserMemories(req.currentUser.uuid),
+      db.getKnowledgeVault(req.currentUser.uuid)
+    ]);
+    const payload = {
+      success: true,
+      ...result,
+      sessions,
+      memory,
+      vault
+    };
+    if (result.needsSync) {
+      payload.state = await db.getFullStateSnapshot(req.currentUser.uuid);
+    }
+    sendEvent('done', payload);
+    return res.end();
+  } catch (err) {
+    console.error('Agent stream error:', err);
+    sendEvent('error', { error: err.message || 'Spici AI Agent failed.' });
+    return res.end();
+  }
+});
+
+router.delete('/agent/sessions/:id', requireAuth, async (req, res) => {
+  try {
+    await db.deleteAgentSession(req.params.id, req.currentUser.uuid);
+    const sessions = await db.getAgentSessions(req.currentUser.uuid);
+    return res.json({ success: true, sessions });
+  } catch (err) {
+    console.error('Delete agent session error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to delete session.' });
+  }
+});
+
+router.post('/agent/vault', requireAuth, async (req, res) => {
+  try {
+    const title = String(req.body.title || '').trim();
+    const content = String(req.body.content || '').trim();
+    if (!title || !content) {
+      return res.status(400).json({ success: false, error: 'Title and content are required.' });
+    }
+    const isAdmin = ['admin', 'founder'].includes(req.currentUser.role) || req.currentUser.uuid === 'shiva_spici';
+    const id = await db.addKnowledgeVaultEntry({
+      ownerId: req.currentUser.uuid,
+      title,
+      category: String(req.body.category || 'Spirituality'),
+      tags: String(req.body.tags || ''),
+      content,
+      source: String(req.body.source || `Vault • @${req.currentUser.username}`),
+      isPublic: isAdmin || Boolean(req.body.isPublic)
+    });
+    realtime.broadcast('sync', { event: 'vault_updated', id });
+    const vault = await db.getKnowledgeVault(req.currentUser.uuid);
+    return res.status(201).json({ success: true, id, vault });
+  } catch (err) {
+    console.error('Add vault error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to add vault entry.' });
+  }
+});
+
+router.delete('/agent/vault/:id', requireAuth, async (req, res) => {
+  try {
+    const isAdmin = ['admin', 'founder'].includes(req.currentUser.role) || req.currentUser.uuid === 'shiva_spici';
+    const ok = await db.deleteKnowledgeVaultEntry(req.params.id, req.currentUser.uuid, isAdmin);
+    if (!ok) return res.status(403).json({ success: false, error: 'Not authorized to remove this vault note.' });
+    const vault = await db.getKnowledgeVault(req.currentUser.uuid);
+    return res.json({ success: true, vault });
+  } catch (err) {
+    console.error('Delete vault error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to delete vault entry.' });
+  }
+});
+
+router.delete('/agent/memory/:id', requireAuth, async (req, res) => {
+  try {
+    await db.deleteUserMemory(req.params.id, req.currentUser.uuid);
+    const memory = await db.getUserMemories(req.currentUser.uuid);
+    return res.json({ success: true, memory });
+  } catch (err) {
+    console.error('Delete memory error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to delete memory.' });
+  }
+});
+
+router.post('/posts/:id/ask-spici', requireAuth, async (req, res) => {
+  try {
+    const snap = await db.getFullStateSnapshot(req.currentUser.uuid);
+    const post = (snap.posts || []).find((p) => p.id === req.params.id);
+    if (!post) return res.status(404).json({ success: false, error: 'Post not found.' });
+    const promptText = String(req.body.prompt || post.text || '').trim();
+    const aiText = await spiciAgent.runQuickSpiciMention({
+      text: promptText,
+      category: post.category,
+      user: req.currentUser
+    });
+    const comments = await db.addPostComment(post.id, {
+      id: 'c-ai-' + Date.now(),
+      authorId: 'spici_ai',
+      text: aiText,
+      time: 'Spici AI • Just now'
+    }, false);
+    realtime.broadcast('sync', { event: 'post_commented', postId: post.id });
+    return await sendSnapshot(res, req.currentUser.uuid, { comments }, 201);
+  } catch (err) {
+    console.error('Post Ask Spici error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to generate Spici reply.' });
+  }
 });
 
 router.put('/posts/:id', requireAuth, async (req, res) => {

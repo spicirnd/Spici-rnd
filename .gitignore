@@ -10,6 +10,13 @@ desktop.ini
 .env
 .env.local
 
+# Database & Cache files
+*.db
+*.db-shm
+*.db-wal
+spici_users.db*
+.cache/
+
 # Dependencies / Temp
 node_modules/
 __pycache__/

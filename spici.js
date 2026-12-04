@@ -464,20 +464,77 @@
           ]
         },
         aiConfig: {
-          botName: 'Spici Bot',
+          botName: 'Spici AI',
           styleRule: 'Unite Spirituality & Science with deep timeless morals of duty, selfless action, inner steadiness, and compassion — never mention epic or character names. Always reply in the user\'s exact language, simply, directly, and concisely.',
           voiceLang: 'en-IN',
           voiceGender: 'female',
           replyStyle: 'exact',
+          modelMode: 'auto',
           autoSpeak: false,
           geminiKey: ''
         },
         botPanelOpen: false,
+        botRightTab: 'bots',
+        botSidebarCollapsed: true,
         botHistoryOpen: false,
+        botHistorySearchOpen: false,
+        botChatsExpanded: false,
+        botAppMenuOpen: false,
+        botProfileMenuOpen: false,
+        botSettingsOpen: false,
+        botSettingsTab: 'account',
+        botSettingsSearch: '',
+        botHelpOpen: false,
+        botHelpTab: 'faq',
+        botUpgradeOpen: false,
         botTempMode: false,
         botHistorySearch: '',
         activeBotSessionId: null,
+        activeBotProjectId: null,
+        botProjects: [
+          { id: 'proj-1', name: 'Spirituality × Science R&D' },
+          { id: 'proj-2', name: 'Breathwork & Focus Log' }
+        ],
         botSessions: [],
+        agentMemory: [],
+        sharedLinks: [],
+        spiciSettings: {
+          account: { dob: '', appLanguage: 'en-IN', plan: 'Free' },
+          appearance: { theme: 'light', reduceMotion: false, showSuggestions: true, starterPrompts: true, followUps: true, wrapCodeBlocks: true },
+          behavior: { voiceSpeed: 1.03, personality: 'Warm & Wise', dictationRefinement: true, autoScroll: true },
+          notifications: { browser: true, email: true, productUpdates: true, futureTipsOffers: true },
+          customize: { preset: 'default', customPrompt: '' },
+          connectApps: { search: '', category: 'All', connected: [] },
+          skills: {
+            addingOpen: false,
+            list: [
+              { id: 'sk-docx', name: 'Word Documents (.docx)', category: 'Documents', instructions: 'Create, read, and edit Word documents cleanly', builtIn: true, enabled: true },
+              { id: 'sk-pdf', name: 'PDF Reader & Synthesis (.pdf)', category: 'Documents', instructions: 'Create, read, and summarize PDF documents', builtIn: true, enabled: true },
+              { id: 'sk-pptx', name: 'Presentations (.pptx)', category: 'Documents', instructions: 'Create, read, and edit PowerPoint slide outlines', builtIn: true, enabled: true },
+              { id: 'sk-xlsx', name: 'Excel Sheets (.xlsx / .csv)', category: 'Documents', instructions: 'Create, read, and edit spreadsheets & tables', builtIn: true, enabled: true }
+            ]
+          },
+          automations: {
+            search: '',
+            category: 'All',
+            addingOpen: false,
+            list: [
+              { id: 'auto-1', title: 'Morning Science & Dharma Digest', category: 'News', schedule: 'Daily 7:30 AM', prompt: 'Summarize top Spirituality & Science updates from today', enabled: true },
+              { id: 'auto-2', title: 'Deep Focus Breathwork Cue', category: 'Productivity', schedule: 'Weekdays 9:00 AM', prompt: 'Guide a 10-minute 4-6 nasal breathwork & focus plan', enabled: true },
+              { id: 'auto-3', title: 'Finance & Markets Brief', category: 'Finance', schedule: 'Mon 8:00 AM', prompt: 'Summarize mindful finance & market principles', enabled: false },
+              { id: 'auto-4', title: 'Neuroscience & R&D Watch', category: 'Research', schedule: 'Wed & Sat', prompt: 'Search latest neuroscience & meditation R&D notes', enabled: true },
+              { id: 'auto-5', title: 'Writing & Style Polish', category: 'Style', schedule: 'On Draft', prompt: 'Refine draft reflections into crisp, clear prose', enabled: true }
+            ]
+          },
+          dataControls: {
+            improveModel: true,
+            personalizeUsingSpici: true,
+            personalizeWithHistory: true,
+            allowLinkSharing: true,
+            storageUsedMb: 4.2,
+            storageLimitMb: 1024
+          }
+        },
         knowledgeVault: [
           {
             id: 'kv-1',
@@ -569,12 +626,26 @@
           if (!raw) return structuredClone(INITIAL_STATE);
           const parsed = JSON.parse(raw);
           const merged = Object.assign(structuredClone(INITIAL_STATE), parsed);
-          merged.theme = 'light';
-          merged.themeV2 = 'light';
           merged.webPage = 'signin';
           merged.currentUserId = null; // Authoritative session comes from backend /api/state
           merged.viewingProfileId = null;
+          merged.botSidebarCollapsed = true; // Sidebar stays collapsed by default on mobile & desktop until clicked
+          merged.botHistoryOpen = false;
           merged.aiConfig = Object.assign(structuredClone(INITIAL_STATE.aiConfig), parsed.aiConfig || {});
+          const defSet = structuredClone(INITIAL_STATE.spiciSettings);
+          const pSet = parsed.spiciSettings || {};
+          merged.spiciSettings = {
+            account: Object.assign(defSet.account, pSet.account || {}),
+            appearance: Object.assign(defSet.appearance, pSet.appearance || {}),
+            behavior: Object.assign(defSet.behavior, pSet.behavior || {}),
+            notifications: Object.assign(defSet.notifications, pSet.notifications || {}),
+            customize: Object.assign(defSet.customize, pSet.customize || {}),
+            connectApps: Object.assign(defSet.connectApps, pSet.connectApps || {}),
+            skills: Object.assign(defSet.skills, pSet.skills || {}),
+            automations: Object.assign(defSet.automations, pSet.automations || {}),
+            dataControls: Object.assign(defSet.dataControls, pSet.dataControls || {})
+          };
+          if (!Array.isArray(merged.sharedLinks)) merged.sharedLinks = [];
           if (!Array.isArray(merged.knowledgeVault) || !merged.knowledgeVault.length) {
             merged.knowledgeVault = structuredClone(INITIAL_STATE.knowledgeVault);
           } else {
@@ -669,8 +740,19 @@
         if (Array.isArray(snap.reportedPosts)) state.reportedPosts = snap.reportedPosts;
         if (snap.featuredPostId) state.featuredPostId = snap.featuredPostId;
         if (Array.isArray(snap.newsletterSubscribers)) state.newsletterSubscribers = snap.newsletterSubscribers;
+        if (Array.isArray(snap.agentSessions)) state.botSessions = snap.agentSessions;
+        if (Array.isArray(snap.agentMemory)) state.agentMemory = snap.agentMemory;
+        if (Array.isArray(snap.knowledgeVault) && snap.knowledgeVault.length) {
+          state.knowledgeVault = snap.knowledgeVault;
+        }
         if (currentUser !== undefined) {
           state.currentUserId = currentUser ? currentUser.id : null;
+          if (currentUser && state.activeBotSessionId && !state.botMessages.length) {
+            const activeSess = (state.botSessions || []).find((s) => s.id === state.activeBotSessionId);
+            if (activeSess && Array.isArray(activeSess.messages)) {
+              state.botMessages = structuredClone(activeSess.messages);
+            }
+          }
         }
       }
 
@@ -771,6 +853,8 @@
       let isBotListening = false;
       let spiciVoiceMode = false;
       let isBotSpeaking = false;
+      let isBotThinking = false;
+      let voiceLiveTranscript = '';
 
       function esc(str) {
         return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -828,7 +912,7 @@
         if (id === 'spici_ai') {
           return {
             id: 'spici_ai',
-            name: (state.aiConfig && state.aiConfig.botName) || 'Spici Bot',
+            name: (state.aiConfig && state.aiConfig.botName && state.aiConfig.botName !== 'Spici Bot') ? state.aiConfig.botName : 'Spici AI',
             username: 'spici',
             verified: true,
             role: 'bot',
@@ -1051,8 +1135,16 @@
 
       // ---------- RENDERING ----------
       function applyTheme() {
-        state.theme = 'light';
-        document.documentElement.classList.remove('dark');
+        const appSet = (state.spiciSettings && state.spiciSettings.appearance) || {};
+        const mode = appSet.theme || 'light';
+        let useDark = false;
+        if (mode === 'dark') useDark = true;
+        else if (mode === 'system' && window.matchMedia) {
+          useDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+        }
+        state.theme = useDark ? 'dark' : 'light';
+        document.documentElement.classList.toggle('dark', useDark);
+        document.documentElement.classList.toggle('reduce-motion', Boolean(appSet.reduceMotion));
       }
 
       function renderHeader() {
@@ -1153,6 +1245,18 @@
             document.querySelectorAll('.app-view').forEach((v) => v.classList.add('hidden'));
             const activeView = document.getElementById(`app-view-${state.appTab}`);
             if (activeView) activeView.classList.remove('hidden');
+
+            const isBotTab = state.appTab === 'bot';
+            const wsGrid = document.getElementById('app-workspace-grid');
+            const leftRail = document.getElementById('app-left-rail');
+            const rightRail = document.getElementById('app-right-rail');
+            if (wsGrid) {
+              wsGrid.className = isBotTab
+                ? 'grid grid-cols-1 items-start'
+                : 'grid grid-cols-1 gap-5 lg:grid-cols-[220px_minmax(0,1fr)_260px] xl:grid-cols-[240px_minmax(0,1fr)_280px] items-start';
+            }
+            if (leftRail) leftRail.classList.toggle('lg:hidden', isBotTab);
+            if (rightRail) rightRail.classList.toggle('lg:hidden', isBotTab);
 
             document.querySelectorAll('.app-nav-btn').forEach((btn) => {
               const active = btn.dataset.appTab === state.appTab;
@@ -2238,20 +2342,123 @@
         return fallbackRes;
       }
 
-      // Voice selector (~21yr sweet female or calm male across all Indian & global languages)
+      function formatAgentReplyHTML(text) {
+        let html = esc(String(text || ''));
+        html = html.replace(/`([^`\n]+)`/g, '<code class="rounded bg-white/10 px-1 py-0.5 text-[11px] font-mono text-cyan-200">$1</code>');
+        html = html.replace(/\*\*([^*\n]+)\*\*/g, '<strong class="font-bold text-white">$1</strong>');
+        html = html.replace(/\*([^*\n]+)\*/g, '<em class="italic">$1</em>');
+        const lines = html.split('\n');
+        const out = [];
+        let inList = false;
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          const bulletMatch = line.match(/^(?:[-*•]|\d+\.)\s+(.+)$/);
+          if (bulletMatch) {
+            if (!inList) { out.push('<ul class="list-disc pl-4 space-y-1 my-1">'); inList = true; }
+            out.push(`<li>${bulletMatch[1]}</li>`);
+          } else {
+            if (inList) { out.push('</ul>'); inList = false; }
+            if (/^#{1,3}\s+(.+)$/.test(line)) {
+              out.push(`<p class="font-bold text-cyan-200 pt-1">${line.replace(/^#{1,3}\s+/, '')}</p>`);
+            } else if (line) {
+              out.push(`<p>${line}</p>`);
+            }
+          }
+        }
+        if (inList) out.push('</ul>');
+        return out.join('');
+      }
+
+      function getClientNetworkProfile() {
+        const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+        if (!conn) return null;
+        return {
+          effectiveType: conn.effectiveType || '',
+          downlink: Number(conn.downlink || 0),
+          rtt: Number(conn.rtt || 0),
+          saveData: Boolean(conn.saveData)
+        };
+      }
+
+      async function streamLangGraphAgent({ sessionId, message, history, media, modelMode, styleRule, tempMode, customApiKey, onProgress }) {
+        const resp = await fetch('/api/agent/chat/stream', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sessionId,
+            message,
+            history,
+            media,
+            modelMode,
+            styleRule,
+            tempMode,
+            customApiKey,
+            networkProfile: getClientNetworkProfile()
+          })
+        });
+        if (!resp.ok || !resp.body) {
+          throw new Error(`Agent stream failed (${resp.status})`);
+        }
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let buffer = '';
+        let finalPayload = null;
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split('\n\n');
+          buffer = frames.pop() || '';
+          for (const frame of frames) {
+            let evType = 'message';
+            let dataLine = '';
+            for (const line of frame.split('\n')) {
+              if (line.startsWith('event:')) evType = line.slice(6).trim();
+              else if (line.startsWith('data:')) dataLine += line.slice(5).trim();
+            }
+            if (!dataLine) continue;
+            let parsed = {};
+            try { parsed = JSON.parse(dataLine); } catch { continue; }
+            if (evType === 'progress' && typeof onProgress === 'function') {
+              onProgress(parsed);
+            } else if (evType === 'done') {
+              finalPayload = parsed;
+            } else if (evType === 'error') {
+              throw new Error(parsed.error || 'Agent error');
+            }
+          }
+        }
+        if (!finalPayload) throw new Error('Agent stream closed before completion.');
+        return finalPayload;
+      }
+
+      // Voice selector (strictly pairs Female with Female & Male with Male across Indian & global languages)
       function pickSweetFemaleVoice(lang) {
         if (!window.speechSynthesis || !window.speechSynthesis.getVoices) return null;
         const voices = window.speechSynthesis.getVoices() || [];
         if (!voices.length) return null;
         const gender = (state.aiConfig && state.aiConfig.voiceGender) || 'female';
         const langPrefix = String(lang || 'en-IN').split('-')[0].toLowerCase();
-        const femaleHints = ['neerja', 'swara', 'shruti', 'mohini', 'heera', 'kalpana', 'lekha', 'priya', 'ananya', 'pallavi', 'sapna', 'sobhana', 'tanishaa', 'nabanita', 'aarohi', 'dhwani', 'zira', 'aria', 'jenny', 'samantha', 'ava', 'sonia', 'libby', 'milena', 'irina', 'svetlana', 'nanami', 'female', 'woman', 'google uk english female', 'google हिन्दी'];
-        const maleHints = ['ravi', 'prabhat', 'madhur', 'hemant', 'david', 'mark', 'guy', 'daniel', 'george', 'ryan', 'dmitry', 'pavel', 'male', 'man', 'google uk english male'];
-        const hints = gender === 'male' ? maleHints : femaleHints;
+        const femaleHints = ['neerja', 'swara', 'shruti', 'mohini', 'heera', 'kalpana', 'lekha', 'priya', 'ananya', 'pallavi', 'sapna', 'sobhana', 'tanishaa', 'nabanita', 'aarohi', 'dhwani', 'zira', 'aria', 'jenny', 'samantha', 'ava', 'sonia', 'libby', 'milena', 'irina', 'svetlana', 'nanami', 'chitra', 'female', 'woman', 'google uk english female', 'google हिन्दी'];
+        const maleHints = ['ravi', 'prabhakar', 'prabhat', 'madhur', 'hemant', 'prakash', 'mohan', 'david', 'mark', 'guy', 'daniel', 'george', 'ryan', 'dmitry', 'pavel', 'valluvar', 'male', 'man', 'google uk english male'];
+        const wantHints = gender === 'male' ? maleHints : femaleHints;
+        const avoidHints = gender === 'male' ? femaleHints : maleHints;
         const matchesLang = voices.filter((v) => String(v.lang || '').toLowerCase().startsWith(langPrefix));
-        const pool = matchesLang.length ? matchesLang : voices;
-        const matched = pool.find((v) => hints.some((h) => String(v.name || '').toLowerCase().includes(h)));
-        return matched || pool[0] || voices[0];
+        const inLangMatch = matchesLang.find((v) => wantHints.some((h) => String(v.name || '').toLowerCase().includes(h)));
+        if (inLangMatch) return inLangMatch;
+        const inLangNonOpposite = matchesLang.find((v) => !avoidHints.some((h) => String(v.name || '').toLowerCase().includes(h)));
+        if (inLangNonOpposite) return inLangNonOpposite;
+        const globalMatch = voices.find((v) => wantHints.some((h) => String(v.name || '').toLowerCase().includes(h)));
+        if (globalMatch && langPrefix === 'en') return globalMatch;
+        return matchesLang[0] || globalMatch || voices[0];
+      }
+
+      if (typeof window !== 'undefined' && window.speechSynthesis && typeof window.speechSynthesis.onvoiceschanged !== 'undefined') {
+        window.speechSynthesis.onvoiceschanged = () => {
+          if (state.appTab === 'bot' && state.botPanelOpen) renderBotView();
+        };
       }
 
       function speakBotText(text, forceLang, onDone) {
@@ -2268,9 +2475,12 @@
           utter.lang = targetLang;
           const voice = pickSweetFemaleVoice(targetLang);
           if (voice) utter.voice = voice;
-          utter.pitch = gender === 'male' ? 0.94 : 1.18;
-          utter.rate = gender === 'male' ? 0.98 : 1.03;
+          utter.pitch = gender === 'male' ? 0.88 : 1.18;
+          const customSpeed = state.spiciSettings && state.spiciSettings.behavior && Number(state.spiciSettings.behavior.voiceSpeed);
+          utter.rate = (customSpeed && Number.isFinite(customSpeed)) ? customSpeed : (gender === 'male' ? 0.96 : 1.03);
           isBotSpeaking = true;
+          isBotThinking = false;
+          if (spiciVoiceMode) renderBotView();
           utter.onend = () => {
             isBotSpeaking = false;
             if (spiciVoiceMode) { renderBotView(); if (window.lucide) window.lucide.createIcons(); }
@@ -2278,6 +2488,7 @@
           };
           utter.onerror = () => {
             isBotSpeaking = false;
+            if (spiciVoiceMode) { renderBotView(); if (window.lucide) window.lucide.createIcons(); }
             if (typeof onDone === 'function') onDone();
           };
           window.speechSynthesis.speak(utter);
@@ -2291,6 +2502,8 @@
         spiciVoiceMode = false;
         isBotListening = false;
         isBotSpeaking = false;
+        isBotThinking = false;
+        voiceLiveTranscript = '';
         try { if (speechRec) speechRec.stop(); } catch (e) {}
         try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
         renderBotView();
@@ -2299,6 +2512,8 @@
 
       function startSpiciVoiceMode() {
         spiciVoiceMode = true;
+        isBotThinking = false;
+        voiceLiveTranscript = '';
         renderBotView();
         if (window.lucide) window.lucide.createIcons();
         toggleBotVoice(true);
@@ -2333,8 +2548,18 @@
           speechRec.onresult = (event) => {
             let transcript = '';
             for (let i = 0; i < event.results.length; i++) transcript += event.results[i][0].transcript;
+            if (state.spiciSettings && state.spiciSettings.behavior && state.spiciSettings.behavior.dictationRefinement) {
+              transcript = transcript.replace(/\s+/g, ' ').trim();
+              if (transcript) transcript = transcript.charAt(0).toUpperCase() + transcript.slice(1);
+            }
+            voiceLiveTranscript = transcript;
+            const liveSub = document.getElementById('spici-voice-live-subtitle');
+            if (liveSub) liveSub.textContent = transcript || 'Listening...';
             const inp = document.getElementById('bot-prompt-input');
-            if (inp) inp.value = transcript;
+            if (inp) {
+              inp.value = transcript;
+              syncBotComposerActionButtons();
+            }
           };
           speechRec.onerror = () => {
             isBotListening = false;
@@ -2361,280 +2586,1123 @@
         }
       }
 
+      const CONNECT_APPS_CATALOG = [
+        { id: 'gmail', name: 'Gmail', category: 'Google Workspace', desc: 'Search emails, summarize threads & draft replies' },
+        { id: 'gdrive', name: 'Google Drive', category: 'Google Workspace', desc: 'Read & search Google Docs, Sheets & PDFs' },
+        { id: 'gcal', name: 'Google Calendar', category: 'Google Workspace', desc: 'Check schedule, reminders & study blocks' },
+        { id: 'github', name: 'GitHub', category: 'Developer', desc: 'Inspect repositories, PRs & code issues' },
+        { id: 'notion', name: 'Notion', category: 'Productivity', desc: 'Sync R&D journals & workspace pages' },
+        { id: 'finance', name: 'Finance', category: 'Finance', desc: 'Track budgets, expenses & financial news' },
+        { id: 'shares', name: 'Shares', category: 'Finance', desc: 'Watchlist & stock market insights' },
+        { id: 'social', name: 'Social Media', category: 'Social Media', desc: 'Cross-post reflections & analyze reach' },
+        { id: 'storage', name: 'Cloud Storage', category: 'Storage', desc: 'Connect personal cloud folders & backups' }
+      ];
+
+      function renderBotToggleHTML(id, checked) {
+        return `<button type="button" data-setting-toggle="${esc(id)}" role="switch" aria-checked="${checked ? 'true' : 'false'}" class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition ${checked ? 'bg-slate-900' : 'bg-slate-300'}"><span class="inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${checked ? 'translate-x-4' : 'translate-x-0.5'}"></span></button>`;
+      }
+
+      function renderBotSettingsAndModalsHTML() {
+        const s = state.spiciSettings || INITIAL_STATE.spiciSettings;
+        const me = getCurrentUser();
+        const cfg = state.aiConfig || INITIAL_STATE.aiConfig;
+        const links = Array.isArray(state.sharedLinks) ? state.sharedLinks : [];
+        let html = '';
+
+        // 1. Settings Modal (10 tabs: Account, Appearance, Behavior, Notifications, Customize, Connect Apps, Skills, Automation, Bots, Data Controls)
+        if (state.botSettingsOpen) {
+          const allTabs = [
+            { id: 'account', label: 'Account', icon: 'user' },
+            { id: 'appearance', label: 'Appearance', icon: 'palette' },
+            { id: 'behavior', label: 'Behavior', icon: 'sliders-horizontal' },
+            { id: 'notifications', label: 'Notifications', icon: 'bell' },
+            { id: 'customize', label: 'Customize', icon: 'sparkles' },
+            { id: 'connect_apps', label: 'Connect Apps', icon: 'blocks' },
+            { id: 'skills', label: 'Skills', icon: 'wand-2' },
+            { id: 'automation', label: 'Automation', icon: 'zap' },
+            { id: 'bots', label: 'Bots', icon: 'bot' },
+            { id: 'data_controls', label: 'Data Controls', icon: 'shield-check' }
+          ];
+          const sq = (state.botSettingsSearch || '').trim().toLowerCase();
+          const filteredTabs = sq ? allTabs.filter((t) => t.label.toLowerCase().includes(sq)) : allTabs;
+          const activeTab = allTabs.some((t) => t.id === state.botSettingsTab) ? state.botSettingsTab : 'account';
+
+          let bodyHtml = '';
+          if (activeTab === 'account') {
+            bodyHtml = `
+              <div class="space-y-4">
+                <h3 class="text-base font-bold text-slate-900">Account</h3>
+                <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3.5">
+                  <div>
+                    <p class="text-xs font-bold text-slate-900">${me ? esc(me.name) : 'Guest'}</p>
+                    <p class="text-[11px] text-slate-500">${me ? esc(me.email || '@' + me.username) : 'Not signed in'}</p>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <button type="button" id="bot-set-manage-account-btn" class="rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100">Manage Account</button>
+                    <button type="button" id="bot-set-signout-btn" class="rounded-full border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100">Sign Out</button>
+                  </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div class="rounded-xl border border-slate-200 p-3">
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">Date of Birth</label>
+                    <input id="bot-set-dob" type="date" value="${esc(s.account.dob || '')}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs" />
+                  </div>
+                  <div class="rounded-xl border border-slate-200 p-3">
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">App Language Preference</label>
+                    <select id="bot-set-app-lang" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs">
+                      <option value="en-IN" ${s.account.appLanguage === 'en-IN' ? 'selected' : ''}>English (Global)</option>
+                      <option value="te-IN" ${s.account.appLanguage === 'te-IN' ? 'selected' : ''}>తెలుగు (Telugu)</option>
+                      <option value="hi-IN" ${s.account.appLanguage === 'hi-IN' ? 'selected' : ''}>हिन्दी (Hindi)</option>
+                      <option value="ta-IN" ${s.account.appLanguage === 'ta-IN' ? 'selected' : ''}>தமிழ் (Tamil)</option>
+                      <option value="kn-IN" ${s.account.appLanguage === 'kn-IN' ? 'selected' : ''}>ಕನ್ನಡ (Kannada)</option>
+                      <option value="ml-IN" ${s.account.appLanguage === 'ml-IN' ? 'selected' : ''}>മലയാളം (Malayalam)</option>
+                      <option value="bn-IN" ${s.account.appLanguage === 'bn-IN' ? 'selected' : ''}>বাংলা (Bengali)</option>
+                      <option value="mr-IN" ${s.account.appLanguage === 'mr-IN' ? 'selected' : ''}>मराठी (Marathi)</option>
+                      <option value="gu-IN" ${s.account.appLanguage === 'gu-IN' ? 'selected' : ''}>ગુજરાતી (Gujarati)</option>
+                      <option value="es-ES" ${s.account.appLanguage === 'es-ES' ? 'selected' : ''}>Español (Spanish)</option>
+                      <option value="fr-FR" ${s.account.appLanguage === 'fr-FR' ? 'selected' : ''}>Français (French)</option>
+                      <option value="de-DE" ${s.account.appLanguage === 'de-DE' ? 'selected' : ''}>Deutsch (German)</option>
+                      <option value="ja-JP" ${s.account.appLanguage === 'ja-JP' ? 'selected' : ''}>日本語 (Japanese)</option>
+                      <option value="ko-KR" ${s.account.appLanguage === 'ko-KR' ? 'selected' : ''}>한국어 (Korean)</option>
+                      <option value="ru-RU" ${s.account.appLanguage === 'ru-RU' ? 'selected' : ''}>Русский (Russian)</option>
+                      <option value="ar-SA" ${s.account.appLanguage === 'ar-SA' ? 'selected' : ''}>العربية (Arabic)</option>
+                      <option value="zh-CN" ${s.account.appLanguage === 'zh-CN' ? 'selected' : ''}>中文 (Chinese)</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="flex items-center justify-between rounded-2xl border border-slate-200 p-3.5">
+                  <div>
+                    <p class="text-xs font-bold text-slate-900">Your Plan</p>
+                    <p class="text-[11px] text-slate-500">Current tier: <span class="font-bold text-slate-800">${esc(s.account.plan || 'Free')}</span></p>
+                  </div>
+                  <button type="button" id="bot-open-upgrade-btn" class="rounded-full bg-slate-900 px-4 py-1.5 text-xs font-bold text-white hover:bg-sky-600">Upgrade</button>
+                </div>
+              </div>
+            `;
+          } else if (activeTab === 'appearance') {
+            bodyHtml = `
+              <div class="space-y-4">
+                <h3 class="text-base font-bold text-slate-900">Appearance</h3>
+                <div class="rounded-2xl border border-slate-200 p-3.5 space-y-2">
+                  <p class="text-xs font-bold text-slate-800">Theme</p>
+                  <div class="grid grid-cols-3 gap-2">
+                    ${['light', 'dark', 'system'].map((th) => `
+                      <button type="button" data-setting-theme="${th}" class="rounded-xl border py-2 text-xs font-semibold capitalize ${s.appearance.theme === th ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}">${th}</button>
+                    `).join('')}
+                  </div>
+                </div>
+                <div class="divide-y divide-slate-200 rounded-2xl border border-slate-200 px-3.5">
+                  <div class="flex items-center justify-between py-3 gap-3">
+                    <div><p class="text-xs font-semibold text-slate-900">Reduce Motion</p><p class="text-[11px] text-slate-500">Use slower, minimal UI animations</p></div>
+                    ${renderBotToggleHTML('appearance.reduceMotion', s.appearance.reduceMotion)}
+                  </div>
+                  <div class="flex items-center justify-between py-3 gap-3">
+                    <div><p class="text-xs font-semibold text-slate-900">Show Suggestions</p><p class="text-[11px] text-slate-500">Display starter prompts &amp; smart suggestions</p></div>
+                    ${renderBotToggleHTML('appearance.showSuggestions', s.appearance.showSuggestions)}
+                  </div>
+                  <div class="flex items-center justify-between py-3 gap-3">
+                    <div><p class="text-xs font-semibold text-slate-900">Starter Prompts on New Chat</p><p class="text-[11px] text-slate-500">Show quick prompts on empty chat stage</p></div>
+                    ${renderBotToggleHTML('appearance.starterPrompts', s.appearance.starterPrompts)}
+                  </div>
+                  <div class="flex items-center justify-between py-3 gap-3">
+                    <div><p class="text-xs font-semibold text-slate-900">Follow-Ups Under Replies</p><p class="text-[11px] text-slate-500">Show next-step follow-up chips under AI answers</p></div>
+                    ${renderBotToggleHTML('appearance.followUps', s.appearance.followUps)}
+                  </div>
+                  <div class="flex items-center justify-between py-3 gap-3">
+                    <div><p class="text-xs font-semibold text-slate-900">Wrap Long Code Blocks</p><p class="text-[11px] text-slate-500">Wrap long lines cleanly inside replies</p></div>
+                    ${renderBotToggleHTML('appearance.wrapCodeBlocks', s.appearance.wrapCodeBlocks)}
+                  </div>
+                </div>
+              </div>
+            `;
+          } else if (activeTab === 'behavior') {
+            bodyHtml = `
+              <div class="space-y-4">
+                <h3 class="text-base font-bold text-slate-900">Behavior</h3>
+                <div class="rounded-2xl border border-slate-200 p-3.5 space-y-3">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold text-slate-900">Voice Speed</span>
+                    <span class="text-xs font-bold text-sky-700">${Number(s.behavior.voiceSpeed || 1.03).toFixed(2)}x</span>
+                  </div>
+                  <input id="bot-set-voice-speed" type="range" min="0.7" max="1.5" step="0.05" value="${esc(s.behavior.voiceSpeed || 1.03)}" class="w-full accent-slate-900" />
+                  <div class="grid grid-cols-2 gap-2 pt-1">
+                    <button type="button" data-voice-gender="female" class="rounded-xl py-1.5 text-xs font-bold ${cfg.voiceGender === 'female' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'}">Female Voice</button>
+                    <button type="button" data-voice-gender="male" class="rounded-xl py-1.5 text-xs font-bold ${cfg.voiceGender === 'male' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'}">Male Voice</button>
+                  </div>
+                </div>
+                <div class="rounded-2xl border border-slate-200 p-3.5 space-y-2">
+                  <label class="block text-xs font-semibold text-slate-900">Personality</label>
+                  <select id="bot-set-personality" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
+                    ${['Warm & Wise', 'Direct & Analytical', 'Calm Spiritual Guide', 'Socratic Researcher'].map((p) => `<option value="${p}" ${s.behavior.personality === p ? 'selected' : ''}>${p}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="divide-y divide-slate-200 rounded-2xl border border-slate-200 px-3.5">
+                  <div class="flex items-center justify-between py-3 gap-3">
+                    <div><p class="text-xs font-semibold text-slate-900">Dictation Refinement</p><p class="text-[11px] text-slate-500">Clean up spoken voice transcripts automatically</p></div>
+                    ${renderBotToggleHTML('behavior.dictationRefinement', s.behavior.dictationRefinement)}
+                  </div>
+                  <div class="flex items-center justify-between py-3 gap-3">
+                    <div><p class="text-xs font-semibold text-slate-900">Auto-Scroll on Send</p><p class="text-[11px] text-slate-500">Automatically scroll to new messages</p></div>
+                    ${renderBotToggleHTML('behavior.autoScroll', s.behavior.autoScroll)}
+                  </div>
+                  <div class="flex items-center justify-between py-3 gap-3">
+                    <div><p class="text-xs font-semibold text-slate-900">Auto-Speak Replies</p><p class="text-[11px] text-slate-500">Read AI answers aloud automatically</p></div>
+                    ${renderBotToggleHTML('aiConfig.autoSpeak', cfg.autoSpeak)}
+                  </div>
+                </div>
+              </div>
+            `;
+          } else if (activeTab === 'notifications') {
+            bodyHtml = `
+              <div class="space-y-4">
+                <h3 class="text-base font-bold text-slate-900">Notifications</h3>
+                <div class="divide-y divide-slate-200 rounded-2xl border border-slate-200 px-3.5">
+                  <div class="flex items-center justify-between py-3 gap-3">
+                    <div><p class="text-xs font-semibold text-slate-900">Browser Notifications</p><p class="text-[11px] text-slate-500">Alert when long research or automations complete</p></div>
+                    ${renderBotToggleHTML('notifications.browser', s.notifications.browser)}
+                  </div>
+                  <div class="flex items-center justify-between py-3 gap-3">
+                    <div><p class="text-xs font-semibold text-slate-900">Email Updates</p><p class="text-[11px] text-slate-500">Receive important Spici account &amp; digest emails</p></div>
+                    ${renderBotToggleHTML('notifications.email', s.notifications.email)}
+                  </div>
+                  <div class="flex items-center justify-between py-3 gap-3">
+                    <div><p class="text-xs font-semibold text-slate-900">Product Updates</p><p class="text-[11px] text-slate-500">New Spici AI capabilities, smart modes &amp; R&amp;D releases</p></div>
+                    ${renderBotToggleHTML('notifications.productUpdates', s.notifications.productUpdates)}
+                  </div>
+                  <div class="flex items-center justify-between py-3 gap-3">
+                    <div><p class="text-xs font-semibold text-slate-900">Future Tips &amp; Occasional Offers</p><p class="text-[11px] text-slate-500">Helpful usage tips and occasional plan offers</p></div>
+                    ${renderBotToggleHTML('notifications.futureTipsOffers', s.notifications.futureTipsOffers)}
+                  </div>
+                </div>
+              </div>
+            `;
+          } else if (activeTab === 'customize') {
+            const presets = [
+              { id: 'default', label: 'Default' },
+              { id: 'custom', label: 'Custom' },
+              { id: 'concise', label: 'Concise' },
+              { id: 'formal', label: 'Formal' },
+              { id: 'tutor', label: 'Tutor' },
+              { id: 'comprehensive', label: 'Comprehensive' }
+            ];
+            bodyHtml = `
+              <div class="space-y-4">
+                <div>
+                  <h3 class="text-base font-bold text-slate-900">Customize</h3>
+                  <p class="text-xs text-slate-500">Personalize how Spici responds to you</p>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                  ${presets.map((p) => `
+                    <button type="button" data-customize-preset="${p.id}" class="rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${s.customize.preset === p.id ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}">${p.label}</button>
+                  `).join('')}
+                </div>
+                ${s.customize.preset === 'custom' ? `
+                  <div class="space-y-2 fade-in">
+                    <label class="block text-xs font-semibold text-slate-700">Custom Instructions</label>
+                    <textarea id="bot-set-custom-prompt" rows="4" placeholder="Tell Spici how you want it to think, format, and speak..." class="w-full rounded-2xl border border-slate-300 p-3 text-xs">${esc(s.customize.customPrompt || '')}</textarea>
+                  </div>
+                ` : `
+                  <div class="rounded-2xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+                    Active style: <strong class="text-slate-900 capitalize">${esc(s.customize.preset)}</strong>
+                  </div>
+                `}
+                <div class="flex items-center justify-end gap-2 pt-2">
+                  <button type="button" id="bot-customize-reset-btn" class="rounded-full border border-slate-300 bg-white px-4 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Reset</button>
+                  <button type="button" id="bot-customize-save-btn" class="rounded-full bg-slate-900 px-4 py-1.5 text-xs font-bold text-white hover:bg-sky-600">Save</button>
+                </div>
+              </div>
+            `;
+          } else if (activeTab === 'connect_apps') {
+            const cq = (s.connectApps.search || '').trim().toLowerCase();
+            const cCat = s.connectApps.category || 'All';
+            const cats = ['All', 'Google Workspace', 'Developer', 'Finance', 'Productivity', 'Social Media', 'Storage'];
+            const apps = CONNECT_APPS_CATALOG.filter((a) => (cCat === 'All' || a.category === cCat) && (!cq || a.name.toLowerCase().includes(cq) || a.desc.toLowerCase().includes(cq) || a.category.toLowerCase().includes(cq)));
+            bodyHtml = `
+              <div class="space-y-3">
+                <h3 class="text-base font-bold text-slate-900">Connect Apps</h3>
+                <input id="bot-apps-search" type="text" value="${esc(s.connectApps.search || '')}" placeholder="Search apps (Gmail, Drive, GitHub, Notion, Finance...)" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
+                <div class="flex flex-wrap gap-1.5">
+                  ${cats.map((c) => `<button type="button" data-app-cat="${esc(c)}" class="rounded-full px-2.5 py-1 text-[11px] font-semibold ${cCat === c ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">${esc(c)}</button>`).join('')}
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-64 overflow-y-auto pr-1">
+                  ${apps.map((app) => {
+                    const isConn = (s.connectApps.connected || []).includes(app.id);
+                    return `
+                      <div class="flex items-start justify-between gap-2 rounded-2xl border border-slate-200 p-3">
+                        <div class="min-w-0">
+                          <p class="text-xs font-bold text-slate-900">${esc(app.name)}</p>
+                          <p class="text-[10px] font-medium text-sky-700">${esc(app.category)}</p>
+                          <p class="text-[11px] text-slate-500 mt-0.5">${esc(app.desc)}</p>
+                        </div>
+                        <button type="button" data-toggle-app="${esc(app.id)}" class="shrink-0 rounded-full px-3 py-1 text-[11px] font-bold ${isConn ? 'border border-emerald-300 bg-emerald-50 text-emerald-700' : 'bg-slate-900 text-white hover:bg-sky-600'}">${isConn ? 'Connected' : 'Connect'}</button>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            `;
+          } else if (activeTab === 'skills') {
+            bodyHtml = `
+              <div class="space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 class="text-base font-bold text-slate-900">Skills</h3>
+                    <p class="text-xs text-slate-500">Personal — Teach Spici a repeatable task it follows whenever a request matches</p>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <label class="cursor-pointer rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                      Upload Doc
+                      <input id="bot-skill-doc-input" type="file" accept=".txt,.md,.csv,.json,.doc,.docx,.pdf,.ppt,.pptx,.xls,.xlsx" class="hidden" />
+                    </label>
+                    <button type="button" id="bot-add-skill-toggle-btn" class="rounded-full bg-slate-900 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-sky-600">+ Add a new skill</button>
+                  </div>
+                </div>
+                ${s.skills.addingOpen ? `
+                  <form id="bot-add-skill-form" class="space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-3 fade-in">
+                    <input id="bot-skill-name" type="text" required placeholder="Skill name (e.g., Bhagavad Gita Research Formatter)" class="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs" />
+                    <textarea id="bot-skill-inst" rows="2" required placeholder="Instructions when triggered..." class="w-full rounded-xl border border-slate-300 p-2 text-xs"></textarea>
+                    <button type="submit" class="rounded-full bg-slate-900 px-4 py-1.5 text-xs font-bold text-white">Save Skill</button>
+                  </form>
+                ` : ''}
+                <div class="space-y-2 max-h-64 overflow-y-auto pr-1">
+                  ${(s.skills.list || []).map((sk) => `
+                    <div class="flex items-start justify-between gap-3 rounded-2xl border border-slate-200 p-3">
+                      <div class="min-w-0">
+                        <p class="text-xs font-bold text-slate-900">${esc(sk.name)} <span class="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">${esc(sk.category || 'Personal')}</span></p>
+                        <p class="text-[11px] text-slate-500 mt-0.5">${esc(sk.instructions)}</p>
+                      </div>
+                      <div class="flex items-center gap-2 shrink-0">
+                        ${renderBotToggleHTML('skill:' + sk.id, sk.enabled)}
+                        ${!sk.builtIn ? `<button type="button" data-delete-skill="${esc(sk.id)}" class="text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="h-3.5 w-3.5"></i></button>` : ''}
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            `;
+          } else if (activeTab === 'automation') {
+            const aq = (s.automations.search || '').trim().toLowerCase();
+            const aCat = s.automations.category || 'All';
+            const aCats = ['All', 'News', 'Productivity', 'Finance', 'Research', 'Style'];
+            const autos = (s.automations.list || []).filter((a) => (aCat === 'All' || a.category === aCat) && (!aq || a.title.toLowerCase().includes(aq) || a.prompt.toLowerCase().includes(aq) || a.category.toLowerCase().includes(aq)));
+            bodyHtml = `
+              <div class="space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                  <h3 class="text-base font-bold text-slate-900">Automation</h3>
+                  <button type="button" id="bot-add-auto-toggle-btn" class="rounded-full bg-slate-900 px-3 py-1 text-xs font-bold text-white">+ New Automation</button>
+                </div>
+                <input id="bot-auto-search" type="text" value="${esc(s.automations.search || '')}" placeholder="Search automations (News, Productivity, Finance, Research, Style...)" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
+                <div class="flex flex-wrap gap-1.5">
+                  ${aCats.map((c) => `<button type="button" data-auto-cat="${esc(c)}" class="rounded-full px-2.5 py-1 text-[11px] font-semibold ${aCat === c ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">${esc(c)}</button>`).join('')}
+                </div>
+                ${s.automations.addingOpen ? `
+                  <form id="bot-add-auto-form" class="space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-3 fade-in">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input id="bot-auto-title" type="text" required placeholder="Automation title" class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs" />
+                      <select id="bot-auto-cat-sel" class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs">
+                        ${['News', 'Productivity', 'Finance', 'Research', 'Style'].map((c) => `<option value="${c}">${c}</option>`).join('')}
+                      </select>
+                    </div>
+                    <input id="bot-auto-schedule" type="text" placeholder="Schedule (e.g., Daily 8:00 AM)" class="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs" />
+                    <textarea id="bot-auto-prompt" rows="2" required placeholder="What should Spici Agent do?" class="w-full rounded-xl border border-slate-300 p-2 text-xs"></textarea>
+                    <button type="submit" class="rounded-full bg-slate-900 px-4 py-1.5 text-xs font-bold text-white">Save Automation</button>
+                  </form>
+                ` : ''}
+                <div class="space-y-2 max-h-56 overflow-y-auto pr-1">
+                  ${autos.map((a) => `
+                    <div class="flex items-start justify-between gap-3 rounded-2xl border border-slate-200 p-3">
+                      <div class="min-w-0">
+                        <p class="text-xs font-bold text-slate-900">${esc(a.title)} <span class="ml-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700">${esc(a.category)}</span></p>
+                        <p class="text-[10px] text-slate-400">${esc(a.schedule)}</p>
+                        <p class="text-[11px] text-slate-600 mt-0.5">${esc(a.prompt)}</p>
+                      </div>
+                      ${renderBotToggleHTML('auto:' + a.id, a.enabled)}
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            `;
+          } else if (activeTab === 'bots') {
+            const botMemories = Array.isArray(state.agentMemory) ? state.agentMemory : [];
+            const vGender = cfg.voiceGender || 'female';
+            const vLang = cfg.voiceLang || 'en-IN';
+            const matchedV = typeof pickSweetFemaleVoice === 'function' ? pickSweetFemaleVoice(vLang) : null;
+            bodyHtml = `
+              <div class="space-y-4 max-h-[430px] overflow-y-auto pr-1">
+                <h3 class="text-base font-bold text-slate-900">Bots</h3>
+                <div class="rounded-2xl border border-slate-200 p-3.5 space-y-2.5 text-xs">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-bold text-slate-900">Voice Tone (Auto-Saved &amp; Sound Preview)</span>
+                    <span class="text-[11px] font-semibold text-sky-700">${matchedV ? esc(matchedV.name) : (vGender === 'male' ? 'Male Pitch' : 'Female Pitch')}</span>
+                  </div>
+                  <div class="grid grid-cols-2 gap-2">
+                    <button type="button" data-voice-gender="female" class="rounded-xl border py-2 font-bold transition ${vGender === 'female' ? 'border-sky-600 bg-sky-600 text-white shadow-sm' : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'}">${vGender === 'female' ? '✓ ' : ''}Female Voice</button>
+                    <button type="button" data-voice-gender="male" class="rounded-xl border py-2 font-bold transition ${vGender === 'male' ? 'border-sky-600 bg-sky-600 text-white shadow-sm' : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'}">${vGender === 'male' ? '✓ ' : ''}Male Voice</button>
+                  </div>
+                </div>
+
+                <form id="bot-style-form" class="space-y-3 rounded-2xl border border-slate-200 p-3.5 text-xs">
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Default Mic &amp; Speech Language</label>
+                      <select id="bot-mic-lang-select" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
+                        <option value="en-IN" ${vLang === 'en-IN' ? 'selected' : ''}>English (India / Global)</option>
+                        <option value="te-IN" ${vLang === 'te-IN' ? 'selected' : ''}>తెలుగు (Telugu)</option>
+                        <option value="hi-IN" ${vLang === 'hi-IN' ? 'selected' : ''}>हिन्दी (Hindi)</option>
+                        <option value="ta-IN" ${vLang === 'ta-IN' ? 'selected' : ''}>தமிழ் (Tamil)</option>
+                        <option value="kn-IN" ${vLang === 'kn-IN' ? 'selected' : ''}>ಕನ್ನಡ (Kannada)</option>
+                        <option value="ml-IN" ${vLang === 'ml-IN' ? 'selected' : ''}>മലയാളം (Malayalam)</option>
+                        <option value="bn-IN" ${vLang === 'bn-IN' ? 'selected' : ''}>বাংলা (Bengali)</option>
+                        <option value="mr-IN" ${vLang === 'mr-IN' ? 'selected' : ''}>मराठी (Marathi)</option>
+                        <option value="gu-IN" ${vLang === 'gu-IN' ? 'selected' : ''}>ગુજરાતી (Gujarati)</option>
+                        <option value="ru-RU" ${vLang === 'ru-RU' ? 'selected' : ''}>Русский (Russian)</option>
+                        <option value="ja-JP" ${vLang === 'ja-JP' ? 'selected' : ''}>日本語 (Japanese)</option>
+                      </select>
+                    </div>
+                    <div class="flex items-end">
+                      <button type="button" id="bot-auto-speak-btn" class="w-full rounded-xl border py-2 text-xs font-bold ${cfg.autoSpeak ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-50 text-slate-700'}">
+                        ${cfg.autoSpeak ? '🔊 Auto-Speak: ON' : '🔇 Auto-Speak: OFF'}
+                      </button>
+                    </div>
+                  </div>
+                  <details class="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                    <summary class="cursor-pointer font-semibold text-slate-700">Advanced Bot Config</summary>
+                    <div class="mt-2.5 space-y-2">
+                      <input id="bot-cfg-name" type="text" value="${esc(cfg.botName || 'Spici AI')}" placeholder="Bot Name" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs" />
+                      <input id="bot-cfg-gemini-key" type="password" value="${esc(cfg.geminiKey || '')}" placeholder="Optional personal API key" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs" />
+                      <textarea id="bot-cfg-style" rows="2" placeholder="Reply style instructions..." class="w-full rounded-xl border border-slate-300 bg-white p-2 text-xs">${esc(cfg.styleRule || '')}</textarea>
+                    </div>
+                  </details>
+                  <div class="flex justify-end">
+                    <button type="submit" class="rounded-full bg-slate-900 px-4 py-1.5 text-xs font-bold text-white hover:bg-sky-600">Save Preferences</button>
+                  </div>
+                </form>
+
+                <div class="rounded-2xl border border-slate-200 p-3.5 space-y-2 text-xs">
+                  <p class="font-bold text-slate-900">Agent Long-Term Memory (${botMemories.length})</p>
+                  <div class="space-y-1.5 max-h-40 overflow-y-auto">
+                    ${botMemories.length ? botMemories.map((m) => `
+                      <div class="flex items-start justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                        <div class="min-w-0">
+                          <p class="font-bold text-sky-700 truncate">${esc(m.key)}</p>
+                          <p class="text-[11px] text-slate-600">${esc(m.value)}</p>
+                        </div>
+                        <button type="button" data-delete-memory="${esc(m.id)}" class="shrink-0 text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="h-3.5 w-3.5"></i></button>
+                      </div>
+                    `).join('') : '<p class="text-[11px] text-slate-500">Tell Spici AI your preferences (e.g. "Remember I prefer Telugu replies") and it persists across sessions.</p>'}
+                  </div>
+                </div>
+              </div>
+            `;
+          } else if (activeTab === 'data_controls') {
+            const pct = Math.min(100, Math.round((Number(s.dataControls.storageUsedMb || 4.2) / Number(s.dataControls.storageLimitMb || 1024)) * 100));
+            bodyHtml = `
+              <div class="space-y-4 max-h-[430px] overflow-y-auto pr-1">
+                <h3 class="text-base font-bold text-slate-900">Data Controls</h3>
+                <div class="divide-y divide-slate-200 rounded-2xl border border-slate-200 px-3.5">
+                  <div class="flex items-start justify-between py-3 gap-3">
+                    <div>
+                      <p class="text-xs font-bold text-slate-900">Improve the Data Model (Personalization)</p>
+                      <p class="text-[11px] leading-relaxed text-slate-500 mt-0.5">By allowing your data to our training models, you will help to enhance our experience and improve quality of the model of all users. We measure to ensure privacy is protected through the process. Please review your settings across the service.</p>
+                    </div>
+                    ${renderBotToggleHTML('dataControls.improveModel', s.dataControls.improveModel)}
+                  </div>
+                  <div class="flex items-start justify-between py-3 gap-3">
+                    <div>
+                      <p class="text-xs font-bold text-slate-900">Personalize Spici using Spici</p>
+                      <p class="text-[11px] leading-relaxed text-slate-500 mt-0.5">Allow your Spici R&amp;D data to be used for personalized and enhancing your Spici AI experience (Spici R&amp;D user profiles, account info &amp; location, settings, preferences, and posts viewable on your account).</p>
+                    </div>
+                    ${renderBotToggleHTML('dataControls.personalizeUsingSpici', s.dataControls.personalizeUsingSpici)}
+                  </div>
+                  <div class="flex items-start justify-between py-3 gap-3">
+                    <div>
+                      <p class="text-xs font-bold text-slate-900">Personalize with Conversation History</p>
+                      <p class="text-[11px] leading-relaxed text-slate-500 mt-0.5">Allow Spici AI to remember details from your previous conversations. Private chats are never stored.</p>
+                    </div>
+                    ${renderBotToggleHTML('dataControls.personalizeWithHistory', s.dataControls.personalizeWithHistory)}
+                  </div>
+                  <div class="flex items-start justify-between py-3 gap-3">
+                    <div>
+                      <p class="text-xs font-bold text-slate-900">Sharing — Allow Chat Link Sharing</p>
+                      <p class="text-[11px] text-slate-500 mt-0.5">Allow sharing chats using only with your chat link.</p>
+                    </div>
+                    ${renderBotToggleHTML('dataControls.allowLinkSharing', s.dataControls.allowLinkSharing)}
+                  </div>
+                </div>
+
+                <div class="rounded-2xl border border-slate-200 p-3.5 space-y-3">
+                  <p class="text-xs font-bold text-slate-900">Account Data &amp; Storage</p>
+                  <div>
+                    <div class="flex justify-between text-[11px] text-slate-600 mb-1"><span>File Storage Used</span><span>${s.dataControls.storageUsedMb} MB / 1 GB (1024 MB)</span></div>
+                    <div class="h-2 w-full rounded-full bg-slate-100 overflow-hidden"><div class="h-full bg-slate-900 rounded-full" style="width:${Math.max(2, pct)}%"></div></div>
+                  </div>
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div><p class="font-semibold text-slate-800">Shared Links (${links.length})</p><p class="text-[11px] text-slate-500">See all the shared links you have created &amp; revoke access</p></div>
+                    <button type="button" id="bot-dc-open-links-btn" class="rounded-full border border-slate-300 px-3 py-1 font-semibold text-slate-700 hover:bg-slate-50">Manage</button>
+                  </div>
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span class="font-semibold text-slate-800">Delete All Conversations</span>
+                    <button type="button" id="bot-dc-delete-chats-btn" class="rounded-full border border-rose-200 bg-rose-50 px-3 py-1 font-semibold text-rose-700 hover:bg-rose-100">Delete All</button>
+                  </div>
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span class="font-semibold text-slate-800">Delete All Image Data</span>
+                    <button type="button" id="bot-dc-delete-images-btn" class="rounded-full border border-rose-200 bg-rose-50 px-3 py-1 font-semibold text-rose-700 hover:bg-rose-100">Delete</button>
+                  </div>
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span class="font-semibold text-slate-800">Export Account Data</span>
+                    <button type="button" id="bot-dc-export-btn" class="rounded-full border border-slate-300 px-3 py-1 font-semibold text-slate-700 hover:bg-slate-50">Export JSON</button>
+                  </div>
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span class="font-semibold text-rose-700">Delete Account Permanently</span>
+                    <button type="button" id="open-delete-account-btn" class="rounded-full bg-rose-600 px-3 py-1 font-bold text-white hover:bg-rose-700">Delete Account</button>
+                  </div>
+                </div>
+
+                <div class="flex items-center justify-between rounded-2xl border border-slate-200 p-3.5 text-xs">
+                  <div><p class="font-bold text-slate-900">Browsing Data — Clear Cache</p><p class="text-[11px] text-slate-500">Clear the local cache application state on your device</p></div>
+                  <button type="button" id="bot-dc-clear-cache-btn" class="rounded-full border border-slate-300 px-3.5 py-1 font-semibold text-slate-700 hover:bg-slate-50">Clear</button>
+                </div>
+
+                <div class="rounded-2xl border border-slate-200 p-3.5 space-y-2 text-xs">
+                  <p class="font-bold text-slate-900">Legal</p>
+                  <div class="flex flex-wrap gap-3 text-[11px] font-semibold text-sky-700">
+                    <button type="button" data-open-policy="terms" class="hover:underline">Terms of Service</button>
+                    <button type="button" data-open-policy="privacy" class="hover:underline">Privacy Policy</button>
+                    <button type="button" data-open-policy="acceptable" class="hover:underline">Acceptable Use Policy</button>
+                    <button type="button" data-open-policy="cookies" class="hover:underline">Cookie Policy</button>
+                  </div>
+                </div>
+              </div>
+            `;
+          }
+
+          html += `
+            <div id="spici-settings-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 sm:p-5 backdrop-blur-xs">
+              <div class="flex w-full max-w-4xl max-h-[88vh] flex-col sm:flex-row overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl fade-in">
+                <!-- Left Search & Settings Nav -->
+                <div class="w-full sm:w-60 shrink-0 border-b sm:border-b-0 sm:border-r border-slate-200 bg-slate-50 p-3 flex flex-col gap-2">
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="relative flex-1">
+                      <i data-lucide="search" class="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"></i>
+                      <input id="bot-settings-search-input" type="text" value="${esc(state.botSettingsSearch || '')}" placeholder="Search settings..." class="w-full rounded-xl border border-slate-300 bg-white py-1.5 pl-8 pr-2.5 text-xs" />
+                    </div>
+                    <button type="button" id="bot-close-settings-modal-btn" class="sm:hidden rounded-lg p-1.5 text-slate-500 hover:bg-slate-200"><i data-lucide="x" class="h-4 w-4"></i></button>
+                  </div>
+                  <div class="flex sm:flex-col gap-1 overflow-x-auto sm:overflow-y-auto pb-1 sm:pb-0">
+                    ${filteredTabs.map((tab) => `
+                      <button type="button" data-settings-tab="${tab.id}" class="flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold transition ${activeTab === tab.id ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-200/70'}">
+                        <i data-lucide="${tab.icon}" class="h-3.5 w-3.5 shrink-0"></i>
+                        <span>${esc(tab.label)}</span>
+                      </button>
+                    `).join('')}
+                  </div>
+                </div>
+                <!-- Right Content -->
+                <div class="flex-1 min-w-0 p-5 overflow-y-auto relative">
+                  <button type="button" id="bot-close-settings-modal-btn-d" class="hidden sm:inline-flex absolute right-4 top-4 rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-800"><i data-lucide="x" class="h-4 w-4"></i></button>
+                  ${bodyHtml}
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
+        // 2. Help Modal (FAQ, Community, Changelog, Send Feedback, Shared Links)
+        if (state.botHelpOpen) {
+          const hTab = state.botHelpTab || 'faq';
+          html += `
+            <div id="spici-help-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
+              <div class="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-3xl border border-slate-200 bg-white p-5 shadow-2xl space-y-4 fade-in">
+                <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+                  <h3 class="text-base font-bold text-slate-900">Spici Help &amp; Resources</h3>
+                  <button type="button" id="bot-close-help-modal-btn" class="rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-900"><i data-lucide="x" class="h-4 w-4"></i></button>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                  ${[
+                    ['faq', 'FAQ'],
+                    ['community', 'Community'],
+                    ['changelog', 'Changelog'],
+                    ['feedback', 'Send Feedback'],
+                    ['shared', 'Shared Links']
+                  ].map(([id, label]) => `
+                    <button type="button" data-help-tab="${id}" class="rounded-full px-3.5 py-1.5 text-xs font-semibold ${hTab === id ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">${label}</button>
+                  `).join('')}
+                </div>
+                ${hTab === 'faq' ? `
+                  <div class="space-y-2.5 text-xs">
+                    <div class="rounded-2xl border border-slate-200 p-3"><p class="font-bold text-slate-900">How does Spici AI work?</p><p class="text-slate-600 mt-1">Spici AI uses adaptive intelligence with your Private Knowledge Vault, live community search, Wikipedia verification, and persistent user memory.</p></div>
+                    <div class="rounded-2xl border border-slate-200 p-3"><p class="font-bold text-slate-900">Are Private Chats saved?</p><p class="text-slate-600 mt-1">No. Turning on Incognito / Private disables session storage so messages disappear after the session.</p></div>
+                    <div class="rounded-2xl border border-slate-200 p-3"><p class="font-bold text-slate-900">Can I talk in Telugu, Hindi, or English?</p><p class="text-slate-600 mt-1">Yes! Spici automatically replies in your language across text and Voice Mode.</p></div>
+                  </div>
+                ` : hTab === 'community' ? `
+                  <div class="space-y-3 text-xs">
+                    <p class="text-slate-600">Connect with fellow Spirituality &amp; Science explorers on Spici Feed and R&amp;D Queries.</p>
+                    <div class="flex flex-wrap gap-2">
+                      <button type="button" data-app-tab="feed" class="rounded-full bg-slate-900 px-4 py-2 font-bold text-white">Open Home Feed</button>
+                      <button type="button" data-app-tab="search" class="rounded-full border border-slate-300 px-4 py-2 font-semibold text-slate-700">Explore Topics</button>
+                    </div>
+                  </div>
+                ` : hTab === 'changelog' ? `
+                  <div class="space-y-2 text-xs">
+                    <div class="rounded-2xl border border-slate-200 p-3"><p class="font-bold text-slate-900">v2.0 — Spici AI Workspace + Voice Mode</p><p class="text-slate-600 mt-1">Added adaptive Auto, Smooth, Medium &amp; Extreme modes, circular Voice Mode, persistent Memory, Library vault, and full Settings suite.</p></div>
+                    <div class="rounded-2xl border border-slate-200 p-3"><p class="font-bold text-slate-900">v1.5 — Real-Time SSE + Cloud PostgreSQL</p><p class="text-slate-600 mt-1">Added instant feed sync, Email OTP auth, and Founder moderation tools.</p></div>
+                  </div>
+                ` : hTab === 'feedback' ? `
+                  <form id="bot-help-feedback-form" class="space-y-3 text-xs">
+                    <textarea id="bot-help-feedback-text" rows="3" required placeholder="Share feedback, bug reports, or feature ideas with Vanam Shiva Kumar..." class="w-full rounded-2xl border border-slate-300 p-3 text-xs"></textarea>
+                    <button type="submit" class="rounded-full bg-slate-900 px-4 py-2 font-bold text-white hover:bg-sky-600">Send Feedback</button>
+                  </form>
+                ` : `
+                  <div class="space-y-2.5 text-xs">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-slate-600">Create a shareable link for your active chat</span>
+                      <button type="button" id="bot-create-share-link-btn" class="rounded-full bg-slate-900 px-3 py-1 font-bold text-white hover:bg-sky-600">+ Share Current Chat</button>
+                    </div>
+                    ${links.length ? links.map((l) => `
+                      <div class="flex items-center justify-between gap-2 rounded-xl border border-slate-200 p-2.5">
+                        <div class="min-w-0"><p class="font-bold text-slate-900 truncate">${esc(l.title)}</p><p class="text-[11px] text-sky-700 truncate">${esc(l.url)}</p></div>
+                        <button type="button" data-revoke-link="${esc(l.id)}" class="rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700">Revoke</button>
+                      </div>
+                    `).join('') : '<p class="text-slate-500 py-3 text-center">No shared chat links yet. Click Share Current Chat to create one.</p>'}
+                  </div>
+                `}
+              </div>
+            </div>
+          `;
+        }
+
+        // 3. Upgrade Plan Modal
+        if (state.botUpgradeOpen) {
+          html += `
+            <div id="spici-upgrade-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
+              <div class="w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4 fade-in">
+                <div class="flex items-center justify-between">
+                  <h3 class="text-lg font-bold text-slate-900">Spici Plans</h3>
+                  <button type="button" id="bot-close-upgrade-modal-btn" class="rounded-full p-1 text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="h-4 w-4"></i></button>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div class="rounded-2xl border border-slate-200 p-4 space-y-2">
+                    <span class="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-700">CURRENT</span>
+                    <p class="text-base font-bold text-slate-900">Free</p>
+                    <p class="text-slate-500">Full access to Spici Feed, Knowledge Vault, Voice Mode, and Auto / Smooth / Medium AI.</p>
+                  </div>
+                  <div class="rounded-2xl border-2 border-slate-900 bg-slate-50 p-4 space-y-2">
+                    <span class="rounded-full bg-slate-900 px-2.5 py-0.5 text-[10px] font-bold text-white">PRO</span>
+                    <p class="text-base font-bold text-slate-900">Spici R&amp;D Pro</p>
+                    <p class="text-slate-600">Priority Extreme deep reasoning, extended storage, custom automations &amp; multi-app connectors.</p>
+                    <button type="button" id="bot-select-pro-plan-btn" class="w-full rounded-full bg-slate-900 py-2 font-bold text-white hover:bg-sky-600">Activate Pro Preview</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+        return html;
+      }
+
+      function syncBotComposerActionButtons() {
+        const inp = document.getElementById('bot-prompt-input');
+        const sendBtn = document.getElementById('bot-send-btn');
+        const voiceBtn = document.getElementById('bot-live-voice-btn');
+        if (!sendBtn || !voiceBtn) return;
+        const hasContent = Boolean((inp && inp.value.trim().length > 0) || pendingBotMedia);
+        if (hasContent) {
+          sendBtn.classList.remove('hidden');
+          sendBtn.classList.add('inline-flex');
+          voiceBtn.classList.add('hidden');
+          voiceBtn.classList.remove('inline-flex');
+        } else {
+          sendBtn.classList.add('hidden');
+          sendBtn.classList.remove('inline-flex');
+          voiceBtn.classList.remove('hidden');
+          voiceBtn.classList.add('inline-flex');
+        }
+      }
+
       function renderBotView() {
         const box = document.getElementById('bot-view-content');
         if (!box) return;
         const cfg = state.aiConfig || INITIAL_STATE.aiConfig;
         const vault = state.knowledgeVault || [];
+        const memories = state.agentMemory || [];
         const msgs = state.botMessages || [];
         const lang = cfg.voiceLang || 'en-IN';
         const gender = cfg.voiceGender || 'female';
-        const isDark = state.theme === 'dark';
+        const rawModelMode = cfg.modelMode || 'auto';
+        const modelMode = rawModelMode === 'gemini-3.5-flash-lite'
+          ? 'smooth'
+          : rawModelMode === 'gemini-3-flash-preview'
+            ? 'medium'
+            : rawModelMode === 'gemini-4-hydrogen'
+              ? 'extreme'
+              : (['auto', 'smooth', 'medium', 'extreme'].includes(rawModelMode) ? rawModelMode : 'auto');
         const me = getCurrentUser();
         const isFresh = msgs.length === 0;
         const histQ = (state.botHistorySearch || '').trim().toLowerCase();
-        const sessions = (state.botSessions || []).filter((s) => !histQ || s.title.toLowerCase().includes(histQ) || (s.messages || []).some((m) => String(m.text).toLowerCase().includes(histQ)));
+        const allSessions = (state.botSessions || []).filter((s) => !histQ || s.title.toLowerCase().includes(histQ) || (s.messages || []).some((m) => String(m.text).toLowerCase().includes(histQ)));
+        const visibleSessions = state.botChatsExpanded ? allSessions : allSessions.slice(0, 6);
+        const projects = Array.isArray(state.botProjects) ? state.botProjects : [];
+        const activeProj = projects.find((p) => p.id === state.activeBotProjectId) || null;
+        const sidebarCollapsed = Boolean(state.botSidebarCollapsed);
+        const rightTab = state.botRightTab || 'bots';
+        const matchedVoiceObj = typeof pickSweetFemaleVoice === 'function' ? pickSweetFemaleVoice(lang) : null;
+        const voiceStage = isBotSpeaking ? 'speaking' : (isBotThinking ? 'thinking' : 'listening');
+
+        const waveIconSvg = `<svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="5" y1="9" x2="5" y2="15"/><line x1="9.5" y1="5" x2="9.5" y2="19"/><line x1="14.5" y1="7" x2="14.5" y2="17"/><line x1="19" y1="10" x2="19" y2="14"/></svg>`;
+
+        const composerHTML = `
+          <div class="w-full space-y-2">
+            ${pendingBotMedia ? `
+              <div class="flex items-center justify-between gap-2 rounded-2xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs">
+                <div class="flex items-center gap-2 min-w-0">
+                  ${pendingBotMedia.type === 'video'
+                    ? `<video src="${esc(pendingBotMedia.url)}" class="h-9 w-12 rounded-lg object-cover"></video>`
+                    : `<img src="${esc(pendingBotMedia.url)}" alt="Preview" class="h-9 w-9 rounded-lg object-cover" />`}
+                  <span class="truncate font-medium text-slate-700">${esc(pendingBotMedia.name)}</span>
+                </div>
+                <button type="button" id="bot-clear-media-btn" class="text-[11px] font-bold text-rose-600 hover:underline">Remove</button>
+              </div>
+            ` : ''}
+            <form id="bot-chat-form" class="grok-pill-composer flex items-center gap-1.5 rounded-full px-3 py-1.5 sm:px-3.5 sm:py-2">
+              <input id="bot-media-input" type="file" accept="image/*,video/*" class="hidden" />
+              <button type="button" id="bot-upload-media-btn" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900" title="Attach image or video">
+                <i data-lucide="plus" class="h-4 w-4"></i>
+              </button>
+              <input id="bot-prompt-input" type="text" placeholder="Ask, research Spirituality &amp; Science, or build anything..." class="min-w-0 flex-1 bg-transparent px-1.5 py-1.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none" />
+              <select id="bot-model-select" title="Select AI Mode (Auto chooses dynamically based on complexity & network speed)" class="shrink-0 cursor-pointer rounded-full px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 focus:outline-none">
+                <option value="auto" ${modelMode === 'auto' ? 'selected' : ''}>Auto</option>
+                <option value="smooth" ${modelMode === 'smooth' ? 'selected' : ''}>Smooth</option>
+                <option value="medium" ${modelMode === 'medium' ? 'selected' : ''}>Medium</option>
+                <option value="extreme" ${modelMode === 'extreme' ? 'selected' : ''}>Extreme</option>
+              </select>
+              <button type="button" id="bot-voice-btn" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition ${isBotListening ? 'bg-rose-100 text-rose-600 animate-pulse' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}" title="Voice Dictation">
+                <i data-lucide="mic" class="h-4 w-4"></i>
+              </button>
+              <button type="submit" id="bot-send-btn" class="grok-send-btn ${pendingBotMedia ? 'inline-flex' : 'hidden'} h-8 w-8 shrink-0 items-center justify-center rounded-full transition" title="Send">
+                <i data-lucide="arrow-up" class="h-4 w-4"></i>
+              </button>
+              <button type="button" id="bot-live-voice-btn" class="grok-wave-btn ${spiciVoiceMode ? 'active' : ''} ${pendingBotMedia ? 'hidden' : 'inline-flex'} h-8 shrink-0 items-center justify-center gap-1.5 rounded-full px-2.5 sm:px-3 shadow-sm transition" title="Voice Mode">
+                ${waveIconSvg}
+                <span class="hidden sm:inline text-xs font-semibold">Voice Mode</span>
+              </button>
+            </form>
+          </div>
+        `;
 
         box.innerHTML = `
-          <div class="surface relative flex min-h-[540px] flex-col justify-between rounded-3xl p-4 sm:p-6">
-            <!-- Gemini-Clean Top Bar: Left (Menu/History + Spici) | Right (Temp Chat Circle + Profile Settings) -->
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-2.5 min-w-0">
-                <button type="button" id="bot-history-btn" class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border ${state.botHistoryOpen ? 'border-cyan-400 bg-cyan-400/15 text-cyan-300' : 'border-white/10 text-slate-300 hover:bg-white/5 hover:text-white'}" title="Chat History &amp; New Chat">
-                  <i data-lucide="menu" class="h-4 w-4"></i>
+          <div class="grok-shell relative flex w-full">
+            <!-- Mobile Sidebar Backdrop -->
+            ${state.botHistoryOpen ? `<div id="bot-sidebar-backdrop" class="fixed inset-0 z-30 bg-slate-900/35 backdrop-blur-[1px] md:hidden"></div>` : ''}
+
+            <!-- Left Grok Sidebar -->
+            <aside id="grok-bot-sidebar" class="${state.botHistoryOpen ? 'fixed inset-y-0 left-0 z-40 flex w-64 shadow-2xl' : 'hidden'} ${sidebarCollapsed ? 'md:hidden' : 'md:flex md:w-[248px]'} shrink-0 flex-col justify-between grok-sidebar p-3 text-slate-800 select-none">
+              <div class="flex flex-col min-h-0 flex-1 space-y-3">
+                <!-- Sidebar Top Controls -->
+                <div class="flex items-center justify-between px-1">
+                  <button type="button" id="bot-sidebar-toggle-btn" class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-200/70 hover:text-slate-900" title="Toggle sidebar">
+                    <i data-lucide="panel-left" class="h-4 w-4"></i>
+                  </button>
+                  <button type="button" id="bot-sidebar-search-toggle-btn" class="inline-flex h-8 w-8 items-center justify-center rounded-lg ${state.botHistorySearchOpen ? 'bg-slate-200 text-slate-900' : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'}" title="Search chats">
+                    <i data-lucide="search" class="h-4 w-4"></i>
+                  </button>
+                </div>
+
+                ${state.botHistorySearchOpen ? `
+                  <div class="px-0.5 fade-in">
+                    <input id="bot-history-search" type="text" value="${esc(state.botHistorySearch || '')}" placeholder="Search chats..." class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:border-sky-500 focus:outline-none" />
+                  </div>
+                ` : ''}
+
+                <!-- + New chat Pill -->
+                <button type="button" id="bot-new-chat-btn" class="flex w-full items-center gap-2.5 rounded-full border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-900 shadow-xs transition hover:border-slate-300 hover:bg-slate-50">
+                  <span class="flex h-5 w-5 items-center justify-center rounded-full bg-sky-500 text-white"><i data-lucide="plus" class="h-3.5 w-3.5"></i></span>
+                  <span>New chat</span>
                 </button>
-                <span class="inline-block h-6 w-6 shrink-0 rounded-lg overflow-hidden">${SPICI_BOT_LOGO_SVG}</span>
-                <span class="font-display text-sm font-bold text-white truncate">${esc(cfg.botName || 'Spici')}</span>
-                ${state.botTempMode ? `<span class="rounded-full border border-amber-400/35 bg-amber-400/15 px-2 py-0.5 text-[10px] font-bold text-amber-300 whitespace-nowrap">Temporary</span>` : ''}
-              </div>
-              <div class="flex items-center gap-2 shrink-0">
-                ${isFresh ? `
-                  <button type="button" id="bot-temp-toggle-btn" class="inline-flex h-9 w-9 items-center justify-center rounded-full border transition ${state.botTempMode ? 'border-amber-400 bg-amber-400/20 text-amber-300 shadow-md' : 'border-dashed border-white/25 text-slate-300 hover:border-cyan-400 hover:text-white'}" title="${state.botTempMode ? 'Temporary Chat Active (Disappearing Messages)' : 'Temporary Chat (Disappearing Messages)'}">
-                    <i data-lucide="message-circle-dashed" class="h-4 w-4"></i>
-                  </button>
-                ` : `
-                  <button type="button" id="bot-top-new-chat-btn" class="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.05] px-3 text-xs font-bold text-white transition hover:border-cyan-400 hover:text-cyan-300" title="Start New Chat">
-                    <i data-lucide="square-pen" class="h-3.5 w-3.5"></i> <span>New Chat</span>
-                  </button>
-                `}
-                <button type="button" id="bot-settings-btn" class="inline-flex h-9 w-9 items-center justify-center rounded-full border ${state.botPanelOpen ? 'border-cyan-400 ring-2 ring-cyan-400/30' : 'border-white/15 hover:border-amber-400'} bg-gradient-to-br from-[#F5B041] to-[#22D3EE] text-xs font-extrabold text-slate-950 shadow-md transition" title="Settings, Voice, Language &amp; Theme">
-                  ${me ? esc(getInitials(me.name)) : '<i data-lucide="settings" class="h-4 w-4"></i>'}
-                </button>
-              </div>
-            </div>
 
-            <!-- History & Search History Drawer -->
-            ${state.botHistoryOpen ? `
-              <div class="my-3 rounded-2xl border border-cyan-400/25 bg-[#05070E] p-3.5 space-y-3 fade-in">
-                <div class="flex items-center gap-2">
-                  <button type="button" id="bot-new-chat-btn" class="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:brightness-110 shrink-0">
-                    <i data-lucide="square-pen" class="h-3.5 w-3.5"></i> New Chat
-                  </button>
-                  <div class="relative flex-1 min-w-0">
-                    <i data-lucide="search" class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500"></i>
-                    <input id="bot-history-search" type="text" value="${esc(state.botHistorySearch || '')}" placeholder="Search chat history..." class="w-full rounded-full border border-white/10 bg-[#0B1020] py-1.5 pl-8 pr-3 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
-                  </div>
-                </div>
-                <div class="space-y-1.5 max-h-44 overflow-y-auto">
-                  ${sessions.length ? sessions.map((s) => `
-                    <div class="flex items-center justify-between gap-2 rounded-xl border ${state.activeBotSessionId === s.id && !state.botTempMode ? 'border-cyan-400/40 bg-cyan-400/10' : 'border-white/[0.06] bg-[#0B1020]'} px-3 py-2 text-xs">
-                      <button type="button" data-load-session="${esc(s.id)}" class="min-w-0 flex-1 text-left">
-                        <p class="truncate font-semibold text-white">${esc(s.title)}</p>
-                        <p class="text-[10px] text-slate-400">${(s.messages || []).length} messages • ${esc(s.updatedAt)}</p>
-                      </button>
-                      <button type="button" data-delete-session="${esc(s.id)}" class="shrink-0 text-slate-500 hover:text-rose-300" title="Delete chat"><i data-lucide="trash-2" class="h-3.5 w-3.5"></i></button>
-                    </div>
-                  `).join('') : '<p class="py-3 text-center text-xs text-slate-500">No saved chats yet. Start asking below!</p>'}
-                </div>
-              </div>
-            ` : ''}
-
-            <!-- Gemini-Style Profile Settings Menu (Voice Mode, Voice Tone, Default Language, Theme, Advanced Creator Settings) -->
-            ${state.botPanelOpen ? `
-              <div class="my-3 rounded-2xl border border-white/15 bg-[#05070E] p-4 space-y-4 shadow-2xl fade-in">
-                <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
-                  <div class="flex items-center gap-2.5">
-                    <span class="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#F5B041] to-[#22D3EE] text-xs font-extrabold text-slate-950">${me ? esc(getInitials(me.name)) : 'S'}</span>
-                    <div>
-                      <p class="text-xs font-bold text-white">Spici Settings</p>
-                      <p class="text-[10px] text-slate-400">Voice, Language, Theme &amp; Reply Mode</p>
-                    </div>
-                  </div>
-                  <button type="button" id="bot-settings-close-btn" class="rounded-full p-1 text-slate-400 hover:text-white"><i data-lucide="x" class="h-4 w-4"></i></button>
-                </div>
-
-                <!-- Auto Voice Tone -->
-                <div class="grid grid-cols-1 gap-3 text-xs">
-                  <div class="rounded-xl border border-white/10 bg-[#0B1020] p-2.5 space-y-1.5">
-                    <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Voice Tone</span>
-                    <div class="grid grid-cols-2 gap-1.5">
-                      <button type="button" data-voice-gender="female" class="rounded-lg py-1.5 font-bold ${gender === 'female' ? 'bg-gradient-to-r from-[#F5B041] to-[#22D3EE] text-slate-950' : 'text-slate-300 hover:bg-white/5'}">Female</button>
-                      <button type="button" data-voice-gender="male" class="rounded-lg py-1.5 font-bold ${gender === 'male' ? 'bg-gradient-to-r from-[#F5B041] to-[#22D3EE] text-slate-950' : 'text-slate-300 hover:bg-white/5'}">Male</button>
-                    </div>
-                  </div>
-                </div>
-
-                <form id="bot-style-form" class="space-y-3">
-                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                      <label class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">Default Mic &amp; Speech Language</label>
-                      <select id="bot-mic-lang-select" class="w-full rounded-xl border border-white/10 bg-[#0B1020] px-3 py-2 text-xs text-white">
-                        <option value="en-IN" ${lang === 'en-IN' ? 'selected' : ''}>English (India / Global)</option>
-                        <option value="te-IN" ${lang === 'te-IN' ? 'selected' : ''}>తెలుగు (Telugu)</option>
-                        <option value="hi-IN" ${lang === 'hi-IN' ? 'selected' : ''}>हिन्दी (Hindi)</option>
-                        <option value="ta-IN" ${lang === 'ta-IN' ? 'selected' : ''}>தமிழ் (Tamil)</option>
-                        <option value="kn-IN" ${lang === 'kn-IN' ? 'selected' : ''}>ಕನ್ನಡ (Kannada)</option>
-                        <option value="ml-IN" ${lang === 'ml-IN' ? 'selected' : ''}>മലയാളം (Malayalam)</option>
-                        <option value="bn-IN" ${lang === 'bn-IN' ? 'selected' : ''}>বাংলা (Bengali)</option>
-                        <option value="mr-IN" ${lang === 'mr-IN' ? 'selected' : ''}>मराठी (Marathi)</option>
-                        <option value="gu-IN" ${lang === 'gu-IN' ? 'selected' : ''}>ગુજરાતી (Gujarati)</option>
-                        <option value="pa-IN" ${lang === 'pa-IN' ? 'selected' : ''}>ਪੰਜਾਬੀ (Punjabi)</option>
-                        <option value="or-IN" ${lang === 'or-IN' ? 'selected' : ''}>ଓଡ଼ିଆ (Odia)</option>
-                        <option value="ur-IN" ${lang === 'ur-IN' ? 'selected' : ''}>اردو (Urdu)</option>
-                        <option value="ru-RU" ${lang === 'ru-RU' ? 'selected' : ''}>Русский (Russian)</option>
-                        <option value="es-ES" ${lang === 'es-ES' ? 'selected' : ''}>Español (Spanish)</option>
-                        <option value="fr-FR" ${lang === 'fr-FR' ? 'selected' : ''}>Français (French)</option>
-                        <option value="ja-JP" ${lang === 'ja-JP' ? 'selected' : ''}>日本語 (Japanese)</option>
-                        <option value="ar-SA" ${lang === 'ar-SA' ? 'selected' : ''}>العربية (Arabic)</option>
-                      </select>
-                    </div>
-                    <div class="flex flex-col justify-end gap-1.5">
-                      <button type="button" id="bot-auto-speak-btn" class="w-full rounded-xl border ${cfg.autoSpeak ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-300' : 'border-white/10 bg-[#0B1020] text-slate-300'} py-2 text-xs font-bold">
-                        ${cfg.autoSpeak ? '🔊 Auto-Speak Replies: ON' : '🔇 Auto-Speak Replies: OFF'}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div class="flex items-center justify-between gap-2">
-                    <button type="button" id="bot-settings-voice-test-btn" class="rounded-full border border-cyan-400/35 bg-cyan-400/10 px-3 py-1.5 text-[11px] font-bold text-cyan-200">Test Voice Tone</button>
-                    <button type="submit" class="rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-4 py-1.5 text-xs font-bold text-slate-950">Save Preferences</button>
-                  </div>
-
-                  <!-- Hidden / Advanced Creator Settings (Collapsed cleanly by default) -->
-                  <details class="rounded-xl border border-white/10 bg-[#0B1020] p-2.5 text-xs">
-                    <summary class="cursor-pointer font-semibold text-slate-300">Advanced Creator Knowledge &amp; API Key</summary>
-                    <div class="mt-3 space-y-2.5">
-                      <input id="bot-cfg-name" type="text" value="${esc(cfg.botName || 'Spici Bot')}" placeholder="Bot Name" class="w-full rounded-xl border border-white/10 bg-[#05070E] px-3 py-1.5 text-xs text-white" />
-                      <input id="bot-cfg-gemini-key" type="password" value="${esc(cfg.geminiKey || '')}" placeholder="Optional Gemini API Key (saved only in this browser)" class="w-full rounded-xl border border-cyan-400/25 bg-[#05070E] px-3 py-1.5 text-xs text-white" />
-                      <textarea id="bot-cfg-style" rows="2" placeholder="Reply style instructions..." class="w-full rounded-xl border border-white/10 bg-[#05070E] p-2 text-xs text-white">${esc(cfg.styleRule || '')}</textarea>
-                    </div>
-                  </details>
-                </form>
-
-                <details class="rounded-xl border border-white/10 bg-[#0B1020] p-2.5 text-xs">
-                  <summary class="cursor-pointer font-semibold text-cyan-300">Creator Knowledge Base (${vault.length} Entries)</summary>
-                  <div class="mt-3 space-y-2.5">
-                    <div class="flex justify-end">
-                      <label class="cursor-pointer rounded-full border border-cyan-400/40 bg-cyan-400/10 px-3 py-1 text-[11px] font-bold text-cyan-300">
-                        + Upload .txt / .md
-                        <input id="bot-vault-doc-input" type="file" accept=".txt,.md,.csv,.json" class="hidden" />
-                      </label>
-                    </div>
-                    <form id="bot-vault-add-form" class="space-y-2">
-                      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <input id="kv-title" type="text" required placeholder="Topic title" class="rounded-xl border border-white/10 bg-[#05070E] px-3 py-1.5 text-xs text-white" />
-                        <select id="kv-category" class="rounded-xl border border-white/10 bg-[#05070E] px-3 py-1.5 text-xs text-white">
-                          <option value="Spirituality">Spirituality</option>
-                          <option value="Science">Science</option>
-                          <option value="Morals &amp; Dharma">Morals &amp; Dharma</option>
-                        </select>
-                      </div>
-                      <input id="kv-tags" type="text" placeholder="Keywords (comma-separated)" class="w-full rounded-xl border border-white/10 bg-[#05070E] px-3 py-1.5 text-xs text-white" />
-                      <textarea id="kv-content" rows="2" required placeholder="Concise insight..." class="w-full rounded-xl border border-white/10 bg-[#05070E] p-2 text-xs text-white"></textarea>
-                      <div class="flex gap-2">
-                        <input id="kv-source" type="text" placeholder="Source reference" class="flex-1 rounded-xl border border-white/10 bg-[#05070E] px-3 py-1.5 text-xs text-white" />
-                        <button type="submit" class="rounded-xl bg-cyan-400 px-3 py-1.5 text-xs font-bold text-slate-950">Add</button>
-                      </div>
-                    </form>
-                    <div class="space-y-1.5 max-h-36 overflow-y-auto">
-                      ${vault.map((k) => `
-                        <div class="flex items-start justify-between gap-2 rounded-xl border border-white/[0.07] bg-[#05070E] p-2 text-xs">
-                          <div class="min-w-0">
-                            <p class="font-bold text-white truncate">${esc(k.title)}</p>
-                            <p class="text-[11px] text-slate-400 line-clamp-1">${esc(k.content)}</p>
-                          </div>
-                          <button type="button" data-delete-kv="${esc(k.id)}" class="shrink-0 text-slate-500 hover:text-rose-300"><i data-lucide="trash-2" class="h-3.5 w-3.5"></i></button>
-                        </div>
-                      `).join('')}
-                    </div>
-                  </div>
-                </details>
-              </div>
-            ` : ''}
-
-            <!-- Spici Voice Mode Live Card (when active) -->
-            ${spiciVoiceMode ? `
-              <div class="my-3 flex flex-col items-center justify-center rounded-2xl border border-cyan-400/35 bg-gradient-to-br from-[#F5B041]/10 via-[#05070E] to-[#22D3EE]/15 p-5 text-center space-y-3 fade-in">
-                <div class="relative flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br from-[#F5B041] to-[#22D3EE] p-0.5 shadow-xl ${isBotListening || isBotSpeaking ? 'animate-pulse' : ''}">
-                  <div class="h-full w-full rounded-full overflow-hidden">${SPICI_BOT_LOGO_SVG}</div>
-                </div>
+                <!-- Library inside Sidebar (Agent Memory & Config lives inside Settings -> Bots) -->
                 <div class="space-y-0.5">
-                  <p class="font-display text-base font-bold text-white">Spici Voice Mode</p>
-                  <p class="text-[11px] text-cyan-300">${isBotListening ? 'Listening... speak naturally' : isBotSpeaking ? 'Speaking in sweet Spici voice...' : 'Sweet Voice Ready • Tap Mic or type'}</p>
+                  <button type="button" id="bot-open-library-btn" class="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium transition ${state.botPanelOpen && rightTab === 'library' ? 'bg-slate-200/80 font-semibold text-slate-950' : 'text-slate-700 hover:bg-slate-200/60'}">
+                    <span class="flex items-center gap-2.5"><i data-lucide="library" class="h-4 w-4 text-slate-500"></i><span>Library</span></span>
+                    <span class="text-[10px] font-semibold text-slate-400">${vault.length}</span>
+                  </button>
                 </div>
-                <div class="flex items-center gap-2">
-                  <button type="button" id="bot-voice-mode-mic-btn" class="rounded-full bg-amber-400 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:brightness-110">${isBotListening ? 'Stop Mic' : 'Speak Now'}</button>
-                  <button type="button" id="bot-voice-mode-test-btn" class="rounded-full border border-cyan-400/40 bg-cyan-400/10 px-3 py-1.5 text-xs font-semibold text-cyan-200">Test Voice</button>
-                  <button type="button" id="bot-voice-mode-end-btn" class="rounded-full border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-200">End</button>
-                </div>
-              </div>
-            ` : ''}
 
-            <!-- Plain Clean Center Stage: Welcome Caption OR Conversation -->
-            ${isFresh ? `
-              <div class="my-auto flex flex-col items-center justify-center py-12 text-center space-y-4">
-                <div class="h-16 w-16 rounded-2xl shadow-xl overflow-hidden">${SPICI_BOT_LOGO_SVG}</div>
-                <div class="space-y-1.5">
-                  <h2 class="font-display text-3xl sm:text-4xl font-bold text-white"><span class="dual-text">नमस्ते!</span></h2>
-                  <p class="text-sm font-medium text-slate-300">You name it, we have it.</p>
+                <!-- Projects -->
+                <div class="space-y-1 pt-1">
+                  <p class="px-2.5 text-[11px] font-medium text-slate-400">Projects</p>
+                  <button type="button" id="bot-new-project-btn" class="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-200/60">
+                    <i data-lucide="plus" class="h-3.5 w-3.5 text-slate-500"></i><span>New Project</span>
+                  </button>
+                  ${state.botNewProjectOpen ? `
+                    <form id="bot-new-project-form" class="flex gap-1 px-1 fade-in">
+                      <input id="bot-new-project-input" type="text" required placeholder="Project name..." class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs" />
+                      <button type="submit" class="rounded-lg bg-slate-900 px-2 py-1 text-[11px] font-semibold text-white">Add</button>
+                    </form>
+                  ` : ''}
+                  ${projects.map((proj) => `
+                    <div class="group flex items-center justify-between rounded-xl px-2.5 py-1.5 text-xs transition ${state.activeBotProjectId === proj.id ? 'bg-sky-50 font-semibold text-sky-900' : 'text-slate-700 hover:bg-slate-200/60'}">
+                      <button type="button" data-select-project="${esc(proj.id)}" class="min-w-0 flex-1 truncate text-left">${esc(proj.name)}</button>
+                      ${state.activeBotProjectId === proj.id ? `<span class="h-1.5 w-1.5 rounded-full bg-sky-500 shrink-0 ml-1"></span>` : ''}
+                    </div>
+                  `).join('')}
+                </div>
+
+                <!-- Chats History -->
+                <div class="flex min-h-0 flex-1 flex-col space-y-1 pt-1">
+                  <p class="px-2.5 text-[11px] font-medium text-slate-400">Chats</p>
+                  <div class="flex-1 space-y-0.5 overflow-y-auto pr-0.5">
+                    ${visibleSessions.length ? visibleSessions.map((s) => `
+                      <div class="group flex items-center justify-between gap-1 rounded-xl px-2.5 py-1.5 text-xs transition ${state.activeBotSessionId === s.id && !state.botTempMode ? 'bg-slate-200/85 font-semibold text-slate-950' : 'text-slate-700 hover:bg-slate-200/60'}">
+                        <button type="button" data-load-session="${esc(s.id)}" class="min-w-0 flex-1 truncate text-left">${esc(s.title)}</button>
+                        <button type="button" data-delete-session="${esc(s.id)}" class="opacity-60 sm:opacity-0 group-hover:opacity-100 shrink-0 text-slate-400 hover:text-rose-600 transition" title="Delete chat"><i data-lucide="trash-2" class="h-3 w-3"></i></button>
+                      </div>
+                    `).join('') : '<p class="px-2.5 py-2 text-[11px] text-slate-400">No saved chats yet</p>'}
+                    ${allSessions.length > 6 ? `
+                      <button type="button" id="bot-show-more-chats-btn" class="w-full px-2.5 py-1 text-left text-[11px] font-medium text-slate-500 hover:text-slate-900">
+                        ${state.botChatsExpanded ? 'Show less' : 'Show more'}
+                      </button>
+                    ` : ''}
+                  </div>
                 </div>
               </div>
-            ` : `
-              <div id="bot-messages-list" class="my-4 flex-1 space-y-3 overflow-y-auto max-h-[380px] pr-1">
-                ${msgs.map((m, idx) => {
-                  if (m.role === 'user') {
+
+              <!-- Sidebar Bottom Profile & App Switcher -->
+              <div class="relative pt-2 space-y-2 border-t border-slate-200/80">
+                ${state.botProfileMenuOpen ? `
+                  <div id="grok-profile-menu" class="absolute bottom-14 left-0 right-0 z-30 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl space-y-0.5 text-xs fade-in">
+                    <button type="button" id="bot-pm-settings-btn" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="settings" class="h-3.5 w-3.5 text-slate-500"></i><span>Settings</span></button>
+                    <button type="button" id="bot-pm-help-btn" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="help-circle" class="h-3.5 w-3.5 text-slate-500"></i><span>Help</span></button>
+                    <button type="button" id="bot-pm-upgrade-btn" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="sparkles" class="h-3.5 w-3.5 text-amber-600"></i><span>Upgrade Plan</span></button>
+                    <div class="my-1 border-t border-slate-100"></div>
+                    <button type="button" id="bot-pm-signout-btn" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 font-medium text-rose-600 hover:bg-rose-50"><i data-lucide="log-out" class="h-3.5 w-3.5"></i><span>Sign Out</span></button>
+                  </div>
+                ` : ''}
+                ${state.botAppMenuOpen ? `
+                  <div id="grok-app-menu" class="absolute bottom-14 left-0 right-0 z-30 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl space-y-0.5 text-xs fade-in">
+                    <button type="button" data-app-tab="feed" class="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="home" class="h-3.5 w-3.5 text-amber-600"></i><span>Home Feed</span></button>
+                    <button type="button" data-app-tab="search" class="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="search" class="h-3.5 w-3.5 text-sky-600"></i><span>Search &amp; Explore</span></button>
+                    <button type="button" data-app-tab="reels" class="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="clapperboard" class="h-3.5 w-3.5 text-violet-600"></i><span>Reels</span></button>
+                    <button type="button" data-app-tab="dashboard" class="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="user" class="h-3.5 w-3.5 text-emerald-600"></i><span>Profile</span></button>
+                  </div>
+                ` : ''}
+                <div class="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-600">
+                  <span class="flex items-center gap-1.5 truncate font-medium"><i data-lucide="sparkles" class="h-3.5 w-3.5 text-sky-600 shrink-0"></i><span class="truncate">${activeProj ? esc(activeProj.name) : 'Spici AI'}</span></span>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    ${activeProj ? `<button type="button" data-select-project="" class="inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold text-slate-400 hover:bg-slate-100 hover:text-slate-800" title="Clear project">×</button>` : ''}
+                    <button type="button" id="bot-sidebar-settings-gear-btn" class="inline-flex h-6 w-6 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-900 hover:text-white transition" title="Settings"><i data-lucide="settings" class="h-3.5 w-3.5"></i></button>
+                  </div>
+                </div>
+                <div class="flex items-center justify-between gap-2 px-1">
+                  <button type="button" id="bot-profile-menu-btn" class="flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-left hover:bg-slate-200/60" title="Account, Settings, Help &amp; Sign Out">
+                    ${me ? renderAvatarHTML(me, 'h-7 w-7 text-[10px]') : `<span class="flex h-7 w-7 items-center justify-center rounded-full bg-slate-900 text-[10px] font-bold text-white">S</span>`}
+                    <span class="truncate text-xs font-semibold text-slate-800">${me ? esc(me.name) : 'Guest'}</span>
+                  </button>
+                  <button type="button" id="bot-app-switcher-btn" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100" title="Switch Spici Tabs (Feed, Search, Reels, Profile)">
+                    <i data-lucide="layout-grid" class="h-4 w-4"></i>
+                  </button>
+                </div>
+              </div>
+            </aside>
+
+            <!-- Main Grok Canvas -->
+            <div class="flex min-w-0 flex-1 flex-col justify-between bg-white">
+              <!-- Top Header Bar (Centered Spici AI Logo + Icon, Large Incognito Only on Right) -->
+              <div class="relative flex items-center justify-between gap-2 px-4 py-3">
+                <div class="flex items-center gap-2 min-w-0 z-10">
+                  <button type="button" id="bot-mobile-sidebar-btn" class="${sidebarCollapsed ? 'inline-flex' : 'inline-flex md:hidden'} h-8 w-8 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100" title="Open sidebar">
+                    <i data-lucide="panel-left" class="h-4 w-4"></i>
+                  </button>
+                  <button type="button" data-app-tab="feed" class="hidden sm:inline-flex items-center gap-1 rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900">
+                    <i data-lucide="arrow-left" class="h-3 w-3"></i><span>Feed</span>
+                  </button>
+                </div>
+                <div class="pointer-events-none absolute left-1/2 -translate-x-1/2 flex items-center gap-2 select-none">
+                  <span class="h-7 w-7 shrink-0 overflow-hidden rounded-lg border border-slate-200 shadow-xs">${SPICI_BOT_LOGO_SVG}</span>
+                  <span class="text-sm sm:text-base font-extrabold tracking-tight text-slate-900">Spici <span class="text-sky-600">AI</span></span>
+                </div>
+                <div class="flex items-center gap-2 shrink-0 z-10">
+                  <button type="button" id="bot-temp-toggle-btn" class="inline-flex h-10 w-10 items-center justify-center rounded-full transition ${state.botTempMode ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-700 hover:bg-slate-100'}" title="Private / Incognito Chat" aria-label="Private Chat">
+                    <svg viewBox="0 0 24 24" class="h-6 w-6 shrink-0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M3 11h18"/>
+                      <path d="M5 11l1.8-5.4A2 2 0 0 1 8.7 4h6.6a2 2 0 0 1 1.9 1.6L19 11"/>
+                      <circle cx="8" cy="16" r="3"/>
+                      <circle cx="16" cy="16" r="3"/>
+                      <path d="M11 16h2"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Exclusive Full-Canvas Stage: Voice Mode OR Library Page OR Bot Memory & Config Page OR Project Page OR Chat Page -->
+              ${spiciVoiceMode ? `
+                <div class="voice-orb-overlay relative flex flex-1 flex-col items-center justify-between p-6 text-white fade-in">
+                  <div class="flex w-full items-center justify-between gap-3">
+                    <div class="flex items-center gap-2">
+                      <span class="h-2.5 w-2.5 rounded-full bg-emerald-400"></span>
+                      <span class="text-xs font-bold tracking-wide text-sky-200">Voice Mode</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <select id="bot-voice-overlay-lang" class="rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-semibold text-white focus:outline-none">
+                        <option value="en-IN" class="text-slate-900" ${lang === 'en-IN' ? 'selected' : ''}>English</option>
+                        <option value="te-IN" class="text-slate-900" ${lang === 'te-IN' ? 'selected' : ''}>తెలుగు (Telugu)</option>
+                        <option value="hi-IN" class="text-slate-900" ${lang === 'hi-IN' ? 'selected' : ''}>हिन्दी (Hindi)</option>
+                        <option value="ta-IN" class="text-slate-900" ${lang === 'ta-IN' ? 'selected' : ''}>தமிழ் (Tamil)</option>
+                        <option value="kn-IN" class="text-slate-900" ${lang === 'kn-IN' ? 'selected' : ''}>ಕನ್ನಡ (Kannada)</option>
+                        <option value="ml-IN" class="text-slate-900" ${lang === 'ml-IN' ? 'selected' : ''}>മലയാളം (Malayalam)</option>
+                        <option value="bn-IN" class="text-slate-900" ${lang === 'bn-IN' ? 'selected' : ''}>বাংলা (Bengali)</option>
+                        <option value="mr-IN" class="text-slate-900" ${lang === 'mr-IN' ? 'selected' : ''}>मराठी (Marathi)</option>
+                        <option value="gu-IN" class="text-slate-900" ${lang === 'gu-IN' ? 'selected' : ''}>ગુજરાતી (Gujarati)</option>
+                      </select>
+                      <button type="button" id="bot-voice-mode-end-btn" class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white hover:bg-rose-600 transition" title="Close Voice Mode"><i data-lucide="x" class="h-4 w-4"></i></button>
+                    </div>
+                  </div>
+
+                  <div class="my-auto flex flex-col items-center gap-6 py-8 text-center">
+                    <div class="voice-orb-ring ${voiceStage}">
+                      <div class="voice-orb-bars" aria-hidden="true">
+                        <span></span><span></span><span></span><span></span><span></span>
+                      </div>
+                    </div>
+                    <div class="space-y-1.5 max-w-md">
+                      <p class="text-lg font-bold tracking-wide ${voiceStage === 'speaking' ? 'text-sky-300' : voiceStage === 'thinking' ? 'text-cyan-200' : 'text-white'}">
+                        ${voiceStage === 'speaking' ? 'Speaking...' : voiceStage === 'thinking' ? 'Thinking...' : (isBotListening ? 'Listening...' : 'Ready to Listen')}
+                      </p>
+                      <p id="spici-voice-live-subtitle" class="text-xs text-sky-100/80 min-h-[1.25rem]">
+                        ${voiceLiveTranscript ? esc(voiceLiveTranscript) : (voiceStage === 'speaking' ? 'Speaking Spici AI reply...' : voiceStage === 'thinking' ? 'Thinking...' : 'Speak naturally in తెలుగు, English, or any language — say "తెలుగులో మాట్లాడు" anytime')}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div class="flex flex-wrap items-center justify-center gap-3">
+                    <button type="button" id="bot-voice-mode-mic-btn" class="rounded-full px-5 py-2.5 text-xs font-bold transition ${isBotListening ? 'bg-rose-600 text-white' : 'bg-sky-600 text-white hover:bg-sky-500'}">
+                      ${isBotListening ? 'Stop Mic' : 'Speak Now'}
+                    </button>
+                    <button type="button" id="bot-voice-mode-test-btn" class="rounded-full border border-white/25 bg-white/10 px-4 py-2.5 text-xs font-semibold text-white hover:bg-white/20">Test Voice (${gender === 'male' ? 'Male' : 'Female'})</button>
+                    <button type="button" id="bot-voice-mode-end-btn" class="rounded-full border border-rose-400/40 bg-rose-500/20 px-4 py-2.5 text-xs font-semibold text-rose-200 hover:bg-rose-600 hover:text-white">End</button>
+                  </div>
+                </div>
+              ` : state.botPanelOpen ? `
+                <div class="mx-auto w-full max-w-[820px] flex-1 overflow-y-auto p-5 space-y-5 fade-in">
+                  <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+                    <div class="flex items-center gap-2">
+                      <button type="button" id="bot-tab-bots-btn" class="rounded-full px-3.5 py-1.5 text-xs font-semibold ${rightTab === 'bots' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Agent Memory &amp; Config (${memories.length})</button>
+                      <button type="button" id="bot-tab-library-btn" class="rounded-full px-3.5 py-1.5 text-xs font-semibold ${rightTab === 'library' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Library (${vault.length})</button>
+                    </div>
+                    <button type="button" id="bot-settings-close-btn" class="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-900" title="Close to Chat"><i data-lucide="x" class="h-4 w-4"></i></button>
+                  </div>
+
+                  ${rightTab === 'library' ? `
+                    <div class="space-y-4">
+                      <div class="flex items-center justify-between gap-2">
+                        <div>
+                          <h3 class="text-base font-bold text-slate-900">Spici Knowledge Library (${vault.length} Notes)</h3>
+                          <p class="text-xs text-slate-500">Grounded knowledge notes searched automatically by Spici AI</p>
+                        </div>
+                        <label class="cursor-pointer rounded-full border border-sky-300 bg-sky-50 px-3.5 py-1.5 text-xs font-bold text-sky-700 hover:bg-sky-100">
+                          + Upload .txt / .md
+                          <input id="bot-vault-doc-input" type="file" accept=".txt,.md,.csv,.json" class="hidden" />
+                        </label>
+                      </div>
+                      <form id="bot-vault-add-form" class="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <input id="kv-title" type="text" required placeholder="Topic title" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" />
+                          <select id="kv-category" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs">
+                            <option value="Spirituality">Spirituality</option>
+                            <option value="Science">Science</option>
+                            <option value="Morals &amp; Dharma">Morals &amp; Dharma</option>
+                          </select>
+                        </div>
+                        <input id="kv-tags" type="text" placeholder="Keywords (comma-separated)" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" />
+                        <textarea id="kv-content" rows="3" required placeholder="Concise insight..." class="w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs"></textarea>
+                        <div class="flex gap-2">
+                          <input id="kv-source" type="text" placeholder="Source reference" class="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" />
+                          <button type="submit" class="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-sky-600">Add to Library</button>
+                        </div>
+                      </form>
+                      <div class="space-y-2">
+                        ${vault.map((k) => `
+                          <div class="flex items-start justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 text-xs">
+                            <div class="min-w-0 space-y-1">
+                              <p class="font-bold text-slate-900">${esc(k.title)} <span class="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">${esc(k.category)}</span></p>
+                              <p class="text-[11.5px] leading-relaxed text-slate-600">${esc(k.content)}</p>
+                            </div>
+                            <button type="button" data-delete-kv="${esc(k.id)}" class="shrink-0 text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="h-4 w-4"></i></button>
+                          </div>
+                        `).join('')}
+                      </div>
+                    </div>
+                  ` : `
+                    <div class="space-y-4 text-xs">
+                      <div class="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5">
+                        <div class="flex items-center justify-between">
+                          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Voice Tone (Auto-Saved Immediately)</span>
+                          <span class="text-[11px] font-semibold text-sky-700">${matchedVoiceObj ? `Matched: ${esc(matchedVoiceObj.name)}` : `Active: ${gender === 'male' ? 'Male Tone' : 'Female Tone'}`}</span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                          <button type="button" data-voice-gender="female" class="flex items-center justify-center gap-2 rounded-xl border py-2.5 font-bold transition ${gender === 'female' ? 'border-sky-600 bg-sky-600 text-white shadow-sm' : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'}">${gender === 'female' ? '✓ ' : ''}Female Voice</button>
+                          <button type="button" data-voice-gender="male" class="flex items-center justify-center gap-2 rounded-xl border py-2.5 font-bold transition ${gender === 'male' ? 'border-sky-600 bg-sky-600 text-white shadow-sm' : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'}">${gender === 'male' ? '✓ ' : ''}Male Voice</button>
+                        </div>
+                      </div>
+
+                      <form id="bot-style-form" class="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Default Mic &amp; Speech Language</label>
+                            <select id="bot-mic-lang-select" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
+                              <option value="en-IN" ${lang === 'en-IN' ? 'selected' : ''}>English (India / Global)</option>
+                              <option value="te-IN" ${lang === 'te-IN' ? 'selected' : ''}>తెలుగు (Telugu)</option>
+                              <option value="hi-IN" ${lang === 'hi-IN' ? 'selected' : ''}>हिन्दी (Hindi)</option>
+                              <option value="ta-IN" ${lang === 'ta-IN' ? 'selected' : ''}>தமிழ் (Tamil)</option>
+                              <option value="kn-IN" ${lang === 'kn-IN' ? 'selected' : ''}>ಕನ್ನಡ (Kannada)</option>
+                              <option value="ml-IN" ${lang === 'ml-IN' ? 'selected' : ''}>മലയാളം (Malayalam)</option>
+                              <option value="bn-IN" ${lang === 'bn-IN' ? 'selected' : ''}>বাংলা (Bengali)</option>
+                              <option value="mr-IN" ${lang === 'mr-IN' ? 'selected' : ''}>मराठी (Marathi)</option>
+                              <option value="gu-IN" ${lang === 'gu-IN' ? 'selected' : ''}>ગુજરાતી (Gujarati)</option>
+                              <option value="ru-RU" ${lang === 'ru-RU' ? 'selected' : ''}>Русский (Russian)</option>
+                              <option value="ja-JP" ${lang === 'ja-JP' ? 'selected' : ''}>日本語 (Japanese)</option>
+                            </select>
+                          </div>
+                          <div class="flex items-end">
+                            <button type="button" id="bot-auto-speak-btn" class="w-full rounded-xl border py-2 text-xs font-bold ${cfg.autoSpeak ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-50 text-slate-700'}">
+                              ${cfg.autoSpeak ? '🔊 Auto-Speak: ON' : '🔇 Auto-Speak: OFF'}
+                            </button>
+                          </div>
+                        </div>
+                        <details class="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                          <summary class="cursor-pointer font-semibold text-slate-700">Advanced Bot Config</summary>
+                          <div class="mt-2.5 space-y-2">
+                            <input id="bot-cfg-name" type="text" value="${esc(cfg.botName || 'Spici Bot')}" placeholder="Bot Name" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs" />
+                            <input id="bot-cfg-gemini-key" type="password" value="${esc(cfg.geminiKey || '')}" placeholder="Optional personal API key" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs" />
+                            <textarea id="bot-cfg-style" rows="2" placeholder="Reply style instructions..." class="w-full rounded-xl border border-slate-300 bg-white p-2 text-xs">${esc(cfg.styleRule || '')}</textarea>
+                          </div>
+                        </details>
+                        <div class="flex items-center justify-end gap-2">
+                          <button type="submit" class="rounded-full bg-slate-900 px-5 py-1.5 text-xs font-bold text-white hover:bg-sky-600">Save Preferences</button>
+                        </div>
+                      </form>
+
+                      <div class="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5">
+                        <p class="font-bold text-slate-900">Agent Long-Term Memory (${memories.length})</p>
+                        <div class="space-y-2 max-h-56 overflow-y-auto">
+                          ${memories.length ? memories.map((m) => `
+                            <div class="flex items-start justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                              <div class="min-w-0">
+                                <p class="font-bold text-sky-700 truncate">${esc(m.key)}</p>
+                                <p class="text-[11px] text-slate-600">${esc(m.value)}</p>
+                              </div>
+                              <button type="button" data-delete-memory="${esc(m.id)}" class="shrink-0 text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="h-3.5 w-3.5"></i></button>
+                            </div>
+                          `).join('') : '<p class="text-[11px] text-slate-500">Tell Spici AI your preferences (e.g. "Remember I prefer Telugu replies") and it persists across sessions.</p>'}
+                        </div>
+                      </div>
+                    </div>
+                  `}
+                </div>
+              ` : state.botProjectViewOpen && activeProj ? `
+                <div class="mx-auto flex w-full max-w-[780px] flex-1 flex-col p-6 space-y-5 fade-in">
+                  <div class="flex items-center justify-between border-b border-slate-200 pb-4">
+                    <div>
+                      <p class="text-[11px] font-bold uppercase tracking-wider text-sky-600">Project Workspace</p>
+                      <h2 class="text-xl font-bold text-slate-900">${esc(activeProj.name)}</h2>
+                    </div>
+                    <button type="button" id="bot-project-close-btn" class="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-900" title="Close Project View"><i data-lucide="x" class="h-4 w-4"></i></button>
+                  </div>
+                  <div class="rounded-2xl border border-slate-200 bg-slate-50 p-5 flex flex-wrap items-center justify-between gap-3">
+                    <div class="space-y-1">
+                      <p class="text-sm font-bold text-slate-900">Start a focused chat in ${esc(activeProj.name)}</p>
+                      <p class="text-xs text-slate-500">All prompts in this project stay focused on ${esc(activeProj.name)}.</p>
+                    </div>
+                    <button type="button" id="bot-project-new-chat-btn" class="rounded-full bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-sky-600">+ Create New Chat</button>
+                  </div>
+                  <div class="space-y-2">
+                    <p class="text-xs font-bold text-slate-500 uppercase tracking-wider">Recent Chats</p>
+                    ${allSessions.length ? allSessions.slice(0, 8).map((s) => `
+                      <button type="button" data-load-session="${esc(s.id)}" class="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-xs font-semibold text-slate-800 hover:border-sky-300 hover:bg-sky-50/40 transition">
+                        <span class="truncate">${esc(s.title)}</span>
+                        <span class="text-[11px] text-slate-400 shrink-0 ml-2">${(s.messages || []).length} msgs</span>
+                      </button>
+                    `).join('') : '<p class="text-xs text-slate-500">No chats yet — click Create New Chat above to begin.</p>'}
+                  </div>
+                </div>
+              ` : isFresh ? `
+                <div class="my-auto mx-auto flex w-full max-w-[680px] flex-col items-center px-4 py-10 sm:py-16">
+                  ${activeProj ? `<span class="mb-3 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-[11px] font-semibold text-sky-700">Project: ${esc(activeProj.name)}</span>` : ''}
+                  <h2 class="mb-1.5 text-center text-3xl sm:text-4xl font-bold tracking-tight"><span class="dual-text">नमस्ते!</span></h2>
+                  <p class="mb-6 text-center text-sm font-medium text-slate-500">You name it, we have it.</p>
+                  ${composerHTML}
+                  ${(state.spiciSettings && state.spiciSettings.appearance && state.spiciSettings.appearance.showSuggestions && state.spiciSettings.appearance.starterPrompts) ? `
+                    <div class="mt-5 w-full max-w-[630px] space-y-1.5 pl-1">
+                      <button type="button" data-bot-sample="Explore the latest news in Science, Spirituality, Technology & India" class="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-900">
+                        <i data-lucide="newspaper" class="h-4 w-4 text-slate-400 shrink-0"></i>
+                        <span>Explore Latest News</span>
+                      </button>
+                      <button type="button" data-bot-sample="Draft a short video script connecting Spirituality and Modern Science" class="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-900">
+                        <i data-lucide="video" class="h-4 w-4 text-slate-400 shrink-0"></i>
+                        <span>Draft a Video</span>
+                      </button>
+                      <button type="button" data-bot-sample="తెలుగులో ఆధ్యాత్మికత మరియు సైన్స్ గురించి వివరించండి" class="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-900">
+                        <i data-lucide="languages" class="h-4 w-4 text-slate-400 shrink-0"></i>
+                        <span>Ask in Telugu</span>
+                      </button>
+                      <button type="button" data-bot-sample="Ask me anything about Science, Spirituality, or coding" class="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-900">
+                        <i data-lucide="sparkles" class="h-4 w-4 text-slate-400 shrink-0"></i>
+                        <span>Anything?</span>
+                      </button>
+                    </div>
+                  ` : ''}
+                </div>
+              ` : `
+                <div id="bot-messages-list" class="mx-auto w-full max-w-[740px] flex-1 space-y-4 overflow-y-auto px-4 py-4 max-h-[460px]">
+                  ${msgs.map((m, idx) => {
+                    if (m.role === 'user') {
+                      return `
+                        <div class="flex justify-end">
+                          <div class="max-w-[82%] rounded-2xl bg-slate-100 border border-slate-200 px-4 py-2.5 text-sm text-slate-900 space-y-2">
+                            ${m.media ? (m.media.type === 'video'
+                              ? `<video src="${esc(m.media.url)}" controls class="max-h-44 rounded-xl"></video>`
+                              : `<img src="${esc(m.media.url)}" alt="Uploaded" class="max-h-44 rounded-xl object-cover" />`) : ''}
+                            <p class="whitespace-pre-line">${esc(m.text)}</p>
+                          </div>
+                        </div>
+                      `;
+                    }
+                    const showFollowUps = idx === msgs.length - 1 && !m.statusText && state.spiciSettings && state.spiciSettings.appearance && state.spiciSettings.appearance.showSuggestions && state.spiciSettings.appearance.followUps;
                     return `
-                      <div class="flex justify-end">
-                        <div class="max-w-[85%] rounded-2xl border border-amber-400/25 bg-amber-400/15 px-3.5 py-2.5 text-xs text-white space-y-2">
-                          ${m.media ? (m.media.type === 'video'
-                            ? `<video src="${esc(m.media.url)}" controls class="max-h-40 rounded-xl"></video>`
-                            : `<img src="${esc(m.media.url)}" alt="Uploaded" class="max-h-40 rounded-xl object-cover" />`) : ''}
-                          <p class="whitespace-pre-line">${esc(m.text)}</p>
+                      <div class="flex items-start gap-3">
+                        <span class="mt-0.5 h-7 w-7 shrink-0 rounded-xl overflow-hidden border border-slate-200">${SPICI_BOT_LOGO_SVG}</span>
+                        <div class="min-w-0 flex-1 space-y-1.5 text-sm text-slate-800">
+                          <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2 min-w-0">
+                              <span class="text-xs font-bold text-slate-900">${esc(cfg.botName || 'Spici AI')}</span>
+                            </div>
+                            <button type="button" data-speak-msg="${idx}" class="text-slate-400 hover:text-slate-900 shrink-0" title="Listen"><i data-lucide="volume-2" class="h-3.5 w-3.5"></i></button>
+                          </div>
+                          ${m.statusText ? `<p class="text-xs italic text-sky-600 animate-pulse">${esc(m.statusText)}</p>` : ''}
+                          <div class="leading-relaxed space-y-1.5 text-[13.5px] ${state.spiciSettings?.appearance?.wrapCodeBlocks ? 'break-words' : 'overflow-x-auto'}">${formatAgentReplyHTML(m.text)}</div>
+                          ${m.actionsTaken && m.actionsTaken.length ? `<div class="flex flex-wrap gap-1 pt-1">${m.actionsTaken.map((a) => `<span class="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-800">⚡ ${esc(a.label || a.type)}</span>`).join('')}</div>` : ''}
+                          ${m.steps && m.steps.length ? `<div class="flex flex-wrap gap-1 pt-0.5">${m.steps.map((st) => `<span class="rounded-full bg-sky-50 px-2.5 py-0.5 text-[10px] text-sky-700">✓ ${esc(st)}</span>`).join('')}</div>` : ''}
+                          ${m.sources && m.sources.length ? `<div class="flex flex-wrap gap-1 pt-0.5">${m.sources.map((s) => `<span class="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] text-emerald-700">${esc(s)}</span>`).join('')}</div>` : ''}
+                          ${showFollowUps ? `
+                            <div class="flex flex-wrap gap-1.5 pt-2">
+                              <button type="button" data-bot-sample="Explain this even more simply" class="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100">Explain simpler</button>
+                              <button type="button" data-bot-sample="Give me a practical daily action step for this" class="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100">Practical step</button>
+                              <button type="button" data-bot-sample="Save a draft post about this" class="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100">Save as draft</button>
+                            </div>
+                          ` : ''}
                         </div>
                       </div>
                     `;
-                  }
-                  return `
-                    <div class="flex items-start gap-2.5">
-                      <span class="mt-0.5 h-7 w-7 shrink-0 rounded-xl overflow-hidden">${SPICI_BOT_LOGO_SVG}</span>
-                      <div class="min-w-0 max-w-[88%] rounded-2xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-xs text-slate-200 space-y-1.5">
-                        <div class="flex items-center justify-between gap-2">
-                          <span class="font-bold text-cyan-300">${esc(cfg.botName || 'Spici Bot')}</span>
-                          <button type="button" data-speak-msg="${idx}" class="text-slate-400 hover:text-white" title="Listen"><i data-lucide="volume-2" class="h-3.5 w-3.5"></i></button>
-                        </div>
-                        <p class="leading-relaxed whitespace-pre-line">${esc(m.text)}</p>
-                        ${m.sources && m.sources.length ? `<div class="flex flex-wrap gap-1 pt-0.5">${m.sources.map((s) => `<span class="rounded-full bg-emerald-400/10 px-2 py-0.5 text-[10px] text-emerald-300">${esc(s)}</span>`).join('')}</div>` : ''}
-                      </div>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
-            `}
-
-            <!-- Bottom Gemini-Style Pill Composer (+ Left | Input Middle | Mic + Start Voice + Send Right) -->
-            <div class="space-y-2">
-              ${pendingBotMedia ? `
-                <div class="flex items-center justify-between gap-2 rounded-2xl border border-cyan-400/30 bg-cyan-400/10 px-3 py-2 text-xs">
-                  <div class="flex items-center gap-2 min-w-0">
-                    ${pendingBotMedia.type === 'video'
-                      ? `<video src="${esc(pendingBotMedia.url)}" class="h-9 w-12 rounded-lg object-cover"></video>`
-                      : `<img src="${esc(pendingBotMedia.url)}" alt="Preview" class="h-9 w-9 rounded-lg object-cover" />`}
-                    <span class="truncate text-cyan-200">${esc(pendingBotMedia.name)}</span>
-                  </div>
-                  <button type="button" id="bot-clear-media-btn" class="text-[11px] font-bold text-rose-300">Remove</button>
+                  }).join('')}
                 </div>
-              ` : ''}
-
-              <form id="bot-chat-form" class="flex items-center gap-1.5 rounded-full border border-white/15 bg-[#05070E] px-2 py-1.5 shadow-lg focus-within:border-cyan-400/60">
-                <input id="bot-media-input" type="file" accept="image/*,video/*" class="hidden" />
-                <button type="button" id="bot-upload-media-btn" class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-slate-200 transition hover:bg-white/15 hover:text-white" title="Upload Image or Video">
-                  <i data-lucide="plus" class="h-4 w-4"></i>
-                </button>
-                <input id="bot-prompt-input" type="text" placeholder="Ask anything. @ to mention for any actions" class="min-w-0 flex-1 bg-transparent px-1.5 py-1.5 text-xs sm:text-[13px] text-white placeholder-slate-500 focus:outline-none" />
-                <button type="button" id="bot-voice-btn" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition ${isBotListening ? 'bg-rose-500/25 text-rose-300 animate-pulse' : 'bg-white/[0.06] text-slate-200 hover:bg-white/15 hover:text-amber-300'}" title="Voice Input">
-                  <i data-lucide="mic" class="h-3.5 w-3.5"></i>
-                </button>
-                <button type="button" id="bot-live-voice-btn" class="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-amber-400/35 bg-gradient-to-r from-[#F5B041]/20 to-[#22D3EE]/20 px-2 text-[10px] font-bold text-white transition hover:brightness-125" title="Spici Voice Mode">
-                  <span class="h-3.5 w-3.5 rounded overflow-hidden">${SPICI_BOT_LOGO_SVG}</span>
-                  <span class="hidden sm:inline">${spiciVoiceMode ? 'Voice Active' : 'Spici Voice'}</span>
-                </button>
-                <button type="submit" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] text-slate-950 transition hover:brightness-110" title="Send">
-                  <i data-lucide="arrow-up" class="h-3.5 w-3.5"></i>
-                </button>
-              </form>
+                <div class="mx-auto w-full max-w-[740px] px-4 pb-5 pt-2">
+                  ${composerHTML}
+                </div>
+              `}
             </div>
           </div>
+          ${renderBotSettingsAndModalsHTML()}
         `;
+        syncBotComposerActionButtons();
       }
 
       function renderAll() {
@@ -2810,6 +3878,18 @@
             <p><strong>3. Generous Attribution:</strong> Credit researchers, books, journals, and spiritual traditions by name.</p>
             <p><strong>4. Medical &amp; Mental-Health Notice:</strong> Spici is strictly for educational discussion and personal reflection — never medical diagnosis or replacing licensed doctors or mental-health professionals.</p>
           `;
+        } else if (kind === 'acceptable') {
+          title.textContent = 'Acceptable Use Policy';
+          body.innerHTML = `
+            <p><strong>Respectful R&amp;D:</strong> Spici fosters respectful dialogue across Spirituality and Science. Harassment, hate speech, spam, or unsafe medical claims are not permitted.</p>
+            <p><strong>Authentic Research:</strong> Do not misrepresent synthetic output as peer-reviewed clinical evidence.</p>
+          `;
+        } else if (kind === 'cookies') {
+          title.textContent = 'Cookie & Local Storage Policy';
+          body.innerHTML = `
+            <p><strong>Essential Session Cookies:</strong> Used strictly for secure login authentication and keeping your preferences intact.</p>
+            <p><strong>No Third-Party Ad Trackers:</strong> Spici never runs cross-site ad tracking cookies.</p>
+          `;
         } else {
           title.textContent = 'Privacy Policy & Terms (India DPDP Aligned)';
           body.innerHTML = `
@@ -2879,6 +3959,7 @@
 
         const appTabBtn = t.closest('[data-app-tab]');
         if (appTabBtn) {
+          state.botAppMenuOpen = false;
           state.mode = 'app';
           state.appViewState = 'workspace';
           state.appTab = appTabBtn.dataset.appTab;
@@ -3200,24 +4281,271 @@
         }
 
         // Spici Bot delegated controls
+        if (t.closest('#bot-sidebar-toggle-btn')) { state.botSidebarCollapsed = !state.botSidebarCollapsed; state.botHistoryOpen = false; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
+        if (t.closest('#bot-mobile-sidebar-btn')) {
+          if (window.innerWidth >= 768) { state.botSidebarCollapsed = false; } else { state.botHistoryOpen = !state.botHistoryOpen; }
+          saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+        }
+        if (t.closest('#bot-sidebar-backdrop')) { state.botHistoryOpen = false; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
+        if (t.closest('#bot-sidebar-search-toggle-btn')) {
+          state.botHistorySearchOpen = !state.botHistorySearchOpen;
+          saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          const sEl = document.getElementById('bot-history-search'); if (sEl) sEl.focus();
+          return;
+        }
+        if (t.closest('#bot-open-library-btn') || t.closest('#bot-tab-library-btn') || t.closest('#bot-right-panel-btn')) {
+          const isToggleRight = Boolean(t.closest('#bot-right-panel-btn'));
+          state.botPanelOpen = isToggleRight ? !(state.botPanelOpen && state.botRightTab === 'library') : true;
+          state.botRightTab = 'library';
+          state.botProjectViewOpen = false;
+          state.botHistoryOpen = false;
+          state.botProfileMenuOpen = false;
+          saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+        }
+        if (t.closest('#bot-open-bots-btn') || t.closest('#bot-tab-bots-btn')) {
+          state.botPanelOpen = true;
+          state.botRightTab = 'bots';
+          state.botProjectViewOpen = false;
+          state.botHistoryOpen = false;
+          state.botProfileMenuOpen = false;
+          saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+        }
+        if (t.closest('#bot-new-project-btn')) {
+          state.botNewProjectOpen = !state.botNewProjectOpen;
+          saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          const pInp = document.getElementById('bot-new-project-input'); if (pInp) pInp.focus();
+          return;
+        }
+        const selProjBtn = t.closest('[data-select-project]');
+        if (selProjBtn) {
+          const pid = selProjBtn.dataset.selectProject || null;
+          state.botPanelOpen = false;
+          state.botHistoryOpen = false;
+          state.botProfileMenuOpen = false;
+          state.botAppMenuOpen = false;
+          if (!pid) {
+            state.activeBotProjectId = null;
+            state.botProjectViewOpen = false;
+          } else {
+            state.activeBotProjectId = pid;
+            state.botProjectViewOpen = true;
+          }
+          saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          return;
+        }
+        if (t.closest('#bot-project-close-btn')) {
+          state.botProjectViewOpen = false;
+          saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          const inpEl = document.getElementById('bot-prompt-input'); if (inpEl) inpEl.focus();
+          return;
+        }
+        if (t.closest('#bot-project-new-chat-btn')) {
+          state.botProjectViewOpen = false;
+          state.botPanelOpen = false;
+          state.botMessages = [];
+          state.activeBotSessionId = null;
+          state.botTempMode = false;
+          pendingBotMedia = null;
+          saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          const inpEl = document.getElementById('bot-prompt-input'); if (inpEl) inpEl.focus();
+          return;
+        }
+        if (t.closest('#bot-show-more-chats-btn')) { state.botChatsExpanded = !state.botChatsExpanded; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
+        if (t.closest('#bot-profile-menu-btn')) { state.botProfileMenuOpen = !state.botProfileMenuOpen; state.botAppMenuOpen = false; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
+        if (t.closest('#bot-app-switcher-btn')) { state.botAppMenuOpen = !state.botAppMenuOpen; state.botProfileMenuOpen = false; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
+        if (t.closest('#bot-pm-settings-btn') || t.closest('#bot-sidebar-settings-gear-btn')) { state.botProfileMenuOpen = false; state.botHistoryOpen = false; state.botSettingsOpen = true; state.botSettingsTab = state.botSettingsTab || 'account'; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
+        if (t.closest('#bot-pm-help-btn')) { state.botProfileMenuOpen = false; state.botHelpOpen = true; state.botHelpTab = state.botHelpTab || 'faq'; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
+        if (t.closest('#bot-pm-upgrade-btn') || t.closest('#bot-open-upgrade-btn')) { state.botProfileMenuOpen = false; state.botUpgradeOpen = true; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
+        if (t.closest('#bot-pm-signout-btn') || t.closest('#bot-set-signout-btn')) { state.botProfileMenuOpen = false; state.botSettingsOpen = false; logoutCurrentUser(); return; }
+        if (t.closest('#bot-close-settings-modal-btn') || t.closest('#bot-close-settings-modal-btn-d') || t.id === 'spici-settings-modal') { state.botSettingsOpen = false; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
+        if (t.closest('#bot-close-help-modal-btn') || t.id === 'spici-help-modal') { state.botHelpOpen = false; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
+        if (t.closest('#bot-close-upgrade-modal-btn') || t.id === 'spici-upgrade-modal') { state.botUpgradeOpen = false; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
+        if (t.closest('#bot-select-pro-plan-btn')) {
+          if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
+          state.spiciSettings.account.plan = 'Spici R&D Pro';
+          state.botUpgradeOpen = false;
+          saveState(); showToast('Spici R&D Pro Preview activated!'); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+        }
+        const sTabBtn = t.closest('[data-settings-tab]');
+        if (sTabBtn) { state.botSettingsTab = sTabBtn.dataset.settingsTab || 'account'; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
+        const hTabBtn = t.closest('[data-help-tab]');
+        if (hTabBtn) { state.botHelpTab = hTabBtn.dataset.helpTab || 'faq'; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
+        const sThemeBtn = t.closest('[data-setting-theme]');
+        if (sThemeBtn) {
+          if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
+          state.spiciSettings.appearance.theme = sThemeBtn.dataset.settingTheme || 'light';
+          saveState(); applyTheme(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+        }
+        const sToggleBtn = t.closest('[data-setting-toggle]');
+        if (sToggleBtn) {
+          if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
+          const key = sToggleBtn.dataset.settingToggle || '';
+          if (key === 'aiConfig.autoSpeak') {
+            state.aiConfig.autoSpeak = !state.aiConfig.autoSpeak;
+          } else if (key.startsWith('skill:')) {
+            const skId = key.slice(6);
+            const sk = (state.spiciSettings.skills.list || []).find((x) => x.id === skId);
+            if (sk) sk.enabled = !sk.enabled;
+          } else if (key.startsWith('auto:')) {
+            const aId = key.slice(5);
+            const au = (state.spiciSettings.automations.list || []).find((x) => x.id === aId);
+            if (au) au.enabled = !au.enabled;
+          } else if (key.includes('.')) {
+            const [sec, prop] = key.split('.');
+            if (state.spiciSettings[sec]) {
+              state.spiciSettings[sec][prop] = !state.spiciSettings[sec][prop];
+              if (sec === 'appearance' && prop === 'reduceMotion') applyTheme();
+              if (sec === 'notifications' && prop === 'browser' && state.spiciSettings[sec][prop] && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+                Notification.requestPermission().catch(() => {});
+              }
+            }
+          }
+          saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+        }
+        if (t.closest('#bot-set-manage-account-btn')) { state.botSettingsOpen = false; state.appTab = 'dashboard'; saveState(); renderAll(); return; }
+        const custPresetBtn = t.closest('[data-customize-preset]');
+        if (custPresetBtn) {
+          if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
+          state.spiciSettings.customize.preset = custPresetBtn.dataset.customizePreset || 'default';
+          saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+        }
+        if (t.closest('#bot-customize-reset-btn')) {
+          if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
+          state.spiciSettings.customize = { preset: 'default', customPrompt: '' };
+          state.aiConfig.styleRule = INITIAL_STATE.aiConfig.styleRule;
+          saveState(); showToast('Customize preferences reset'); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+        }
+        if (t.closest('#bot-customize-save-btn')) {
+          if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
+          const cp = document.getElementById('bot-set-custom-prompt');
+          if (cp) state.spiciSettings.customize.customPrompt = cp.value.trim();
+          saveState(); showToast('Response customization saved!'); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+        }
+        const appCatBtn = t.closest('[data-app-cat]');
+        if (appCatBtn) {
+          if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
+          state.spiciSettings.connectApps.category = appCatBtn.dataset.appCat || 'All';
+          saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+        }
+        const toggleAppBtn = t.closest('[data-toggle-app]');
+        if (toggleAppBtn) {
+          if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
+          const id = toggleAppBtn.dataset.toggleApp;
+          const list = state.spiciSettings.connectApps.connected || [];
+          const idx = list.indexOf(id);
+          if (idx >= 0) { list.splice(idx, 1); showToast(`Disconnected ${id}`); }
+          else { list.push(id); showToast(`Connected ${id}`); }
+          state.spiciSettings.connectApps.connected = list;
+          saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+        }
+        if (t.closest('#bot-add-skill-toggle-btn')) { state.spiciSettings.skills.addingOpen = !state.spiciSettings.skills.addingOpen; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
+        const delSkillBtn = t.closest('[data-delete-skill]');
+        if (delSkillBtn) {
+          const skId = delSkillBtn.dataset.deleteSkill;
+          state.spiciSettings.skills.list = (state.spiciSettings.skills.list || []).filter((x) => x.id !== skId);
+          saveState(); showToast('Skill removed'); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+        }
+        if (t.closest('#bot-add-auto-toggle-btn')) { state.spiciSettings.automations.addingOpen = !state.spiciSettings.automations.addingOpen; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
+        const autoCatBtn = t.closest('[data-auto-cat]');
+        if (autoCatBtn) { state.spiciSettings.automations.category = autoCatBtn.dataset.autoCat || 'All'; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
+        if (t.closest('#bot-dc-open-links-btn')) { state.botSettingsOpen = false; state.botHelpOpen = true; state.botHelpTab = 'shared'; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
+        if (t.closest('#bot-create-share-link-btn')) {
+          if (!state.spiciSettings.dataControls.allowLinkSharing) { showToast('Enable Chat Link Sharing in Data Controls first.', 'error'); return; }
+          const firstMsg = (state.botMessages || []).find((m) => m.role === 'user');
+          const linkObj = { id: 'sl-' + Date.now(), title: firstMsg ? firstMsg.text.slice(0, 48) : 'Spici Chat Snapshot', url: `${window.location.href.split('#')[0]}#/shared/${Date.now().toString(36)}` };
+          if (!Array.isArray(state.sharedLinks)) state.sharedLinks = [];
+          state.sharedLinks.unshift(linkObj);
+          copyTextSafe(linkObj.url);
+          saveState(); showToast('Shared link created & copied!'); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+        }
+        const revokeLinkBtn = t.closest('[data-revoke-link]');
+        if (revokeLinkBtn) {
+          const lid = revokeLinkBtn.dataset.revokeLink;
+          state.sharedLinks = (state.sharedLinks || []).filter((x) => x.id !== lid);
+          saveState(); showToast('Shared link revoked'); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+        }
+        if (t.closest('#bot-dc-delete-chats-btn')) {
+          const oldIds = (state.botSessions || []).map((s) => s.id);
+          state.botMessages = []; state.botSessions = []; state.activeBotSessionId = null;
+          saveState(); showToast('All chat conversations deleted'); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          if (getCurrentUser()) oldIds.forEach((id) => spiciApi(`/api/agent/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {}));
+          return;
+        }
+        if (t.closest('#bot-dc-delete-images-btn')) {
+          pendingBotMedia = null;
+          state.botMessages = (state.botMessages || []).map((m) => ({ ...m, media: null }));
+          state.botSessions = (state.botSessions || []).map((s) => ({ ...s, messages: (s.messages || []).map((m) => ({ ...m, media: null })) }));
+          saveState(); showToast('Image & video attachments cleared from chats'); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+        }
+        if (t.closest('#bot-dc-export-btn')) {
+          const meObj = getCurrentUser();
+          const exportPayload = { exportedAt: new Date().toISOString(), user: meObj ? { name: meObj.name, username: meObj.username, email: meObj.email } : null, settings: state.spiciSettings, botSessions: state.botSessions, knowledgeVault: state.knowledgeVault, agentMemory: state.agentMemory };
+          const blob = new Blob([JSON.stringify(exportPayload, null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a'); a.href = url; a.download = 'spici-account-export.json'; document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          showToast('Account data exported as JSON'); return;
+        }
+        if (t.closest('#bot-dc-clear-cache-btn')) {
+          state.botHistorySearch = ''; state.botSettingsSearch = '';
+          saveState(); showToast('Local application cache cleared!'); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+        }
+        if (state.botProfileMenuOpen && !t.closest('#grok-profile-menu') && !t.closest('#bot-profile-menu-btn')) {
+          state.botProfileMenuOpen = false; renderBotView(); if (window.lucide) window.lucide.createIcons();
+        }
+        if (state.botAppMenuOpen && !t.closest('#grok-app-menu') && !t.closest('#bot-app-switcher-btn')) {
+          state.botAppMenuOpen = false; renderBotView(); if (window.lucide) window.lucide.createIcons();
+        }
         if (t.closest('#bot-history-btn')) { state.botHistoryOpen = !state.botHistoryOpen; if (state.botHistoryOpen) state.botPanelOpen = false; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
-        if (t.closest('#bot-settings-btn') || t.closest('#bot-toggle-panel-btn')) { state.botPanelOpen = !state.botPanelOpen; if (state.botPanelOpen) state.botHistoryOpen = false; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
+        if (t.closest('#bot-settings-btn') || t.closest('#bot-toggle-panel-btn')) {
+          state.botPanelOpen = !(state.botPanelOpen && state.botRightTab === 'bots');
+          state.botRightTab = 'bots';
+          if (state.botPanelOpen) state.botHistoryOpen = false;
+          saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+        }
         if (t.closest('#bot-settings-close-btn')) { state.botPanelOpen = false; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
         if (t.closest('#bot-temp-toggle-btn')) {
           state.botTempMode = !state.botTempMode;
+          state.botPanelOpen = false;
+          state.botProjectViewOpen = false;
           if (state.botTempMode) { state.botMessages = []; state.activeBotSessionId = null; }
           saveState();
-          showToast(state.botTempMode ? 'Temporary Chat on (messages will not be saved)' : 'Temporary Chat off');
-          renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+          showToast(state.botTempMode ? 'Private Incognito Chat on (messages will not be saved)' : 'Private Incognito Chat off');
+          renderBotView(); if (window.lucide) window.lucide.createIcons();
+          const inpEl = document.getElementById('bot-prompt-input'); if (inpEl) inpEl.focus();
+          return;
         }
         if (t.closest('#bot-new-chat-btn') || t.closest('#bot-top-new-chat-btn') || t.closest('#bot-clear-chat-btn')) {
-          state.botMessages = []; state.activeBotSessionId = null; state.botTempMode = false; state.botHistoryOpen = false; pendingBotMedia = null;
-          saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+          state.botMessages = [];
+          state.activeBotSessionId = null;
+          state.botTempMode = false;
+          state.botPanelOpen = false;
+          state.botProjectViewOpen = false;
+          state.botHistoryOpen = false;
+          state.botProfileMenuOpen = false;
+          state.botAppMenuOpen = false;
+          state.botSettingsOpen = false;
+          state.botHelpOpen = false;
+          state.botUpgradeOpen = false;
+          pendingBotMedia = null;
+          saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          const inpEl = document.getElementById('bot-prompt-input'); if (inpEl) inpEl.focus();
+          return;
         }
         const loadSessBtn = t.closest('[data-load-session]');
         if (loadSessBtn) {
           const s = (state.botSessions || []).find((x) => x.id === loadSessBtn.dataset.loadSession);
-          if (s) { state.activeBotSessionId = s.id; state.botMessages = structuredClone(s.messages || []); state.botTempMode = false; state.botHistoryOpen = false; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); }
+          if (s) {
+            state.activeBotSessionId = s.id;
+            state.botMessages = structuredClone(s.messages || []);
+            state.botTempMode = false;
+            state.botPanelOpen = false;
+            state.botProjectViewOpen = false;
+            state.botHistoryOpen = false;
+            state.botProfileMenuOpen = false;
+            state.botAppMenuOpen = false;
+            saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          }
           return;
         }
         const delSessBtn = t.closest('[data-delete-session]');
@@ -3225,12 +4553,31 @@
           const id = delSessBtn.dataset.deleteSession;
           state.botSessions = (state.botSessions || []).filter((x) => x.id !== id);
           if (state.activeBotSessionId === id) { state.activeBotSessionId = null; state.botMessages = []; }
-          saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+          saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          if (getCurrentUser()) {
+            spiciApi(`/api/agent/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' })
+              .then((d) => { if (Array.isArray(d.sessions)) { state.botSessions = d.sessions; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); } })
+              .catch(() => {});
+          }
+          return;
         }
         const voiceGenderBtn = t.closest('[data-voice-gender]');
         if (voiceGenderBtn) {
-          state.aiConfig.voiceGender = voiceGenderBtn.dataset.voiceGender;
-          saveState(); showToast(state.aiConfig.voiceGender === 'female' ? 'Female voice selected' : 'Male voice selected'); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+          if (!state.aiConfig) state.aiConfig = structuredClone(INITIAL_STATE.aiConfig);
+          const chosenGender = voiceGenderBtn.dataset.voiceGender === 'male' ? 'male' : 'female';
+          const vLang = state.aiConfig.voiceLang || 'en-IN';
+          state.aiConfig.voiceGender = chosenGender;
+          saveState();
+          renderBotView(); if (window.lucide) window.lucide.createIcons();
+          const matchedV = pickSweetFemaleVoice(vLang);
+          const sampleByLang = {
+            'te-IN': chosenGender === 'male' ? 'నమస్తే! నేను మీ స్పైసీ మేల్ వాయిస్.' : 'నమస్తే! నేను మీ స్పైసీ ఫీమేల్ వాయిస్.',
+            'hi-IN': chosenGender === 'male' ? 'नमस्ते! मैं आपका स्पाइसी मेल वॉइस हूँ।' : 'नमस्ते! मैं आपकी स्पाइसी फीमेल वॉइस हूँ।'
+          };
+          const previewLine = sampleByLang[vLang] || `Namaste! This is your Spici ${chosenGender === 'male' ? 'Male' : 'Female'} voice.`;
+          speakBotText(previewLine, vLang);
+          showToast(`${chosenGender === 'male' ? 'Male' : 'Female'} voice saved${matchedV ? ` (${matchedV.name})` : ''}!`);
+          return;
         }
         if (t.closest('#bot-auto-speak-btn')) { state.aiConfig.autoSpeak = !state.aiConfig.autoSpeak; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
         const botLangBtn = t.closest('[data-bot-lang]');
@@ -3238,19 +4585,73 @@
         if (t.closest('#bot-voice-btn')) { toggleBotVoice(false); return; }
         if (t.closest('#bot-live-voice-btn')) { if (spiciVoiceMode) stopSpiciVoiceMode(); else startSpiciVoiceMode(); return; }
         if (t.closest('#bot-voice-mode-mic-btn')) { toggleBotVoice(true); return; }
-        if (t.closest('#bot-voice-mode-test-btn') || t.closest('#bot-settings-voice-test-btn')) { speakBotText('Namaste! Welcome to Spici Voice Mode. Ask me anything.', (state.aiConfig && state.aiConfig.voiceLang) || 'en-IN'); return; }
+        if (t.closest('#bot-voice-mode-test-btn') || t.closest('#bot-settings-voice-test-btn')) {
+          const vLang = (state.aiConfig && state.aiConfig.voiceLang) || 'en-IN';
+          const vGender = (state.aiConfig && state.aiConfig.voiceGender) || 'female';
+          const sampleByLang = {
+            'te-IN': vGender === 'male' ? 'నమస్తే! నేను మీ స్పైసీ మేల్ వాయిస్ అసిస్టెంట్. ఏదైనా అడగండి.' : 'నమస్తే! నేను మీ స్పైసీ ఫీమేల్ వాయిస్ అసిస్టెంట్. ఏదైనా అడగండి.',
+            'hi-IN': vGender === 'male' ? 'नमस्ते! मैं आपका स्पाइसी मेल वॉइस असिस्टेंट हूँ।' : 'नमस्ते! मैं आपकी स्पाइसी फीमेल वॉइस असिस्टेंट हूँ।'
+          };
+          const testLine = sampleByLang[vLang] || `Namaste! This is your Spici ${vGender === 'male' ? 'Male' : 'Female'} voice speaking clearly.`;
+          speakBotText(testLine, vLang);
+          showToast(`Testing ${vGender === 'male' ? 'Male' : 'Female'} voice (${vLang})`);
+          return;
+        }
         if (t.closest('#bot-voice-mode-end-btn')) { stopSpiciVoiceMode(); return; }
         if (t.closest('#bot-upload-media-btn')) { const mi = document.getElementById('bot-media-input'); if (mi) mi.click(); return; }
         if (t.closest('#bot-clear-media-btn')) { pendingBotMedia = null; renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
         const botSampleBtn = t.closest('[data-bot-sample]');
-        if (botSampleBtn) { const inp = document.getElementById('bot-prompt-input'); if (inp) { inp.value = botSampleBtn.dataset.botSample; inp.focus(); } return; }
+        if (botSampleBtn) {
+          const inp = document.getElementById('bot-prompt-input');
+          if (inp) { inp.value = botSampleBtn.dataset.botSample; syncBotComposerActionButtons(); inp.focus(); }
+          return;
+        }
         const speakBtn = t.closest('[data-speak-msg]');
         if (speakBtn) { const m = state.botMessages[Number(speakBtn.dataset.speakMsg)]; if (m) speakBotText(m.text); return; }
         const delKvBtn = t.closest('[data-delete-kv]');
-        if (delKvBtn) { state.knowledgeVault = state.knowledgeVault.filter((k) => k.id !== delKvBtn.dataset.deleteKv); saveState(); showToast('Vault note removed'); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
+        if (delKvBtn) {
+          const kvId = delKvBtn.dataset.deleteKv;
+          if (getCurrentUser()) {
+            try {
+              const d = await spiciApi(`/api/agent/vault/${encodeURIComponent(kvId)}`, { method: 'DELETE' });
+              if (Array.isArray(d.vault)) state.knowledgeVault = d.vault;
+              saveState(); showToast('Vault note removed'); renderBotView(); if (window.lucide) window.lucide.createIcons();
+            } catch (err) { showToast(err.message || 'Could not remove note.', 'error'); }
+          } else {
+            state.knowledgeVault = state.knowledgeVault.filter((k) => k.id !== kvId);
+            saveState(); showToast('Vault note removed'); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          }
+          return;
+        }
+        const delMemBtn = t.closest('[data-delete-memory]');
+        if (delMemBtn) {
+          const memId = delMemBtn.dataset.deleteMemory;
+          state.agentMemory = (state.agentMemory || []).filter((m) => m.id !== memId);
+          saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          if (getCurrentUser()) {
+            spiciApi(`/api/agent/memory/${encodeURIComponent(memId)}`, { method: 'DELETE' })
+              .then((d) => { if (Array.isArray(d.memory)) { state.agentMemory = d.memory; saveState(); } })
+              .catch(() => {});
+          }
+          showToast('Memory cleared');
+          return;
+        }
         const askSpiciBtn = t.closest('[data-ask-spici-post]');
         if (askSpiciBtn) {
           const p = state.posts.find((x) => x.id === askSpiciBtn.dataset.askSpiciPost); if (!p) return;
+          if (getCurrentUser()) {
+            try {
+              askSpiciBtn.disabled = true;
+              showToast('Spici AI Agent is thinking...');
+              const data = await spiciApi(`/api/posts/${encodeURIComponent(p.id)}/ask-spici`, { method: 'POST', body: { prompt: p.text } });
+              applyServerSnapshot(data.state);
+              saveState(); showToast('Spici AI replied!'); renderAll();
+              if (!document.getElementById('post-modal').classList.contains('hidden')) openPostModal(p.id);
+              return;
+            } catch (err) {
+              askSpiciBtn.disabled = false;
+            }
+          }
           const res = generateSpiciBotReply(p.text, null, p);
           p.comments.push({ id: 'c-ai-' + Date.now(), authorId: 'spici_ai', text: res.text + (res.sources.length ? ` [Sources: ${res.sources.join(', ')}]` : ''), time: 'now' });
           saveState(); showToast('Spici Bot replied!'); renderAll();
@@ -3260,17 +4661,130 @@
       });
 
       document.addEventListener('input', (e) => {
-        if (e.target && e.target.id === 'bot-history-search') {
+        if (!e.target) return;
+        if (e.target.id === 'bot-prompt-input') {
+          syncBotComposerActionButtons();
+          return;
+        }
+        if (e.target.id === 'bot-history-search') {
           state.botHistorySearch = e.target.value;
           const cur = e.target.selectionStart || 0;
-          renderBotView();
-          if (window.lucide) window.lucide.createIcons();
+          renderBotView(); if (window.lucide) window.lucide.createIcons();
           const el = document.getElementById('bot-history-search');
           if (el) { el.focus(); try { el.setSelectionRange(cur, cur); } catch (err) {} }
+          return;
+        }
+        if (e.target.id === 'bot-settings-search-input') {
+          state.botSettingsSearch = e.target.value;
+          const cur = e.target.selectionStart || 0;
+          renderBotView(); if (window.lucide) window.lucide.createIcons();
+          const el = document.getElementById('bot-settings-search-input');
+          if (el) { el.focus(); try { el.setSelectionRange(cur, cur); } catch (err) {} }
+          return;
+        }
+        if (e.target.id === 'bot-apps-search') {
+          if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
+          state.spiciSettings.connectApps.search = e.target.value;
+          const cur = e.target.selectionStart || 0;
+          renderBotView(); if (window.lucide) window.lucide.createIcons();
+          const el = document.getElementById('bot-apps-search');
+          if (el) { el.focus(); try { el.setSelectionRange(cur, cur); } catch (err) {} }
+          return;
+        }
+        if (e.target.id === 'bot-auto-search') {
+          if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
+          state.spiciSettings.automations.search = e.target.value;
+          const cur = e.target.selectionStart || 0;
+          renderBotView(); if (window.lucide) window.lucide.createIcons();
+          const el = document.getElementById('bot-auto-search');
+          if (el) { el.focus(); try { el.setSelectionRange(cur, cur); } catch (err) {} }
+          return;
+        }
+        if (e.target.id === 'bot-set-custom-prompt') {
+          if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
+          state.spiciSettings.customize.customPrompt = e.target.value;
+          saveState();
+          return;
+        }
+        if (e.target.id === 'bot-set-voice-speed') {
+          if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
+          state.spiciSettings.behavior.voiceSpeed = Number(e.target.value) || 1.03;
+          saveState();
+          const labelSpan = e.target.previousElementSibling && e.target.previousElementSibling.lastElementChild;
+          if (labelSpan) labelSpan.textContent = `${Number(state.spiciSettings.behavior.voiceSpeed).toFixed(2)}x`;
         }
       });
 
       document.addEventListener('change', (e) => {
+        if (!e.target) return;
+        if (e.target.id === 'bot-model-select') {
+          state.aiConfig.modelMode = e.target.value || 'auto';
+          saveState();
+          renderBotView(); if (window.lucide) window.lucide.createIcons();
+          const modeLabelMap = { auto: 'Auto', smooth: 'Smooth', medium: 'Medium', extreme: 'Extreme' };
+          showToast(`AI Mode: ${modeLabelMap[state.aiConfig.modelMode] || state.aiConfig.modelMode}`);
+          return;
+        }
+        if (e.target.id === 'bot-voice-overlay-lang' || e.target.id === 'bot-mic-lang-select') {
+          state.aiConfig.voiceLang = e.target.value || 'en-IN';
+          saveState();
+          renderBotView(); if (window.lucide) window.lucide.createIcons();
+          if (spiciVoiceMode && isBotListening) {
+            try { if (speechRec) speechRec.stop(); } catch (err) {}
+            setTimeout(() => toggleBotVoice(true), 180);
+          }
+          showToast(`Voice language: ${state.aiConfig.voiceLang}`);
+          return;
+        }
+        if (e.target.id === 'bot-set-dob') {
+          if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
+          state.spiciSettings.account.dob = e.target.value || '';
+          saveState(); showToast('Date of birth saved');
+          return;
+        }
+        if (e.target.id === 'bot-set-app-lang') {
+          if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
+          state.spiciSettings.account.appLanguage = e.target.value || 'en-IN';
+          state.aiConfig.voiceLang = state.spiciSettings.account.appLanguage;
+          saveState(); showToast('App & voice language preference updated');
+          return;
+        }
+        if (e.target.id === 'bot-set-personality') {
+          if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
+          state.spiciSettings.behavior.personality = e.target.value || 'Warm & Wise';
+          saveState(); showToast(`Personality set to ${state.spiciSettings.behavior.personality}`);
+          return;
+        }
+        if (e.target.id === 'bot-skill-doc-input') {
+          const f = e.target.files && e.target.files[0]; if (!f) return;
+          if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
+          const ext = (f.name.split('.').pop() || '').toLowerCase();
+          if (['txt', 'md', 'csv', 'json'].includes(ext)) {
+            const r = new FileReader();
+            r.onload = () => {
+              const snippet = String(r.result || '').trim().slice(0, 600);
+              state.spiciSettings.skills.list.unshift({
+                id: 'sk-' + Date.now(),
+                name: f.name.replace(/\.[^.]+$/, ''),
+                category: 'Uploaded Doc',
+                instructions: snippet || `Use attached document "${f.name}" as reference skill.`,
+                enabled: true
+              });
+              saveState(); showToast(`Skill added from "${f.name}"`); renderBotView(); if (window.lucide) window.lucide.createIcons();
+            };
+            r.readAsText(f);
+          } else {
+            state.spiciSettings.skills.list.unshift({
+              id: 'sk-' + Date.now(),
+              name: f.name.replace(/\.[^.]+$/, ''),
+              category: ext.toUpperCase() || 'Doc',
+              instructions: `Apply structure & guidelines from uploaded file "${f.name}".`,
+              enabled: true
+            });
+            saveState(); showToast(`Document skill "${f.name}" attached`); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          }
+          return;
+        }
         if (e.target && e.target.id === 'bot-media-input') {
           const f = e.target.files && e.target.files[0]; if (!f) return;
           const isVid = String(f.type || '').startsWith('video/');
@@ -3286,10 +4800,20 @@
         if (e.target && e.target.id === 'bot-vault-doc-input') {
           const f = e.target.files && e.target.files[0]; if (!f) return;
           const r = new FileReader();
-          r.onload = () => {
+          r.onload = async () => {
             const txt = String(r.result || '').trim();
             if (!txt) return;
-            state.knowledgeVault.unshift({ id: 'kv-' + Date.now(), title: f.name, category: 'Scriptures', tags: f.name.replace(/\.[^.]+$/, ''), content: txt.slice(0, 1200), source: `Uploaded File: ${f.name}` });
+            const entry = { title: f.name, category: 'Spirituality', tags: f.name.replace(/\.[^.]+$/, ''), content: txt.slice(0, 4000), source: `Uploaded File: ${f.name}` };
+            if (getCurrentUser()) {
+              try {
+                const d = await spiciApi('/api/agent/vault', { method: 'POST', body: entry });
+                if (Array.isArray(d.vault)) state.knowledgeVault = d.vault;
+              } catch (err) {
+                state.knowledgeVault.unshift({ id: 'kv-' + Date.now(), ...entry });
+              }
+            } else {
+              state.knowledgeVault.unshift({ id: 'kv-' + Date.now(), ...entry });
+            }
             saveState(); showToast(`Added "${f.name}" to Knowledge Vault!`); renderBotView(); if (window.lucide) window.lucide.createIcons();
           };
           r.readAsText(f);
@@ -3298,6 +4822,61 @@
 
       // ---------- DELEGATED SUBMITS ----------
       document.addEventListener('submit', (e) => {
+        const addSkillForm = e.target.closest('#bot-add-skill-form');
+        if (addSkillForm) {
+          e.preventDefault();
+          const name = (document.getElementById('bot-skill-name')?.value || '').trim();
+          const inst = (document.getElementById('bot-skill-inst')?.value || '').trim();
+          if (!name || !inst) return;
+          if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
+          state.spiciSettings.skills.list.unshift({ id: 'sk-' + Date.now(), name, category: 'Personal', instructions: inst, enabled: true });
+          state.spiciSettings.skills.addingOpen = false;
+          saveState(); showToast(`Skill "${name}" added`); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          return;
+        }
+
+        const addAutoForm = e.target.closest('#bot-add-auto-form');
+        if (addAutoForm) {
+          e.preventDefault();
+          const title = (document.getElementById('bot-auto-title')?.value || '').trim();
+          const category = document.getElementById('bot-auto-cat-sel')?.value || 'Productivity';
+          const schedule = (document.getElementById('bot-auto-schedule')?.value || '').trim() || 'Daily';
+          const prompt = (document.getElementById('bot-auto-prompt')?.value || '').trim();
+          if (!title || !prompt) return;
+          if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
+          state.spiciSettings.automations.list.unshift({ id: 'auto-' + Date.now(), title, category, schedule, prompt, enabled: true });
+          state.spiciSettings.automations.addingOpen = false;
+          saveState(); showToast(`Automation "${title}" saved`); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          return;
+        }
+
+        const feedbackForm = e.target.closest('#bot-help-feedback-form');
+        if (feedbackForm) {
+          e.preventDefault();
+          const fb = (document.getElementById('bot-help-feedback-text')?.value || '').trim();
+          if (!fb) return;
+          state.botHelpOpen = false;
+          saveState(); showToast('Feedback sent to Spici R&D team — thank you!'); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          return;
+        }
+
+        const projForm = e.target.closest('#bot-new-project-form');
+        if (projForm) {
+          e.preventDefault();
+          const pInp = document.getElementById('bot-new-project-input');
+          const name = pInp ? pInp.value.trim() : '';
+          if (!name) return;
+          if (!Array.isArray(state.botProjects)) state.botProjects = [];
+          const proj = { id: 'proj-' + Date.now(), name };
+          state.botProjects.unshift(proj);
+          state.activeBotProjectId = proj.id;
+          state.botNewProjectOpen = false;
+          state.botProjectViewOpen = true;
+          state.botPanelOpen = false;
+          saveState(); showToast(`Project "${name}" opened`); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          return;
+        }
+
         const botForm = e.target.closest('#bot-chat-form');
         if (botForm) {
           e.preventDefault();
@@ -3308,7 +4887,7 @@
           // Quick @action mentions inside Spici Bot
           const low = txt.toLowerCase();
           if (low === '@vault' || low === '@config') {
-            state.botPanelOpen = true; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+            state.botPanelOpen = true; state.botProjectViewOpen = false; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
           }
           if (low === '@clear' || low === '@reset') {
             state.botMessages = []; pendingBotMedia = null; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
@@ -3319,9 +4898,134 @@
           }
 
           const mediaCopy = pendingBotMedia ? { ...pendingBotMedia } : null;
+          const prevHistory = (state.botMessages || []).slice(-12).map((m) => ({ role: m.role, text: m.text }));
           const userMsg = { id: 'bm-u-' + Date.now(), role: 'user', text: txt || `Uploaded ${mediaCopy.type}: ${mediaCopy.name}`, media: mediaCopy, time: 'Now' };
           state.botMessages.push(userMsg);
           pendingBotMedia = null;
+          if (inp) inp.value = '';
+          syncBotComposerActionButtons();
+
+          const me = getCurrentUser();
+          if (me) {
+            if (!state.botTempMode && !state.activeBotSessionId) {
+              state.activeBotSessionId = 'bs-' + Date.now();
+            }
+            if (spiciVoiceMode) isBotThinking = true;
+            const msgId = 'bm-b-' + Date.now();
+            const botMsg = { id: msgId, role: 'bot', text: '', statusText: 'Connecting to Spici AI...', sources: [], steps: [], actionsTaken: [], time: 'Now' };
+            state.botMessages.push(botMsg);
+            renderBotView(); if (window.lucide) window.lucide.createIcons();
+            const autoScrollOn = !(state.spiciSettings && state.spiciSettings.behavior && state.spiciSettings.behavior.autoScroll === false);
+            const scrollBot = () => {
+              if (!autoScrollOn) return;
+              const listEl = document.getElementById('bot-messages-list');
+              if (listEl) listEl.scrollTop = listEl.scrollHeight;
+            };
+            scrollBot();
+
+            const activeProjObj = (state.botProjects || []).find((p) => p.id === state.activeBotProjectId);
+            const cust = (state.spiciSettings && state.spiciSettings.customize) || {};
+            const beh = (state.spiciSettings && state.spiciSettings.behavior) || {};
+            const activeSkills = ((state.spiciSettings && state.spiciSettings.skills && state.spiciSettings.skills.list) || [])
+              .filter((sk) => sk.enabled)
+              .map((sk) => `${sk.name}: ${sk.instructions}`);
+            const presetDescMap = {
+              concise: 'Response style preset: Concise (short, bulleted, high-signal).',
+              formal: 'Response style preset: Formal (scholarly, precise tone).',
+              tutor: 'Response style preset: Tutor (step-by-step intuitive teaching).',
+              comprehensive: 'Response style preset: Comprehensive (deep, structured synthesis).'
+            };
+            const combinedStyleRule = [
+              (state.aiConfig && state.aiConfig.styleRule) || '',
+              beh.personality ? `Personality tone: ${beh.personality}` : '',
+              cust.preset === 'custom' && cust.customPrompt ? `Custom instructions: ${cust.customPrompt}` : (presetDescMap[cust.preset] || ''),
+              activeSkills.length ? `Active Personal Skills:\n- ${activeSkills.join('\n- ')}` : '',
+              activeProjObj ? `Active Project Focus: ${activeProjObj.name}` : ''
+            ].filter(Boolean).join('\n');
+
+            streamLangGraphAgent({
+              sessionId: state.botTempMode ? null : state.activeBotSessionId,
+              message: txt,
+              history: prevHistory,
+              media: mediaCopy && mediaCopy.type === 'image' ? mediaCopy : null,
+              modelMode: (state.aiConfig && state.aiConfig.modelMode) || 'auto',
+              styleRule: combinedStyleRule,
+              tempMode: Boolean(state.botTempMode),
+              customApiKey: (state.aiConfig && state.aiConfig.geminiKey) || '',
+              onProgress: (ev) => {
+                const target = state.botMessages.find((m) => m.id === msgId);
+                if (target && ev && ev.label) {
+                  target.statusText = ev.label;
+                  renderBotView(); if (window.lucide) window.lucide.createIcons();
+                  scrollBot();
+                }
+              }
+            }).then((payload) => {
+              isBotThinking = false;
+              const target = state.botMessages.find((m) => m.id === msgId);
+              if (target) {
+                target.statusText = '';
+                target.text = payload.reply;
+                target.sources = payload.sources || [];
+                target.steps = payload.steps || [];
+                target.actionsTaken = payload.actionsTaken || [];
+                target.modelUsed = payload.modelUsed || '';
+              }
+              if (payload.lang && state.aiConfig && spiciVoiceMode) {
+                state.aiConfig.voiceLang = payload.lang;
+              }
+              if (Array.isArray(payload.sessions)) state.botSessions = payload.sessions;
+              if (Array.isArray(payload.memory)) state.agentMemory = payload.memory;
+              if (Array.isArray(payload.vault)) state.knowledgeVault = payload.vault;
+              if (payload.state) applyServerSnapshot(payload.state);
+              if (payload.session && payload.session.id) state.activeBotSessionId = payload.session.id;
+
+              const navAction = (payload.actionsTaken || []).find((a) => a.type === 'navigate_tab' && a.tab);
+              saveState();
+              if (navAction && navAction.tab !== 'bot') {
+                state.appTab = navAction.tab;
+                saveState();
+                renderAll();
+                showToast(`Opened ${navAction.tab}`);
+              } else {
+                renderBotView(); if (window.lucide) window.lucide.createIcons();
+                scrollBot();
+              }
+              if (spiciVoiceMode || (state.aiConfig && state.aiConfig.autoSpeak)) {
+                speakBotText(payload.reply, payload.lang, () => { if (spiciVoiceMode) toggleBotVoice(true); });
+              }
+            }).catch((err) => {
+              isBotThinking = false;
+              const fallbackRes = generateSpiciBotReply(txt, mediaCopy, null);
+              const target = state.botMessages.find((m) => m.id === msgId);
+              if (target) {
+                target.statusText = '';
+                target.text = fallbackRes.text;
+                target.sources = fallbackRes.sources;
+              }
+              saveBotMessageToSession(userMsg, target);
+              saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+              scrollBot();
+              showToast('Used offline fallback: ' + (err.message || 'network issue'), 'error');
+              if (spiciVoiceMode) {
+                speakBotText(fallbackRes.text, fallbackRes.lang, () => { if (spiciVoiceMode) toggleBotVoice(true); });
+              }
+            });
+            return;
+          }
+
+          const greetPrefixForLang = (lCode) => {
+            if (lCode === 'te-IN') return 'నమస్తే! మీరు ఎలా ఉన్నారు?\n\n';
+            if (lCode === 'hi-IN') return 'नमस्ते! आप कैसे हैं?\n\n';
+            return 'Namaste! How are you?\n\n';
+          };
+          const ensureFirstTurnGreeting = (replyTxt, lCode) => {
+            if (prevHistory.length > 0) return replyTxt;
+            const lowR = String(replyTxt || '').toLowerCase();
+            if (/how are you|ఎలా ఉన్నారు|कैसे हैं/.test(lowR)) return replyTxt;
+            return greetPrefixForLang(lCode) + replyTxt;
+          };
+
           const fallbackRes = generateSpiciBotReply(txt, mediaCopy, null);
           const hasLiveKey = state.aiConfig && state.aiConfig.geminiKey && state.aiConfig.geminiKey.trim() && (mediaCopy || (evalSimpleMath(txt) === null && checkConversationalOrMoralIntent(txt, fallbackRes.lang) === null && lookupInstantFact(txt) === null));
           const needsLiveLookup = hasLiveKey || (!fallbackRes.matched && !mediaCopy);
@@ -3334,19 +5038,21 @@
               ? askLiveGeminiIfConfigured(txt, mediaCopy, fallbackRes)
               : fetchWikipediaSummary(txt, fallbackRes.lang).then((w) => w || fallbackRes);
             resolver.then((res) => {
+              const finalTxt = ensureFirstTurnGreeting(res.text, res.lang || fallbackRes.lang);
               const target = state.botMessages.find((m) => m.id === msgId);
-              if (target) { target.text = res.text; target.sources = res.sources; }
+              if (target) { target.text = finalTxt; target.sources = res.sources; }
               saveBotMessageToSession(userMsg, target);
               saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
               const listEl = document.getElementById('bot-messages-list');
               if (listEl) listEl.scrollTop = listEl.scrollHeight;
               if (spiciVoiceMode || (state.aiConfig && state.aiConfig.autoSpeak)) {
-                speakBotText(res.text, res.lang, () => { if (spiciVoiceMode) toggleBotVoice(true); });
+                speakBotText(finalTxt, res.lang || fallbackRes.lang, () => { if (spiciVoiceMode) toggleBotVoice(true); });
               }
             });
             return;
           }
-          const botMsg = { id: 'bm-b-' + Date.now(), role: 'bot', text: fallbackRes.text, sources: fallbackRes.sources, time: 'Now' };
+          const finalTxt = ensureFirstTurnGreeting(fallbackRes.text, fallbackRes.lang);
+          const botMsg = { id: 'bm-b-' + Date.now(), role: 'bot', text: finalTxt, sources: fallbackRes.sources, time: 'Now' };
           state.botMessages.push(botMsg);
           saveBotMessageToSession(userMsg, botMsg);
           saveState();
@@ -3355,7 +5061,7 @@
           const listEl = document.getElementById('bot-messages-list');
           if (listEl) listEl.scrollTop = listEl.scrollHeight;
           if (spiciVoiceMode || (state.aiConfig && state.aiConfig.autoSpeak)) {
-            speakBotText(fallbackRes.text, fallbackRes.lang, () => {
+            speakBotText(finalTxt, fallbackRes.lang, () => {
               if (spiciVoiceMode) toggleBotVoice(true);
             });
           }
@@ -3384,8 +5090,20 @@
           const content = document.getElementById('kv-content').value.trim();
           const source = document.getElementById('kv-source').value.trim() || 'Spici Founder Vault';
           if (!title || !content) return;
-          state.knowledgeVault.unshift({ id: 'kv-' + Date.now(), title, category, tags, content, source });
-          saveState(); showToast('Added to Knowledge Vault!'); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          if (getCurrentUser()) {
+            spiciApi('/api/agent/vault', { method: 'POST', body: { title, category, tags, content, source } })
+              .then((d) => {
+                if (Array.isArray(d.vault)) state.knowledgeVault = d.vault;
+                saveState(); showToast('Saved to Knowledge Vault!'); renderBotView(); if (window.lucide) window.lucide.createIcons();
+              })
+              .catch(() => {
+                state.knowledgeVault.unshift({ id: 'kv-' + Date.now(), title, category, tags, content, source });
+                saveState(); showToast('Added to Knowledge Vault!'); renderBotView(); if (window.lucide) window.lucide.createIcons();
+              });
+          } else {
+            state.knowledgeVault.unshift({ id: 'kv-' + Date.now(), title, category, tags, content, source });
+            saveState(); showToast('Added to Knowledge Vault!'); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          }
           return;
         }
         // DM Send (Q26)
@@ -3454,10 +5172,15 @@
           .then(async (data) => {
             applyServerSnapshot(data.state);
             if (/@spici\b/i.test(text)) {
-              const aiReply = generateSpiciBotReply(text, null, p);
-              const aiText = aiReply.text + (aiReply.sources.length ? ` [Sources: ${aiReply.sources.join(', ')}]` : '');
-              const d2 = await spiciApi(`/api/posts/${encodeURIComponent(postId)}/comment`, { method: 'POST', body: { text: aiText, asAi: true } });
-              applyServerSnapshot(d2.state);
+              try {
+                const d2 = await spiciApi(`/api/posts/${encodeURIComponent(postId)}/ask-spici`, { method: 'POST', body: { prompt: text } });
+                applyServerSnapshot(d2.state);
+              } catch {
+                const aiReply = generateSpiciBotReply(text, null, p);
+                const aiText = aiReply.text + (aiReply.sources.length ? ` [Sources: ${aiReply.sources.join(', ')}]` : '');
+                const d2 = await spiciApi(`/api/posts/${encodeURIComponent(postId)}/comment`, { method: 'POST', body: { text: aiText, asAi: true } });
+                applyServerSnapshot(d2.state);
+              }
             }
             input.value = '';
             saveState(); renderAll();

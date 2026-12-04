@@ -46,7 +46,7 @@ app.use('/flags', express.static(path.join(__dirname, 'node_modules/flag-icons/f
   maxAge: '7d'
 }));
 app.use(express.static(path.join(__dirname), {
-  index: 'spici-merged.html',
+  index: 'index.html',
   extensions: ['html'],
   setHeaders(res, filePath) {
     if (/\.(html|js|css)$/i.test(filePath)) {

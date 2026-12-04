@@ -1,0 +1,957 @@
+/**
+ * Spici AI Agent (LangGraph + Gemini 4 Hydrogen / 3.5 Flash Lite)
+ * Stateful cyclic agent with persistent DB memory, Knowledge Vault RAG,
+ * community DB search, Wikipedia verification, math, and in-app actions.
+ */
+const { Annotation, StateGraph, START, END } = require('@langchain/langgraph');
+const {
+  SystemMessage,
+  HumanMessage,
+  AIMessage,
+  ToolMessage
+} = require('@langchain/core/messages');
+const { tool } = require('@langchain/core/tools');
+const { ChatGoogleGenerativeAI } = require('@langchain/google-genai');
+const { z } = require('zod');
+const db = require('./db');
+const realtime = require('./realtime');
+const spiciBot = require('./spiciBot');
+
+const MODEL_CATALOG = [
+  { id: 'auto', label: 'Auto', badge: 'Adaptive' },
+  { id: 'smooth', label: 'Smooth', badge: 'Fast' },
+  { id: 'medium', label: 'Medium', badge: 'Balanced' },
+  { id: 'extreme', label: 'Extreme', badge: 'Deep' }
+];
+
+const MODEL_MODE_MAP = {
+  smooth: 'gemini-3.5-flash-lite',
+  medium: 'gemini-3-flash-preview',
+  extreme: 'gemini-4-hydrogen'
+};
+
+function toPublicModelTier(modelName) {
+  const m = String(modelName || '').toLowerCase();
+  if (m.includes('flash-lite') || m === 'smooth') return 'Smooth';
+  if (m.includes('hydrogen') || m === 'extreme') return 'Extreme';
+  if (m.includes('flash') || m === 'medium') return 'Medium';
+  return 'Spici AI';
+}
+
+const FALLBACK_CHAIN = [
+  'gemini-3-flash-preview',
+  'gemini-3.5-flash-lite',
+  'gemini-4-hydrogen'
+];
+
+function extractMessageText(content) {
+  if (typeof content === 'string') return content.trim();
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => {
+        if (typeof part === 'string') return part;
+        if (part && typeof part.text === 'string') return part.text;
+        return '';
+      })
+      .join('')
+      .trim();
+  }
+  if (content && typeof content.text === 'string') return content.text.trim();
+  return '';
+}
+
+function detectLanguage(text) {
+  const s = String(text || '');
+  // Explicit spoken/typed language switch requests (e.g. "talk in Telugu", "Telugu lo matladu")
+  if (/\b(?:speak|talk|reply|answer|chat|explain|say|write)\s+(?:to\s+me\s+)?in\s+telugu\b|\btelugu\s+lo\s+(?:matladu|cheppu|chepandi|cheppandi)\b/i.test(s)) return 'te-IN';
+  if (/\b(?:speak|talk|reply|answer|chat|explain|say|write)\s+(?:to\s+me\s+)?in\s+hindi\b|\bhindi\s+me(?:in)?\s+(?:bolo|batao|baat)\b/i.test(s)) return 'hi-IN';
+  if (/\b(?:speak|talk|reply|answer|chat|explain|say|write)\s+(?:to\s+me\s+)?in\s+tamil\b/i.test(s)) return 'ta-IN';
+  if (/\b(?:speak|talk|reply|answer|chat|explain|say|write)\s+(?:to\s+me\s+)?in\s+kannada\b/i.test(s)) return 'kn-IN';
+  if (/\b(?:speak|talk|reply|answer|chat|explain|say|write)\s+(?:to\s+me\s+)?in\s+malayalam\b/i.test(s)) return 'ml-IN';
+  if (/\b(?:speak|talk|reply|answer|chat|explain|say|write)\s+(?:to\s+me\s+)?in\s+bengali\b/i.test(s)) return 'bn-IN';
+  if (/\b(?:speak|talk|reply|answer|chat|explain|say|write)\s+(?:to\s+me\s+)?in\s+marathi\b/i.test(s)) return 'mr-IN';
+  if (/\b(?:speak|talk|reply|answer|chat|explain|say|write)\s+(?:to\s+me\s+)?in\s+gujarati\b/i.test(s)) return 'gu-IN';
+  if (/\b(?:speak|talk|reply|answer|chat|explain|say|write)\s+(?:to\s+me\s+)?in\s+english\b/i.test(s)) return 'en-IN';
+  if (/[\u0C00-\u0C7F]/.test(s)) return 'te-IN';
+  if (/[\u0900-\u097F]/.test(s)) return 'hi-IN';
+  if (/[\u0B80-\u0BFF]/.test(s)) return 'ta-IN';
+  if (/[\u0C80-\u0CFF]/.test(s)) return 'kn-IN';
+  if (/[\u0D00-\u0D7F]/.test(s)) return 'ml-IN';
+  if (/[\u0980-\u09FF]/.test(s)) return 'bn-IN';
+  if (/[\u0400-\u04FF]/.test(s)) return 'ru-RU';
+  if (/[\u0600-\u06FF]/.test(s)) return 'ar-SA';
+  if (/[\u3040-\u30FF]/.test(s)) return 'ja-JP';
+  if (/[\u4E00-\u9FFF]/.test(s)) return 'zh-CN';
+  if (/\b(ela|enti|cheppu|telugu|gurinchi|manishi|enduku|avunu|kadu|naku|manam|cheyali|matladu)\b/i.test(s)) return 'te-IN';
+  if (/\b(kya|kaise|batao|hindi|kyon|bhagwan|samjhao)\b/i.test(s)) return 'hi-IN';
+  return 'en-IN';
+}
+
+function tokenizeQuery(text) {
+  const stop = new Set([
+    'the', 'is', 'are', 'was', 'were', 'am', 'be', 'been', 'do', 'does', 'did',
+    'in', 'at', 'of', 'and', 'or', 'to', 'a', 'an', 'for', 'with', 'on', 'by',
+    'how', 'what', 'when', 'where', 'who', 'why', 'this', 'that', 'me', 'my',
+    'you', 'your', 'can', 'could', 'would', 'should', 'tell', 'explain', 'about',
+    'ela', 'enti', 'cheppu', 'gurinchi', 'kya', 'kaise', 'batao'
+  ]);
+  return String(text || '')
+    .toLowerCase()
+    .replace(/@spici\b/gi, ' ')
+    .split(/[\s,.;:!?'"()/#\-]+/)
+    .filter((w) => w && !stop.has(w) && (/^[a-z0-9_]+$/.test(w) ? w.length >= 2 : w.length >= 2));
+}
+
+function scoreMatch(tokens, fields) {
+  let score = 0;
+  for (const tok of tokens) {
+    for (const [text, weight] of fields) {
+      if (String(text || '').toLowerCase().includes(tok)) {
+        score += weight;
+      }
+    }
+  }
+  return score;
+}
+
+function chooseAutoModel(queryText, hasMedia, networkProfile = null, styleRule = '') {
+  const net = networkProfile && typeof networkProfile === 'object' ? networkProfile : {};
+  const eff = String(net.effectiveType || '').toLowerCase();
+  const downlink = Number(net.downlink || 0);
+  const isSlowNet = Boolean(net.saveData) || eff === 'slow-2g' || eff === '2g' || (downlink > 0 && downlink < 1.5);
+
+  const q = String(queryText || '').trim();
+  const isSimpleGreetingOrMath =
+    !hasMedia &&
+    q.length <= 28 &&
+    (/^(hi|hello|hey|namaste|నమస్తే|హాయ్|नमस्ते|thanks|thank you)[!.\s]*$/i.test(q) || /^[\d.\s+\-*/%()=?]+$/.test(q));
+
+  // If internet speed is constrained or trivial lookup, route to Smooth (Flash Lite)
+  if (isSlowNet || isSimpleGreetingOrMath) {
+    return 'gemini-3.5-flash-lite';
+  }
+
+  // Escalate to Extreme (Hydrogen) for coding, project building, multi-step architecture, or deep synthesis
+  const isComplexOrCoding =
+    Boolean(hasMedia) ||
+    q.length >= 220 ||
+    /\b(code|coding|script|function|debug|bug|api|sql|react|node|python|javascript|typescript|create a project|new project|architecture|compare deeply|research paper|prove|derive|algorithm)\b/i.test(q) ||
+    /```/.test(q) ||
+    /కోడ్|ప్రాజెక్ట్|రిసెర్చ్/i.test(q) ||
+    /extreme|comprehensive/i.test(String(styleRule || ''));
+
+  if (isComplexOrCoding) {
+    return 'gemini-4-hydrogen';
+  }
+
+  // Default Auto tier runs at Medium level (fast, real-time, accurate)
+  return 'gemini-3-flash-preview';
+}
+
+function buildModelOrder(modelMode, queryText, hasMedia, networkProfile = null, styleRule = '') {
+  const mode = String(modelMode || 'auto').trim().toLowerCase();
+  const mapped = MODEL_MODE_MAP[mode];
+  const preferred = mode === 'auto'
+    ? chooseAutoModel(queryText, hasMedia, networkProfile, styleRule)
+    : (mapped || mode);
+  return [preferred, ...FALLBACK_CHAIN.filter((m) => m !== preferred)];
+}
+
+function formatStepLabel(toolName, args) {
+  const q = args && (args.query || args.title || args.memoryKey || args.expression || args.tab || '');
+  const shortQ = String(q).slice(0, 42);
+  switch (toolName) {
+    case 'search_knowledge_vault':
+      return `Knowledge Vault: "${shortQ}"`;
+    case 'search_spici_community':
+      return `Community Search: "${shortQ}"`;
+    case 'web_wikipedia_research':
+      return `Live Research: "${shortQ}"`;
+    case 'get_my_workspace':
+      return 'Reading Your Workspace';
+    case 'save_user_memory':
+      return `Remembered: ${shortQ}`;
+    case 'create_spici_draft':
+      return 'Saved Private Draft';
+    case 'publish_spici_post':
+      return 'Published Feed Post';
+    case 'save_to_knowledge_vault':
+      return `Added Vault Note: "${shortQ}"`;
+    case 'calculate_math':
+      return `Calculated: ${shortQ}`;
+    case 'open_spici_tab':
+      return `Open Tab: ${shortQ}`;
+    default:
+      return toolName;
+  }
+}
+
+function createAgentTools({ user, contextOut }) {
+  const userId = user ? user.uuid : null;
+
+  const searchKnowledgeVault = tool(
+    async ({ query }) => {
+      const tokens = tokenizeQuery(query);
+      const dbVault = await db.getKnowledgeVault(userId);
+      const combined = [
+        ...dbVault.map((k) => ({
+          title: k.title,
+          category: k.category,
+          tags: k.tags || '',
+          content: k.content,
+          contentTe: k.contentTe || '',
+          contentHi: k.contentHi || '',
+          source: k.source || 'Spici Knowledge Vault'
+        })),
+        ...spiciBot.VAULT.map((v) => ({
+          title: v.source,
+          category: 'Dharma x Science',
+          tags: (v.tags || []).join(', '),
+          content: v.casual,
+          contentTe: v.te || '',
+          contentHi: '',
+          source: v.source
+        }))
+      ];
+
+      const scored = combined
+        .map((item) => ({
+          item,
+          score: tokens.length
+            ? scoreMatch(tokens, [
+                [item.title, 4],
+                [item.tags, 4],
+                [item.category, 2],
+                [item.content, 2],
+                [item.contentTe, 2],
+                [item.contentHi, 2]
+              ])
+            : 1
+        }))
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 5);
+
+      scored.forEach((x) => {
+        if (x.item.source && !contextOut.sources.includes(x.item.source)) {
+          contextOut.sources.push(x.item.source);
+        }
+      });
+
+      if (!scored.length) {
+        return JSON.stringify({ matches: [], note: 'No exact vault match found; consider web_wikipedia_research if factual info is needed.' });
+      }
+      return JSON.stringify({
+        matches: scored.map((s) => ({
+          title: s.item.title,
+          category: s.item.category,
+          content: s.item.content,
+          contentTe: s.item.contentTe,
+          source: s.item.source
+        }))
+      });
+    },
+    {
+      name: 'search_knowledge_vault',
+      description: 'Search Spici private Knowledge Vault (Vedas, Upanishads, Gita, Ramayana, Mahabharata, Bhagavatam, Pranayama/Neuroscience, Physics, and Founder/user uploaded documents). Call this first for spirituality, philosophy, ethics, meditation, or Spici R&D questions.',
+      schema: z.object({
+        query: z.string().describe('Keywords or question to search in the Knowledge Vault')
+      })
+    }
+  );
+
+  const searchSpiciCommunity = tool(
+    async ({ query, kind }) => {
+      const snap = await db.getFullStateSnapshot(userId);
+      const tokens = tokenizeQuery(query);
+      const targetKind = kind || 'all';
+      const results = { posts: [], blogs: [], reels: [], answeredQueries: [] };
+
+      if (targetKind === 'all' || targetKind === 'posts') {
+        results.posts = (snap.posts || [])
+          .map((p) => ({
+            p,
+            score: tokens.length ? scoreMatch(tokens, [[p.text, 3], [p.category, 2], [p.mood, 1]]) : 1
+          }))
+          .filter((x) => x.score > 0)
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 5)
+          .map(({ p }) => ({
+            id: p.id,
+            category: p.category,
+            mood: p.mood,
+            createdAt: p.createdAt,
+            text: p.text.slice(0, 260),
+            sourceUrl: p.sourceUrl || ''
+          }));
+      }
+
+      if (targetKind === 'all' || targetKind === 'blogs') {
+        results.blogs = (snap.blogs || [])
+          .map((b) => ({
+            b,
+            score: tokens.length ? scoreMatch(tokens, [[b.title, 4], [b.summary, 2], [(b.content || []).join(' '), 1]]) : 1
+          }))
+          .filter((x) => x.score > 0)
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 3)
+          .map(({ b }) => ({
+            id: b.id,
+            title: b.title,
+            category: b.category,
+            author: b.author,
+            summary: b.summary,
+            references: b.references || []
+          }));
+      }
+
+      if (targetKind === 'all' || targetKind === 'reels') {
+        results.reels = (snap.reels || [])
+          .map((r) => ({
+            r,
+            score: tokens.length ? scoreMatch(tokens, [[r.title, 4], [r.caption, 2], [r.realm, 1]]) : 1
+          }))
+          .filter((x) => x.score > 0)
+          .slice(0, 3)
+          .map(({ r }) => ({ id: r.id, title: r.title, realm: r.realm, caption: r.caption }));
+      }
+
+      if (targetKind === 'all' || targetKind === 'queries') {
+        results.answeredQueries = (snap.answeredQueries || [])
+          .map((aq) => ({
+            aq,
+            score: tokens.length ? scoreMatch(tokens, [[aq.question, 3], [aq.answer, 2], [aq.topic, 2]]) : 1
+          }))
+          .filter((x) => x.score > 0)
+          .slice(0, 3)
+          .map(({ aq }) => aq);
+      }
+
+      if (results.posts.length || results.blogs.length) {
+        contextOut.sources.push('Spici Live Community DB');
+      }
+      return JSON.stringify(results);
+    },
+    {
+      name: 'search_spici_community',
+      description: 'Search live Spici community posts, blogs, reels, and answered founder queries in the database.',
+      schema: z.object({
+        query: z.string().describe('Search topic or keywords, or empty for recent items'),
+        kind: z.enum(['all', 'posts', 'blogs', 'reels', 'queries']).optional()
+      })
+    }
+  );
+
+  const webWikipediaResearch = tool(
+    async ({ query, lang }) => {
+      const cleanQ = String(query || '').replace(/[?!.,।]+/g, ' ').trim();
+      if (!cleanQ) return JSON.stringify({ found: false });
+      const wikiLang = String(lang || 'en').split('-')[0].toLowerCase();
+
+      const tryWiki = async (wl) => {
+        const searchUrl = `https://${wl}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanQ)}&utf8=1&format=json&srlimit=2`;
+        const sResp = await fetch(searchUrl, { signal: AbortSignal.timeout(6000) });
+        if (!sResp.ok) return null;
+        const sData = await sResp.json();
+        const hits = (sData && sData.query && sData.query.search) || [];
+        if (!hits.length) return null;
+        const top = hits[0];
+        const sumUrl = `https://${wl}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(top.title)}`;
+        const sumResp = await fetch(sumUrl, { signal: AbortSignal.timeout(6000) });
+        if (!sumResp.ok) return null;
+        const sumData = await sumResp.json();
+        return {
+          found: true,
+          title: sumData.title || top.title,
+          description: sumData.description || '',
+          extract: String(sumData.extract || '').slice(0, 1200),
+          url: (sumData.content_urls && sumData.content_urls.desktop && sumData.content_urls.desktop.page) || ''
+        };
+      };
+
+      try {
+        let hit = await tryWiki(wikiLang);
+        if (!hit && wikiLang !== 'en') hit = await tryWiki('en');
+        if (hit) {
+          contextOut.sources.push(`Wikipedia: ${hit.title}`);
+          return JSON.stringify(hit);
+        }
+      } catch (err) {
+        return JSON.stringify({ found: false, error: err.message });
+      }
+      return JSON.stringify({ found: false });
+    },
+    {
+      name: 'web_wikipedia_research',
+      description: 'Look up factual scientific, historical, biographical, or general world knowledge summaries on Wikipedia.',
+      schema: z.object({
+        query: z.string().describe('Topic or entity to look up'),
+        lang: z.string().optional().describe('Language code like en, te, hi')
+      })
+    }
+  );
+
+  const calculateMath = tool(
+    async ({ expression }) => {
+      const cleaned = String(expression || '')
+        .replace(/×/g, '*')
+        .replace(/÷/g, '/')
+        .replace(/\^/g, '**')
+        .trim();
+      if (!cleaned || !/^[\d.\s+\-*/%()eE]+$/.test(cleaned)) {
+        return JSON.stringify({ error: 'Only numeric arithmetic expressions are allowed.' });
+      }
+      try {
+        const val = Function('"use strict"; return (' + cleaned + ')')();
+        if (typeof val === 'number' && Number.isFinite(val)) {
+          return JSON.stringify({ expression: cleaned, result: Number(val.toFixed(8)) });
+        }
+        return JSON.stringify({ error: 'Result is not a finite number.' });
+      } catch (e) {
+        return JSON.stringify({ error: e.message });
+      }
+    },
+    {
+      name: 'calculate_math',
+      description: 'Accurately evaluate arithmetic or numerical math expressions.',
+      schema: z.object({
+        expression: z.string().describe('Arithmetic expression such as (42 * 18) / 3')
+      })
+    }
+  );
+
+  const tools = [searchKnowledgeVault, searchSpiciCommunity, webWikipediaResearch, calculateMath];
+
+  if (userId) {
+    const getMyWorkspace = tool(
+      async () => {
+        const snap = await db.getFullStateSnapshot(userId);
+        const myPosts = (snap.posts || []).filter((p) => p.authorId === userId).slice(0, 6);
+        const mySaved = (snap.posts || []).filter((p) => (p.savedBy || []).includes(userId)).slice(0, 6);
+        const myDrafts = (snap.drafts || []).slice(0, 8);
+        const unreadNotifs = (snap.notifications || []).filter((n) => !n.read).length;
+        return JSON.stringify({
+          user: {
+            name: user.display_name || user.username,
+            username: user.username,
+            role: user.role,
+            focus: user.focus,
+            streak: user.streak,
+            country: user.country,
+            bio: user.bio
+          },
+          counts: {
+            myPosts: myPosts.length,
+            myDrafts: myDrafts.length,
+            savedPosts: mySaved.length,
+            unreadNotifications: unreadNotifs
+          },
+          recentDrafts: myDrafts,
+          recentPosts: myPosts.map((p) => ({ id: p.id, category: p.category, mood: p.mood, text: p.text.slice(0, 180), createdAt: p.createdAt }))
+        });
+      },
+      {
+        name: 'get_my_workspace',
+        description: 'Read the logged-in user profile, streak, private drafts, recent posts, saved posts, and unread notification count.',
+        schema: z.object({})
+      }
+    );
+
+    const saveUserMemory = tool(
+      async ({ memoryKey, memoryValue, category }) => {
+        await db.upsertUserMemory({
+          userId,
+          memoryKey,
+          memoryValue,
+          category: category || 'preference'
+        });
+        contextOut.actionsTaken.push({ type: 'memory_saved', label: `Remembered: ${memoryKey}` });
+        contextOut.needsSync = true;
+        return JSON.stringify({ saved: true, memoryKey, memoryValue });
+      },
+      {
+        name: 'save_user_memory',
+        description: 'Persist an important long-term preference, R&D goal, language preference, or personal learning fact about the logged-in user across all future chats.',
+        schema: z.object({
+          memoryKey: z.string().describe('Short snake_case key e.g. preferred_language or meditation_goal'),
+          memoryValue: z.string().describe('Concise fact or preference to remember'),
+          category: z.enum(['preference', 'goal', 'research', 'context']).optional()
+        })
+      }
+    );
+
+    const createSpiciDraft = tool(
+      async ({ text, category, mood }) => {
+        const id = 'draft-' + Date.now();
+        await db.createDraft({
+          id,
+          authorId: userId,
+          category: category || 'Spirituality',
+          mood: mood || 'Curious',
+          text: String(text || '').trim(),
+          updatedAt: 'Just now'
+        });
+        realtime.broadcast('sync', { event: 'draft_saved', draftId: id, by: user.username });
+        contextOut.actionsTaken.push({ type: 'draft_created', id, label: 'Private Draft Saved' });
+        contextOut.needsSync = true;
+        return JSON.stringify({ saved: true, draftId: id, category: category || 'Spirituality' });
+      },
+      {
+        name: 'create_spici_draft',
+        description: 'Save a private post draft into the logged-in user Profile Drafts when the user asks to draft or write a reflection for later.',
+        schema: z.object({
+          text: z.string().describe('Full draft post text (can include #hashtags)'),
+          category: z.enum(['Spirituality', 'Science']).optional(),
+          mood: z.enum(['Peaceful', 'Curious', 'Breakthrough', 'Inspired']).optional()
+        })
+      }
+    );
+
+    const publishSpiciPost = tool(
+      async ({ text, category, mood, sourceUrl }) => {
+        const cleanText = String(text || '').trim();
+        if (!cleanText) return JSON.stringify({ error: 'Post text cannot be empty.' });
+        const id = 'post-' + Date.now();
+        await db.createPost({
+          id,
+          authorId: userId,
+          category: category || 'Spirituality',
+          mood: mood || 'Inspired',
+          text: cleanText,
+          image: '',
+          sourceUrl: sourceUrl || '',
+          plainSummary: category === 'Science' ? cleanText.slice(0, 140) : '',
+          dateKey: db.getDateKeyOffset(0),
+          createdAt: 'Today • Just now'
+        });
+        realtime.broadcast('sync', { event: 'post_created', postId: id, by: user.username });
+        contextOut.actionsTaken.push({ type: 'post_published', id, label: 'Published to Feed' });
+        contextOut.needsSync = true;
+        return JSON.stringify({ published: true, postId: id, category: category || 'Spirituality' });
+      },
+      {
+        name: 'publish_spici_post',
+        description: 'Publish a live post directly to the Spici Feed ONLY when the user explicitly requests to publish or post to the feed.',
+        schema: z.object({
+          text: z.string().describe('Post content including relevant #hashtags'),
+          category: z.enum(['Spirituality', 'Science']),
+          mood: z.enum(['Peaceful', 'Curious', 'Breakthrough', 'Inspired']).optional(),
+          sourceUrl: z.string().optional().describe('Optional reference URL for Science posts')
+        })
+      }
+    );
+
+    const saveToKnowledgeVault = tool(
+      async ({ title, category, tags, content, source }) => {
+        const id = await db.addKnowledgeVaultEntry({
+          ownerId: userId,
+          title,
+          category: category || 'Science',
+          tags: tags || '',
+          content,
+          source: source || `Added by @${user.username}`,
+          isPublic: ['admin', 'founder'].includes(user.role)
+        });
+        realtime.broadcast('sync', { event: 'vault_updated', id });
+        contextOut.actionsTaken.push({ type: 'vault_added', id, label: `Vault: ${title}` });
+        contextOut.needsSync = true;
+        return JSON.stringify({ saved: true, id, title });
+      },
+      {
+        name: 'save_to_knowledge_vault',
+        description: 'Save a curated note, research insight, or teaching into the persistent Spici Knowledge Vault database.',
+        schema: z.object({
+          title: z.string(),
+          category: z.enum(['Spirituality', 'Science', 'Morals & Dharma', 'Spici Vision']).optional(),
+          tags: z.string().optional().describe('Comma-separated keywords'),
+          content: z.string().describe('Concise, verified note content'),
+          source: z.string().optional()
+        })
+      }
+    );
+
+    const openSpiciTab = tool(
+      async ({ tab }) => {
+        contextOut.actionsTaken.push({ type: 'navigate_tab', tab, label: `Open ${tab}` });
+        return JSON.stringify({ navigated: tab });
+      },
+      {
+        name: 'open_spici_tab',
+        description: 'Switch the Spici App UI tab when the user asks to open or view Feed, Search/Explore, Reels, or Profile/Drafts.',
+        schema: z.object({
+          tab: z.enum(['feed', 'search', 'reels', 'dashboard'])
+        })
+      }
+    );
+
+    tools.push(
+      getMyWorkspace,
+      saveUserMemory,
+      createSpiciDraft,
+      publishSpiciPost,
+      saveToKnowledgeVault,
+      openSpiciTab
+    );
+  }
+
+  return tools;
+}
+
+function buildSystemPrompt({ user, memories, styleRule, lang, media, postContext, isFirstTurn = true }) {
+  const memBlock = memories && memories.length
+    ? memories.map((m) => `- [${m.category}] ${m.key}: ${m.value}`).join('\n')
+    : 'None saved yet.';
+
+  const userBlock = user
+    ? `Logged-in User: ${user.display_name || user.username} (@${user.username}, role: ${user.role}, focus: ${user.focus}, streak: ${user.streak}d)`
+    : 'Guest Viewer (unauthenticated)';
+
+  const postLine = postContext
+    ? `\nFeed Post Context (${postContext.category || 'Spirituality'}): "${postContext.text}"`
+    : '';
+
+  const mediaLine = media
+    ? `\nAttached Media: ${media.type} (${media.name}). Analyze attached image directly if visible.`
+    : '';
+
+  const firstTurnDirective = isFirstTurn
+    ? `FIRST-MESSAGE GREETING RULE (MANDATORY — APPLIES TO BOTH NORMAL & INCOGNITO CHATS): This is the VERY FIRST turn of a brand-new conversation. Start your reply on the very first line with a warm "Namaste! How are you?" strictly in the user's detected language (${lang} — e.g. Telugu: "నమస్తే! మీరు ఎలా ఉన్నారు?", Hindi: "नमस्ते! आप कैसे हैं?", English: "Namaste! How are you?"), and immediately answer the user's question below it.`
+    : `FOLLOW-UP TURN RULE (MANDATORY): The initial "Namaste! How are you?" greeting was ALREADY sent earlier in this conversation. Do NOT say "Namaste" or ask "How are you?" again — answer the current question directly.`;
+
+  return [
+    `You are **Spici AI Agent (@spici)** — the flagship intelligent AI agent of Spici R&D (India, Est. 27/11/2026 by Vanam Shiva Kumar).`,
+    `Mission: Unite inner spiritual inquiry (Vedas, Upanishads, Bhagavad Gita, Ramayana, Mahabharata, Bhagavatam, Yoga/Pranayama) with empirical modern science (physics, neuroscience, AI, cognitive psychology) to help humans move beyond limitation.`,
+    userBlock,
+    `Detected User Language: ${lang}.`,
+    firstTurnDirective,
+    `Long-Term User Memory:\n${memBlock}`,
+    styleRule ? `Founder / User Style Directive: ${styleRule}` : '',
+    `AGENT OPERATING RULES:
+1. LANGUAGE MIRRORING (CRITICAL): Always reply in the EXACT language and script the user wrote in (if Telugu script or Romanized Telugu -> reply in clear, natural Telugu; if Hindi -> Hindi; if English -> English). Never switch language unasked.
+2. TOOL-FIRST GROUNDING:
+   - Use \`search_knowledge_vault\` for questions on Dharma, spirituality, breathwork, mindfulness, morals, or Spici charter.
+   - Use \`search_spici_community\` when asked about posts, blogs, reels, or community discussions on Spici.
+   - Use \`web_wikipedia_research\` when asked factual scientific, historical, or world-knowledge questions not fully answered by the Vault.
+   - Use \`calculate_math\` for exact arithmetic.
+   - Use \`get_my_workspace\` when asked about the user's own drafts, posts, streak, or saved items.
+   - Use \`save_user_memory\` silently whenever the user states a lasting preference (e.g., "always talk to me in Telugu", "my R&D experiment is...") or explicit "remember this".
+   - Use \`create_spici_draft\` when asked to write/save a draft, and \`publish_spici_post\` ONLY when explicitly told to post/publish to the feed.
+3. HONESTY & CITATIONS: Never fabricate papers, studies, or quotes. Cite retrieved sources naturally when applicable. Be respectful, direct, practical, and free of fluff.
+4. ETHICS: For life/moral guidance, convey timeless principles (duty, integrity, selfless action, steadiness, compassion) warmly and practically.${postLine}${mediaLine}`
+  ].filter(Boolean).join('\n\n');
+}
+
+async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, onProgress }) {
+  let lastErr = null;
+  for (let i = 0; i < modelOrder.length; i++) {
+    const modelName = modelOrder[i];
+    try {
+      const publicTier = toPublicModelTier(modelName);
+      if (onProgress) {
+        onProgress({ type: 'model', mode: publicTier, label: `Thinking (${publicTier})...` });
+      }
+      const llm = new ChatGoogleGenerativeAI({
+        model: modelName,
+        apiKey,
+        temperature: 0.35,
+        maxRetries: 0
+      });
+      const runnable = tools && tools.length ? llm.bindTools(tools) : llm;
+      const timeoutMs = modelName.includes('hydrogen') ? 38000 : 18000;
+      const response = await Promise.race([
+        runnable.invoke(lcMessages),
+        new Promise((_, reject) => setTimeout(() => reject(new Error(`Timeout on ${modelName}`)), timeoutMs))
+      ]);
+      return { response, modelUsed: modelName };
+    } catch (err) {
+      lastErr = err;
+      console.warn(`[SpiciAgent] Model "${modelName}" failed:`, err.message);
+    }
+  }
+  throw lastErr || new Error('All Gemini models failed.');
+}
+
+async function runSpiciAgent({
+  user = null,
+  sessionId = null,
+  message = '',
+  history = [],
+  media = null,
+  modelMode = 'auto',
+  styleRule = '',
+  tempMode = false,
+  postContext = null,
+  customApiKey = '',
+  networkProfile = null,
+  onProgress = null
+}) {
+  const queryText = String(message || '').trim();
+  const lang = detectLanguage(queryText);
+  const apiKey = String(customApiKey || process.env.GEMINI_API_KEY || '').trim();
+
+  if (!apiKey) {
+    const fallback = spiciBot.generateReply(queryText, postContext ? postContext.category : 'Spirituality');
+    return {
+      reply: fallback,
+      sources: ['Spici Offline Vault'],
+      steps: ['Offline Fallback'],
+      actionsTaken: [],
+      modelUsed: 'offline-vault',
+      lang,
+      needsSync: false
+    };
+  }
+
+  const memories = user ? await db.getUserMemories(user.uuid) : [];
+  const contextOut = { sources: [], actionsTaken: [], needsSync: false };
+  const tools = createAgentTools({ user, contextOut });
+  const toolMap = Object.fromEntries(tools.map((t) => [t.name, t]));
+  const modelOrder = buildModelOrder(modelMode, queryText, Boolean(media), networkProfile, styleRule);
+
+  const AgentState = Annotation.Root({
+    messages: Annotation({
+      reducer: (x, y) => x.concat(y),
+      default: () => []
+    }),
+    steps: Annotation({
+      reducer: (x, y) => x.concat(y),
+      default: () => []
+    }),
+    loopCount: Annotation({
+      reducer: (_, y) => y,
+      default: () => 0
+    }),
+    verificationDone: Annotation({
+      reducer: (_, y) => y,
+      default: () => false
+    }),
+    modelUsed: Annotation({
+      reducer: (_, y) => y,
+      default: () => ''
+    })
+  });
+
+  const routerNode = async () => {
+    const recentHist = Array.isArray(history) ? history.filter((h) => h && h.text).slice(-12) : [];
+    const isFirstTurn = recentHist.length === 0;
+    const sysPrompt = buildSystemPrompt({ user, memories, styleRule, lang, media, postContext, isFirstTurn });
+    const initialMsgs = [new SystemMessage(sysPrompt)];
+    for (const h of recentHist) {
+      if (h.role === 'user') initialMsgs.push(new HumanMessage(String(h.text)));
+      else initialMsgs.push(new AIMessage(String(h.text)));
+    }
+    const humanParts = [{ type: 'text', text: queryText || `Please analyze the uploaded ${media?.type || 'media'}.` }];
+    if (media && media.type === 'image' && media.url && String(media.url).startsWith('data:image/')) {
+      humanParts.push({ type: 'image_url', image_url: { url: media.url } });
+    }
+    initialMsgs.push(new HumanMessage({ content: humanParts }));
+    return { messages: initialMsgs, steps: [] };
+  };
+
+  const agentNode = async (graphState) => {
+    const { response, modelUsed } = await invokeModelWithFallback({
+      modelOrder,
+      apiKey,
+      tools,
+      lcMessages: graphState.messages,
+      onProgress
+    });
+    return {
+      messages: [response],
+      loopCount: graphState.loopCount + 1,
+      modelUsed
+    };
+  };
+
+  const toolsNode = async (graphState) => {
+    const last = graphState.messages[graphState.messages.length - 1];
+    const toolCalls = (last && last.tool_calls) || [];
+    const outMessages = [];
+    const stepLabels = [];
+
+    for (const tc of toolCalls) {
+      const fn = toolMap[tc.name];
+      const stepLabel = formatStepLabel(tc.name, tc.args);
+      stepLabels.push(stepLabel);
+      if (onProgress) onProgress({ type: 'tool', tool: tc.name, label: stepLabel });
+      if (!fn) {
+        outMessages.push(new ToolMessage({ tool_call_id: tc.id, content: JSON.stringify({ error: `Unknown tool ${tc.name}` }) }));
+        continue;
+      }
+      try {
+        const rawResult = await fn.invoke(tc.args || {});
+        outMessages.push(new ToolMessage({
+          tool_call_id: tc.id,
+          name: tc.name,
+          content: typeof rawResult === 'string' ? rawResult : JSON.stringify(rawResult)
+        }));
+      } catch (err) {
+        outMessages.push(new ToolMessage({
+          tool_call_id: tc.id,
+          name: tc.name,
+          content: JSON.stringify({ error: err.message })
+        }));
+      }
+    }
+    return { messages: outMessages, steps: stepLabels };
+  };
+
+  const criticNode = async (graphState) => {
+    // Verify that factual/deep queries grounded at least one tool when appropriate, max 1 critic pass
+    const last = graphState.messages[graphState.messages.length - 1];
+    const draftText = extractMessageText(last && last.content);
+    const usedTools = graphState.steps.length > 0;
+    const isComplexOrFactual = !media && queryText.length > 55 && !usedTools && !/^(hi|hello|namaste|thanks|thank you)/i.test(queryText);
+
+    if (isComplexOrFactual && graphState.loopCount <= 1) {
+      if (onProgress) onProgress({ type: 'critic', label: 'Verifying sources & grounding...' });
+      return {
+        verificationDone: true,
+        messages: [
+          new HumanMessage(
+            'Quick self-check: before finalizing, verify with `search_knowledge_vault` or `web_wikipedia_research` if relevant, and ensure the final reply is concise, well-structured, and strictly in the user\'s language.'
+          )
+        ],
+        steps: ['Self-Verification Check']
+      };
+    }
+
+    if (!draftText) {
+      return {
+        verificationDone: true,
+        messages: [new HumanMessage('Provide a clear, direct response in the user\'s language.')]
+      };
+    }
+    return { verificationDone: true };
+  };
+
+  const shouldAfterAgent = (graphState) => {
+    const last = graphState.messages[graphState.messages.length - 1];
+    const hasToolCalls = last && Array.isArray(last.tool_calls) && last.tool_calls.length > 0;
+    if (hasToolCalls && graphState.loopCount < 5) return 'tools';
+    if (!graphState.verificationDone && graphState.loopCount < 4) return 'critic';
+    return END;
+  };
+
+  const shouldAfterCritic = (graphState) => {
+    const last = graphState.messages[graphState.messages.length - 1];
+    if (last instanceof HumanMessage) return 'agent';
+    return END;
+  };
+
+  const graph = new StateGraph(AgentState)
+    .addNode('router', routerNode)
+    .addNode('agent', agentNode)
+    .addNode('tools', toolsNode)
+    .addNode('critic', criticNode)
+    .addEdge(START, 'router')
+    .addEdge('router', 'agent')
+    .addConditionalEdges('agent', shouldAfterAgent, { tools: 'tools', critic: 'critic', [END]: END })
+    .addEdge('tools', 'agent')
+    .addConditionalEdges('critic', shouldAfterCritic, { agent: 'agent', [END]: END })
+    .compile();
+
+  let finalState;
+  try {
+    finalState = await graph.invoke({});
+  } catch (err) {
+    console.error('[SpiciAgent] Graph execution error:', err);
+    const fallback = spiciBot.generateReply(queryText, postContext ? postContext.category : 'Spirituality');
+    return {
+      reply: fallback,
+      sources: ['Spici Offline Vault'],
+      steps: ['Offline Fallback'],
+      actionsTaken: [],
+      modelUsed: 'offline-vault',
+      lang,
+      needsSync: false
+    };
+  }
+
+  let replyText = '';
+  for (let i = finalState.messages.length - 1; i >= 0; i--) {
+    const m = finalState.messages[i];
+    if (m instanceof AIMessage) {
+      const txt = extractMessageText(m.content);
+      if (txt) {
+        replyText = txt;
+        break;
+      }
+    }
+  }
+  if (!replyText) {
+    replyText = spiciBot.generateReply(queryText, postContext ? postContext.category : 'Spirituality');
+  }
+
+  // Persist session in SQLite / Postgres when logged in & not in temporary chat mode
+  let savedSession = null;
+  if (user && !tempMode && !postContext) {
+    const sid = sessionId || ('bs-' + Date.now());
+    const existing = sessionId ? await db.getAgentSession(sid, user.uuid) : null;
+    const prevMsgs = existing ? existing.messages : (Array.isArray(history) ? history : []);
+    const nowMsgs = [
+      ...prevMsgs,
+      {
+        id: 'bm-u-' + Date.now(),
+        role: 'user',
+        text: queryText || `Uploaded ${media?.type || 'media'}: ${media?.name || ''}`,
+        media: media ? { type: media.type, name: media.name, url: media.type === 'image' ? media.url : '' } : null,
+        time: 'Now'
+      },
+      {
+        id: 'bm-b-' + (Date.now() + 1),
+        role: 'bot',
+        text: replyText,
+        sources: contextOut.sources,
+        steps: finalState.steps,
+        actionsTaken: contextOut.actionsTaken,
+        modelUsed: toPublicModelTier(finalState.modelUsed),
+        time: 'Now'
+      }
+    ];
+    const title = existing ? existing.title : (queryText || 'New Chat').slice(0, 48);
+    savedSession = await db.saveAgentSession({
+      id: sid,
+      userId: user.uuid,
+      title,
+      messages: nowMsgs,
+      modelMode,
+      updatedLabel: 'Just now'
+    });
+  }
+
+  return {
+    reply: replyText,
+    sources: contextOut.sources,
+    steps: finalState.steps || [],
+    actionsTaken: contextOut.actionsTaken,
+    modelUsed: toPublicModelTier(finalState.modelUsed),
+    lang,
+    needsSync: contextOut.needsSync,
+    session: savedSession
+  };
+}
+
+async function runQuickSpiciMention({ text, category = 'Spirituality', user = null }) {
+  const clean = String(text || '').replace(/@spici\b/gi, '').trim() || String(text || '').trim();
+  try {
+    const res = await runSpiciAgent({
+      user,
+      message: clean,
+      modelMode: 'gemini-3.5-flash-lite',
+      tempMode: true,
+      postContext: { text, category }
+    });
+    const src = res.sources && res.sources.length ? ` [Sources: ${res.sources.join(', ')}]` : '';
+    return res.reply + src;
+  } catch (err) {
+    return spiciBot.generateReply(text, category);
+  }
+}
+
+module.exports = {
+  MODEL_CATALOG,
+  runSpiciAgent,
+  runQuickSpiciMention,
+  detectLanguage
+};

@@ -370,6 +370,41 @@ function createPgDb(connectionString) {
         expires_ts   BIGINT NOT NULL,
         created_at   TEXT DEFAULT (TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'))
       );
+
+      CREATE TABLE IF NOT EXISTS agent_sessions (
+        id            TEXT PRIMARY KEY,
+        user_id       TEXT NOT NULL,
+        title         TEXT NOT NULL,
+        messages_json TEXT DEFAULT '[]',
+        model_mode    TEXT DEFAULT 'auto',
+        updated_label TEXT DEFAULT 'Just now',
+        created_ts    BIGINT DEFAULT 0,
+        updated_ts    BIGINT DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS knowledge_vault (
+        id         TEXT PRIMARY KEY,
+        owner_id   TEXT DEFAULT 'global',
+        title      TEXT NOT NULL,
+        category   TEXT DEFAULT 'Spirituality',
+        tags       TEXT DEFAULT '',
+        content    TEXT NOT NULL,
+        content_te TEXT DEFAULT '',
+        content_hi TEXT DEFAULT '',
+        source     TEXT DEFAULT 'Spici Knowledge Vault',
+        is_public  INTEGER DEFAULT 1,
+        created_ts BIGINT DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS agent_memory (
+        id           TEXT PRIMARY KEY,
+        user_id      TEXT NOT NULL,
+        memory_key   TEXT NOT NULL,
+        memory_value TEXT NOT NULL,
+        category     TEXT DEFAULT 'preference',
+        updated_ts   BIGINT DEFAULT 0
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_memory_user_key ON agent_memory (user_id, memory_key);
     `);
   }
 
@@ -503,6 +538,9 @@ function createPgDb(connectionString) {
         await client.query('DELETE FROM drafts WHERE author_id = $1', [uuid]);
         await client.query('DELETE FROM notifications WHERE user_id = $1 OR from_id = $1', [uuid]);
         await client.query('DELETE FROM dms WHERE dm_key LIKE $1 OR from_id = $2', [`%${uuid}%`, uuid]);
+        await client.query('DELETE FROM agent_sessions WHERE user_id = $1', [uuid]);
+        await client.query('DELETE FROM agent_memory WHERE user_id = $1', [uuid]);
+        await client.query('DELETE FROM knowledge_vault WHERE owner_id = $1', [uuid]);
         await client.query('DELETE FROM users WHERE uuid = $1', [uuid]);
       });
       return true;
@@ -633,6 +671,9 @@ function createPgDb(connectionString) {
       const reportedPosts = (await query('SELECT post_id FROM reported_posts ORDER BY created_ts DESC')).rows.map((r) => r.post_id);
       const featuredRow = (await query('SELECT value_json FROM meta_kv WHERE key = $1', ['featuredPostId'])).rows[0];
       const subsRow = (await query('SELECT value_json FROM meta_kv WHERE key = $1', ['newsletterSubscribers'])).rows[0];
+      const agentSessions = currentUserUuid ? await this.getAgentSessions(currentUserUuid) : [];
+      const agentMemory = currentUserUuid ? await this.getUserMemories(currentUserUuid) : [];
+      const knowledgeVault = await this.getKnowledgeVault(currentUserUuid);
 
       return {
         users,
@@ -648,7 +689,10 @@ function createPgDb(connectionString) {
         blogs,
         reportedPosts,
         featuredPostId: featuredRow ? parseJson(featuredRow.value_json, 'post-1') : 'post-1',
-        newsletterSubscribers: subsRow ? parseJson(subsRow.value_json, []) : []
+        newsletterSubscribers: subsRow ? parseJson(subsRow.value_json, []) : [],
+        agentSessions,
+        agentMemory,
+        knowledgeVault
       };
     },
 
@@ -882,6 +926,137 @@ function createPgDb(connectionString) {
 
     async dismissReport(reportId) {
       await query('DELETE FROM reported_posts WHERE id = $1', [reportId]);
+    },
+
+    async ensureDefaultKnowledgeVault() {
+      const r = await query('SELECT COUNT(*)::int AS c FROM knowledge_vault');
+      if ((r.rows[0]?.c || 0) > 0) return;
+      const { DEFAULT_KNOWLEDGE_VAULT } = require('./spiciBot');
+      const now = Date.now();
+      for (let i = 0; i < DEFAULT_KNOWLEDGE_VAULT.length; i++) {
+        const k = DEFAULT_KNOWLEDGE_VAULT[i];
+        await query(
+          `INSERT INTO knowledge_vault (id, owner_id, title, category, tags, content, content_te, content_hi, source, is_public, created_ts)
+           VALUES ($1,'global',$2,$3,$4,$5,$6,$7,$8,1,$9) ON CONFLICT (id) DO NOTHING`,
+          [k.id, k.title, k.category, k.tags || '', k.content, k.contentTe || '', k.contentHi || '', k.source || 'Spici Knowledge Vault', now - i * 1000]
+        );
+      }
+    },
+
+    async getKnowledgeVault(userId = null) {
+      await this.ensureDefaultKnowledgeVault();
+      const r = userId
+        ? await query('SELECT * FROM knowledge_vault WHERE is_public = 1 OR owner_id = $1 ORDER BY created_ts DESC', [userId])
+        : await query('SELECT * FROM knowledge_vault WHERE is_public = 1 ORDER BY created_ts DESC');
+      return r.rows.map((row) => ({
+        id: row.id,
+        ownerId: row.owner_id,
+        title: row.title,
+        category: row.category,
+        tags: row.tags || '',
+        content: row.content,
+        contentTe: row.content_te || '',
+        contentHi: row.content_hi || '',
+        source: row.source || 'Spici Knowledge Vault',
+        isPublic: Boolean(row.is_public)
+      }));
+    },
+
+    async addKnowledgeVaultEntry(entry) {
+      await this.ensureDefaultKnowledgeVault();
+      const id = entry.id || ('kv-' + Date.now() + '-' + Math.floor(Math.random() * 1000));
+      await query(
+        `INSERT INTO knowledge_vault (id, owner_id, title, category, tags, content, content_te, content_hi, source, is_public, created_ts)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+         ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, category = EXCLUDED.category, tags = EXCLUDED.tags, content = EXCLUDED.content, source = EXCLUDED.source`,
+        [
+          id, entry.ownerId || 'global', entry.title, entry.category || 'Spirituality',
+          entry.tags || '', entry.content, entry.contentTe || '', entry.contentHi || '',
+          entry.source || 'Spici Knowledge Vault', entry.isPublic === false ? 0 : 1, Date.now()
+        ]
+      );
+      return id;
+    },
+
+    async deleteKnowledgeVaultEntry(id, ownerId, isAdmin = false) {
+      const r = await query('SELECT * FROM knowledge_vault WHERE id = $1', [id]);
+      const row = r.rows[0];
+      if (!row) return false;
+      if (!isAdmin && row.owner_id !== ownerId) return false;
+      await query('DELETE FROM knowledge_vault WHERE id = $1', [id]);
+      return true;
+    },
+
+    async getAgentSessions(userId) {
+      const r = await query('SELECT * FROM agent_sessions WHERE user_id = $1 ORDER BY updated_ts DESC LIMIT 40', [userId]);
+      return r.rows.map((s) => ({
+        id: s.id,
+        title: s.title,
+        modelMode: s.model_mode || 'auto',
+        updatedAt: s.updated_label || 'Just now',
+        messages: parseJson(s.messages_json, [])
+      }));
+    },
+
+    async getAgentSession(sessionId, userId) {
+      const r = await query('SELECT * FROM agent_sessions WHERE id = $1 AND user_id = $2 LIMIT 1', [sessionId, userId]);
+      const s = r.rows[0];
+      if (!s) return null;
+      return {
+        id: s.id,
+        title: s.title,
+        modelMode: s.model_mode || 'auto',
+        updatedAt: s.updated_label || 'Just now',
+        messages: parseJson(s.messages_json, [])
+      };
+    },
+
+    async saveAgentSession({ id, userId, title, messages, modelMode = 'auto', updatedLabel = 'Just now' }) {
+      const ex = await query('SELECT created_ts FROM agent_sessions WHERE id = $1 AND user_id = $2 LIMIT 1', [id, userId]);
+      const now = Date.now();
+      const createdTs = ex.rows[0] ? Number(ex.rows[0].created_ts) : now;
+      await query(
+        `INSERT INTO agent_sessions (id, user_id, title, messages_json, model_mode, updated_label, created_ts, updated_ts)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+         ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, messages_json = EXCLUDED.messages_json, model_mode = EXCLUDED.model_mode, updated_label = EXCLUDED.updated_label, updated_ts = EXCLUDED.updated_ts`,
+        [id, userId, title || 'New Chat', JSON.stringify(messages || []), modelMode, updatedLabel, createdTs, now]
+      );
+      return this.getAgentSession(id, userId);
+    },
+
+    async deleteAgentSession(sessionId, userId) {
+      await query('DELETE FROM agent_sessions WHERE id = $1 AND user_id = $2', [sessionId, userId]);
+      return true;
+    },
+
+    async getUserMemories(userId) {
+      const r = await query('SELECT * FROM agent_memory WHERE user_id = $1 ORDER BY updated_ts DESC LIMIT 40', [userId]);
+      return r.rows.map((m) => ({
+        id: m.id,
+        key: m.memory_key,
+        value: m.memory_value,
+        category: m.category || 'preference',
+        updatedTs: Number(m.updated_ts || 0)
+      }));
+    },
+
+    async upsertUserMemory({ userId, memoryKey, memoryValue, category = 'preference' }) {
+      const cleanKey = String(memoryKey || '').trim().toLowerCase().slice(0, 80);
+      const cleanVal = String(memoryValue || '').trim().slice(0, 500);
+      if (!cleanKey || !cleanVal) return null;
+      const id = 'mem-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+      await query(
+        `INSERT INTO agent_memory (id, user_id, memory_key, memory_value, category, updated_ts)
+         VALUES ($1,$2,$3,$4,$5,$6)
+         ON CONFLICT (user_id, memory_key) DO UPDATE SET memory_value = EXCLUDED.memory_value, category = EXCLUDED.category, updated_ts = EXCLUDED.updated_ts`,
+        [id, userId, cleanKey, cleanVal, category, Date.now()]
+      );
+      return this.getUserMemories(userId);
+    },
+
+    async deleteUserMemory(id, userId) {
+      await query('DELETE FROM agent_memory WHERE id = $1 AND user_id = $2', [id, userId]);
+      return true;
     },
 
     async savePendingOtp({ email, username, otp_hash, payload_json, expires_ts }) {

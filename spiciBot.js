@@ -124,8 +124,92 @@ function generateReply(queryText, category = 'Spirituality') {
   return isShortCasual ? core : `${core} (${entry.source})`;
 }
 
+const DEFAULT_KNOWLEDGE_VAULT = [
+  {
+    id: 'kv-1',
+    title: 'God, Inner Stillness & Lived Truth',
+    category: 'Spirituality',
+    tags: 'god, spirituality, truth, awareness, consciousness, దేవుడు, ఆధ్యాత్మికత, भगवान, आध्यात्म, ईश्वर, सत्य',
+    content: 'We cannot deny the Supreme Truth just because tools cannot measure it yet. Quiet inner stillness reveals clarity beyond ego and mental noise.',
+    contentTe: 'పరికరాలు కొలవలేనంత మాత్రాన దేవుడు లేడని చెప్పలేము. నిశ్శబ్ద ధ్యానం ద్వారా లోపలి స్పష్టత, నిజమైన ఆధ్యాత్మిక సత్యం తెలుస్తాయి.',
+    contentHi: 'केवल इसलिए कि विज्ञान हर चीज़ माप नहीं सकता, ईश्वर के सत्य से इनकार नहीं किया जा सकता। आंतरिक शांति मन के शोर से परे सत्य का अनुभव कराती है।',
+    source: 'Spici Founder Notes • Vanam Shiva Kumar'
+  },
+  {
+    id: 'kv-2',
+    title: 'Morning Breathwork & Brain Focus (Experiment #01)',
+    category: 'Science',
+    tags: 'breathwork, meditation, focus, neuroscience, vagus, stress, ధ్యానం, శ్వాస, ध्यान, सांस, प्राणायाम',
+    content: '10 minutes of slow nasal exhale breathing (4s inhale, 6s exhale) calms the nervous system and steadies working memory before deep work.',
+    contentTe: 'రోజుకు 10 నిమిషాలు నెమ్మదిగా శ్వాస (4సె ఇన్‌హేల్, 6సె ఎక్స్‌హేల్) తీసుకుంటే నరాల వ్యవస్థ ప్రశాంతంగా మారి, స్ట్రెస్ తగ్గి ఏకాగ్రత పెరుగుతుంది.',
+    contentHi: 'सुबह 10 मिनट धीमी सांस लेने (4 सेकंड अंदर, 6 सेकंड बाहर) से तंत्रिका तंत्र शांत होता है और एकाग्रता मजबूत होती है।',
+    source: 'Balban et al. (2023), Cell Reports Medicine & Spici R&D Log #01'
+  },
+  {
+    id: 'kv-3',
+    title: 'Physics, Quantum Curiosity & AI Denoising',
+    category: 'Science',
+    tags: 'quantum, physics, ai, cosmos, optics, universe, science, సైన్స్, విజ్ఞానం, विज्ञान, क्वांटम, भौतिकी',
+    content: 'Adaptive optics and AI denoising help Earth observatories recover crisp starlight—showing how scientific tools extend human perception.',
+    contentTe: 'అడాప్టివ్ ఆప్టిక్స్ మరియు AI వల్ల టెలిస్కోపులు నక్షత్రాల కాంతిని స్పష్టంగా చూస్తాయి — ఇదే సైన్స్ మన అవగాహనను పెంచే విధానం.',
+    contentHi: 'अडेप्टिव ऑप्टिक्स और AI की मदद से दूरबीनें दूर के तारों को स्पष्ट देख पाती हैं — विज्ञान मानव सीमाओं को आगे बढ़ाता है।',
+    source: 'ESO Adaptive Optics & Spici Science Digest'
+  },
+  {
+    id: 'kv-4',
+    title: 'Spici Founding Charter (27/11/2026)',
+    category: 'Spici Vision',
+    tags: 'spici, founder, founded, started, created, shiva, india, limitation, learning, charter, 27/11/2026, స్పిసి, స్పైసీ, స్థాపన, स्पिसी',
+    content: 'Spici (Spirituality + Science, Est. 27/11/2026 in India by Vanam Shiva Kumar) unites inner inquiry and verified science beyond human limitation.',
+    contentTe: 'Spici (Spirituality + Science) ను 27/11/2026 న భారతదేశంలో వనం శివ కుమార్ స్థాపించారు. ఆధ్యాత్మికత, సైన్స్ కలిపి పరిమితులను అధిగమించడమే లక్ష్యం.',
+    contentHi: 'Spici की स्थापना 27/11/2026 को भारत में वनम शिव कुमार ने की। इसका लक्ष्य आंतरिक शांति और प्रमाणित विज्ञान को जोड़ना है।',
+    source: 'Spici Founding Charter • Telangana, India'
+  },
+  {
+    id: 'kv-5',
+    title: 'Core Principle: Duty & Unshakable Integrity',
+    category: 'Morals & Dharma',
+    tags: 'duty, dharma, integrity, promise, truth, honor, right, wrong, ethics, character, moral, morals, నీతి, ధర్మం, సత్యం, कर्तव्य, धर्म, सत्य',
+    content: 'True strength is choosing what is right over what is comfortable, keeping your word even when it costs you, and protecting trust without compromise.',
+    contentTe: 'సుఖం కంటే ధర్మానికి, సత్యానికి కట్టుబడి ఉండటమే నిజమైన బలం — కష్టమైనా ఇచ్చిన మాట నిలబెట్టుకోవడంలోనే నిజమైన విలువ ఉంటుంది.',
+    contentHi: 'सच्ची शक्ति सुख के बजाय सही और सत्य को चुनने में है — कठिन समय में भी अपना वचन और ईमानदारी निभाना ही धर्म है।',
+    source: 'Spici Core Moral Principle'
+  },
+  {
+    id: 'kv-6',
+    title: 'Core Principle: Selfless Action Without Anxiety',
+    category: 'Morals & Dharma',
+    tags: 'karma, action, work, effort, result, anxiety, fear, failure, success, purpose, కర్మ, పని, ఫలితం, భయం, कर्म, फल, सफलता, असफलता',
+    content: 'Give 100% honest effort to your present duty and release attachment to outcomes. Mastery grows when work is done with clarity rather than fear or ego.',
+    contentTe: 'మీ పూర్తి శక్తితో నిజాయితీగా పని చేయండి, ఫలితం గురించిన భయాన్ని వదిలేయండి. అహంకారం, ఆందోళన లేని పనే ఉత్తమ ఫలితాన్ని ఇస్తుంది.',
+    contentHi: 'अपने कर्म को पूरी ईमानदारी से करें और परिणाम की चिंता छोड़ दें। बिना भय और अहंकार के किया गया प्रयास ही श्रेष्ठ होता है।',
+    source: 'Spici Core Moral Principle'
+  },
+  {
+    id: 'kv-7',
+    title: 'Core Principle: Calm Steadiness & Self-Mastery',
+    category: 'Morals & Dharma',
+    tags: 'anger, ego, greed, calm, balance, equanimity, peace, mind, control, కోపం, అహంకారం, శాంతి, మనస్సు, क्रोध, अहंकार, शांति, मन',
+    content: 'Anger, greed, and pride cloud judgment. A steady mind treats praise and blame equally, responding with patience instead of impulse.',
+    contentTe: 'కోపం, లోభం, అహంకారం ఆలోచనను చెడగొడతాయి. విజయం మరియు ఓటమిని సమానంగా చూసే ప్రశాంత మనస్సే జీవితాన్ని గెలుస్తుంది.',
+    contentHi: 'क्रोध, लोभ और अहंकार बुद्धि को भ्रमित करते हैं। शांत और स्थिर मन सुख-दुख में समान रहकर सही निर्णय लेता है।',
+    source: 'Spici Core Moral Principle'
+  },
+  {
+    id: 'kv-8',
+    title: 'Core Principle: Compassion, Humility & Service',
+    category: 'Morals & Dharma',
+    tags: 'love, compassion, kindness, humble, humility, service, help, life, devotion, దయ, ప్రేమ, సేవ, వినయం, करुणा, प्रेम, सेवा, विनम्रता',
+    content: 'Knowledge without humility breeds pride. Seeing the same quiet truth in every being turns daily life into selfless service and gratitude.',
+    contentTe: 'వినయం లేని జ్ఞానం అహంకారాన్ని పెంచుతుంది. ప్రతి జీవిలో ఒకే సత్యాన్ని చూస్తూ కృతజ్ఞతతో, దయతో సేవ చేయడమే నిజమైన జీవనం.',
+    contentHi: 'विनम्रता के बिना ज्ञान अहंकार बन जाता है। हर प्राणी में एक ही सत्य देखकर करुणा और सेवा भाव से जीना ही सच्चा जीवन है।',
+    source: 'Spici Core Moral Principle'
+  }
+];
+
 module.exports = {
   VAULT,
+  DEFAULT_KNOWLEDGE_VAULT,
   hasSpiciMention,
   generateReply
 };
