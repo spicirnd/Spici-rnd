@@ -56,7 +56,7 @@ const VAULT = [
   {
     key: 'pranayama',
     source: 'Yoga Sutras (Pranayama) × Balban et al. (2023) Neuroscience',
-    tags: ['breath', 'breathe', 'breathing', 'pranayama', 'vagus', 'nerve', 'forest', 'nature', 'trees', 'sleep', 'relax', 'calm', 'how'],
+    tags: ['breath', 'breathe', 'breathing', 'pranayama', 'vagus', 'nerve', 'forest', 'nature', 'trees', 'sleep', 'relax', 'calm'],
     casual: 'Slow nasal exhales (longer than inhales) directly stimulate the vagus nerve, slowing heart rate and signaling your nervous system to relax within minutes (Balban et al., 2023) — matching Yoga’s Chitta Vritti Nirodha.',
     te: 'నెమ్మదిగా ముక్కుతో శ్వాస వదలడం వల్ల వేగస్ నర్వ్ యాక్టివేట్ అయి కొన్ని నిమిషాల్లోనే గుండె వేగం, స్ట్రెస్ తగ్గుతాయని సైన్స్ మరియు యోగ రెండూ చూపిస్తున్నాయి.'
   },
@@ -84,16 +84,19 @@ function isTeluguText(text) {
   return /[\u0C00-\u0C7F]/.test(String(text || ''));
 }
 
-function matchVault(queryText, category) {
+function matchVault(queryText, category = 'Spirituality', strict = false) {
   const cleaned = String(queryText || '').replace(/@spici\b/gi, ' ').toLowerCase().trim();
-  const tokens = cleaned.split(/[\s,.;:!?'"()\-/]+/).filter((t) => t.length >= 2);
+  const tokens = cleaned
+    .split(/[\s,.;:!?'"()/#\-]+/)
+    .filter((t) => t.length >= 2);
+
   let best = null;
   let bestScore = 0;
 
   for (const entry of VAULT) {
     let score = 0;
     for (const tag of entry.tags) {
-      if (cleaned.includes(tag)) {
+      if (tag.includes(' ') ? cleaned.includes(tag) : tokens.includes(tag)) {
         score += tag.length >= 5 ? 3 : 2;
       } else {
         for (const tok of tokens) {
@@ -110,14 +113,16 @@ function matchVault(queryText, category) {
   }
 
   if (best && bestScore > 0) return best;
+  if (strict) return null;
   return String(category || '').toLowerCase() === 'science'
     ? VAULT.find((v) => v.key === 'pranayama')
     : VAULT.find((v) => v.key === 'upanishads');
 }
 
-function generateReply(queryText, category = 'Spirituality') {
+function generateReply(queryText, category = 'Spirituality', strict = false) {
   const raw = String(queryText || '').trim();
-  const entry = matchVault(raw, category);
+  const entry = matchVault(raw, category, strict);
+  if (!entry) return '';
   const telugu = isTeluguText(raw);
   const core = telugu ? entry.te : entry.casual;
   const isShortCasual = raw.replace(/@spici\b/gi, '').trim().length <= 85;
@@ -211,5 +216,6 @@ module.exports = {
   VAULT,
   DEFAULT_KNOWLEDGE_VAULT,
   hasSpiciMention,
+  matchVault,
   generateReply
 };

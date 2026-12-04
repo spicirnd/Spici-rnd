@@ -648,7 +648,7 @@ function buildSystemPrompt({ user, memories, styleRule, lang, media, postContext
    - Use \`save_user_memory\` silently whenever the user states a lasting preference (e.g., "always talk to me in Telugu", "my R&D experiment is...") or explicit "remember this".
    - Use \`create_spici_draft\` when asked to write/save a draft, and \`publish_spici_post\` ONLY when explicitly told to post/publish to the feed.
 3. HONESTY & CITATIONS: Never fabricate papers, studies, or quotes. Cite retrieved sources briefly only when relevant.
-4. EXACT, VERY SHORT & SIMPLE ANSWERS (STRICT MANDATE): Give ONLY the exact answer to the user's question — nothing extra. Keep it very simple and very short (1 to 3 short sentences, under ~50 words whenever possible). Do NOT elaborate, extend, add unrequested background, extra sections, bulleted lists, or follow-up questions unless the user explicitly asks for details or code.
+4. EXACT, VERY SHORT & SIMPLE ANSWERS (STRICT MANDATE): Give ONLY the exact answer to the user's question — nothing extra. Keep it very simple and very short (1 to 3 short sentences, or a brief 3–5 step numbered list only when the user asks "how to" make/do something). Do NOT add unrequested background, definitions, or follow-up questions unless asked.
 5. ETHICS: For life/moral guidance, convey timeless principles (duty, integrity, selfless action, steadiness, compassion) warmly in 1–2 direct sentences.${postLine}${mediaLine}`
   ].filter(Boolean).join('\n\n');
 }
@@ -694,7 +694,53 @@ async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, 
   throw lastErr || new Error('All Gemini models failed.');
 }
 
-async function buildSmartFallback({ queryText, postContext }) {
+async function invokeOpenAICompatFallback({ queryText, history = [], systemPrompt = '' }) {
+  const candidates = [
+    process.env.GROQ_API_KEY
+      ? { name: 'Groq', url: 'https://api.groq.com/openai/v1/chat/completions', key: process.env.GROQ_API_KEY.trim(), model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile' }
+      : null,
+    process.env.OPENROUTER_API_KEY
+      ? { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions', key: process.env.OPENROUTER_API_KEY.trim(), model: process.env.OPENROUTER_MODEL || 'google/gemini-2.0-flash-001' }
+      : null,
+    process.env.OPENAI_API_KEY
+      ? { name: 'OpenAI', url: 'https://api.openai.com/v1/chat/completions', key: process.env.OPENAI_API_KEY.trim(), model: process.env.OPENAI_MODEL || 'gpt-4o-mini' }
+      : null
+  ].filter(Boolean);
+
+  for (const prov of candidates) {
+    try {
+      const messages = [{ role: 'system', content: systemPrompt || 'Answer accurately, simply, and briefly.' }];
+      for (const h of (history || []).slice(-10)) {
+        if (!h || !h.text) continue;
+        messages.push({ role: h.role === 'user' ? 'user' : 'assistant', content: String(h.text) });
+      }
+      messages.push({ role: 'user', content: String(queryText || '') });
+
+      const resp = await fetch(prov.url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${prov.key}`
+        },
+        body: JSON.stringify({ model: prov.model, messages, temperature: 0.35, max_tokens: 450 })
+      });
+      if (!resp.ok) continue;
+      const data = await resp.json();
+      const txt = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content
+        ? String(data.choices[0].message.content).trim()
+        : '';
+      if (txt) return { text: txt, provider: prov.name };
+    } catch {}
+  }
+  return null;
+}
+
+async function buildSmartFallback({ queryText, history = [], systemPrompt = '', postContext = null, isLocationBlocked = false }) {
+  const compat = await invokeOpenAICompatFallback({ queryText, history, systemPrompt });
+  if (compat) {
+    return { text: compat.text, sources: [`Spici AI • ${compat.provider}`], usedCompatAi: true };
+  }
+
   const q = String(queryText || '').replace(/@spici\b/gi, '').trim();
   const cleanExpr = q.replace(/[^0-9+\-*/().%\s]/g, '').trim();
   if (/^[\d.+\-*/()% ]+$/.test(q) && cleanExpr && /[+\-*/%]/.test(cleanExpr)) {
@@ -706,8 +752,55 @@ async function buildSmartFallback({ queryText, postContext }) {
     } catch {}
   }
 
+  const isProcedural = /\b(how\s+to|how\s+do|how\s+can|recipe|steps\s+to|make\s+|cook\s+|prepare\s+|write\s+a\s+|build\s+a\s+|create\s+a\s+|fix\s+)\b/i.test(q);
+
+  if (isProcedural && !postContext) {
+    const topic = q
+      .replace(/^(?:how\s+to\s+(?:make|cook|prepare|do|create|build)?|recipe\s+(?:of|for)|steps\s+to)\s+/i, '')
+      .replace(/[?!.,]+/g, ' ')
+      .trim();
+    if (topic) {
+      try {
+        const cbSearch = `https://en.wikibooks.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent('Cookbook ' + topic)}&format=json&srlimit=2&origin=*`;
+        const cbResp = await fetch(cbSearch, { headers: { 'User-Agent': 'SpiciRnD/1.0' } });
+        if (cbResp.ok) {
+          const cbData = await cbResp.json();
+          const hit = cbData && cbData.query && cbData.query.search && cbData.query.search.find((x) => /^Cookbook:/i.test(x.title));
+          if (hit) {
+            const pageUrl = `https://en.wikibooks.org/w/api.php?action=query&prop=extracts&explaintext=1&exsectionformat=plain&titles=${encodeURIComponent(hit.title)}&format=json&origin=*`;
+            const pResp = await fetch(pageUrl, { headers: { 'User-Agent': 'SpiciRnD/1.0' } });
+            if (pResp.ok) {
+              const pData = await pResp.json();
+              const pages = (pData && pData.query && pData.query.pages) || {};
+              const firstPage = Object.values(pages)[0];
+              const rawExt = String((firstPage && firstPage.extract) || '').trim();
+              if (rawExt) {
+                const procMatch = rawExt.match(/(?:Procedure|Directions|Method|Preparation|Instructions)\s*\n+([\s\S]{30,900})/i);
+                const ingMatch = rawExt.match(/Ingredients\s*\n+([\s\S]{20,450})/i);
+                const snippet = [
+                  ingMatch ? 'Ingredients:\n' + ingMatch[1].split('\n').filter(Boolean).slice(0, 6).join('\n') : '',
+                  procMatch ? 'Steps:\n' + procMatch[1].split('\n').filter(Boolean).slice(0, 5).join('\n') : ''
+                ].filter(Boolean).join('\n\n').trim();
+                if (snippet) {
+                  return { text: snippet, sources: [`Wikibooks: ${hit.title}`] };
+                }
+              }
+            }
+          }
+        }
+      } catch {}
+    }
+
+    if (isLocationBlocked) {
+      return {
+        text: 'Live AI is blocked by Google Gemini in this Render region ("User location is not supported"). Add a free GROQ_API_KEY or GEMINI_BASE_URL in Render Environment Variables (or redeploy in Oregon US West) so I can give exact step-by-step answers.',
+        sources: ['Render Region Notice']
+      };
+    }
+  }
+
   const wikiTerms = tokenizeQuery(q).slice(0, 5).join(' ');
-  if (wikiTerms && !postContext) {
+  if (wikiTerms && !postContext && !isProcedural) {
     try {
       const searchUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(wikiTerms)}&format=json&srlimit=1&origin=*`;
       const sResp = await fetch(searchUrl, { headers: { 'User-Agent': 'SpiciRnD/1.0' } });
@@ -732,9 +825,16 @@ async function buildSmartFallback({ queryText, postContext }) {
     } catch {}
   }
 
+  const strictVaultReply = spiciBot.generateReply(queryText, postContext ? postContext.category : 'Spirituality', true);
+  if (strictVaultReply) {
+    return { text: strictVaultReply, sources: ['Spici Offline Vault'] };
+  }
+
   return {
-    text: spiciBot.generateReply(queryText, postContext ? postContext.category : 'Spirituality'),
-    sources: ['Spici Offline Vault']
+    text: isLocationBlocked
+      ? 'Live Gemini AI is geo-blocked from this Render server region ("User location is not supported"). Add GROQ_API_KEY or GEMINI_BASE_URL in Render Environment Variables (or redeploy in Oregon US West) for exact live answers.'
+      : 'Live AI could not process this question right now. Please verify GEMINI_API_KEY or add GROQ_API_KEY in server environment variables.',
+    sources: ['Spici AI Status']
   };
 }
 
@@ -1001,20 +1101,27 @@ async function runSpiciAgent({
     finalState = await graph.invoke({});
   } catch (err) {
     console.error('[SpiciAgent] Graph execution error:', err);
-    const smart = await buildSmartFallback({ queryText, postContext });
+    const sysPrompt = buildSystemPrompt({ user, memories, styleRule, lang, media, postContext, isFirstTurn });
+    const smart = await buildSmartFallback({
+      queryText,
+      history: baseHistory.slice(-12),
+      systemPrompt: sysPrompt,
+      postContext,
+      isLocationBlocked: Boolean(err && err.isLocationBlocked)
+    });
     const fallback = ensureFirstTurnGreeting(smart.text, isFirstTurn, postContext);
     const savedSession = await persistTurnToSession({
       user, sessionId, tempMode, postContext, queryText, media,
-      replyText: fallback, sources: smart.sources, steps: ['Live Fallback'],
+      replyText: fallback, sources: smart.sources, steps: [smart.usedCompatAi ? 'Spici AI' : 'Live Fallback'],
       actionsTaken: [], modelUsed: 'Spici AI', modelMode, history: baseHistory
     });
     return {
       reply: fallback,
       sources: smart.sources,
-      steps: ['Live Fallback'],
+      steps: [smart.usedCompatAi ? 'Spici AI' : 'Live Fallback'],
       actionsTaken: [],
       modelUsed: 'Spici AI',
-      geminiModel: err && err.isLocationBlocked ? 'geo-blocked-fallback' : 'offline-vault',
+      geminiModel: smart.usedCompatAi ? 'compat-ai' : (err && err.isLocationBlocked ? 'geo-blocked-fallback' : 'offline-vault'),
       lang,
       needsSync: false,
       session: savedSession

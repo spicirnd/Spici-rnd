@@ -2398,6 +2398,9 @@
       }
 
       async function fetchWikipediaSummary(queryText, langCode) {
+        if (/\b(how\s+to|how\s+do|how\s+can|recipe|steps\s+to|make\s+|cook\s+|prepare\s+|write\s+a\s+|build\s+a\s+|create\s+a\s+)\b/i.test(String(queryText || ''))) {
+          return null;
+        }
         const cleanQ = String(queryText || '')
           .replace(/^(what is|who is|where is|when was|how does|how did|explain|tell me about|define|meaning of|what are|who was)\s+/i, '')
           .replace(/(గురించి చెప్పు|అంటే ఏమిటి|అంటే ఏంటి|ఎలా జరిగింది|ప్రాముఖ్యత ఏంటి|ఏంటి|చెప్పు|क्या है|कौन है|बताओ|के बारे में बताओ|что такое|кто такой)/gi, '')
@@ -5462,7 +5465,13 @@
             };
             scrollBot();
 
-            const handleAgentSuccess = (payload) => {
+            const handleAgentSuccess = async (payload) => {
+              if (payload && payload.geminiModel === 'geo-blocked-fallback' && state.aiConfig && state.aiConfig.geminiKey && state.aiConfig.geminiKey.trim()) {
+                const browserGemini = await askLiveGeminiIfConfigured(txt, mediaCopy, null);
+                if (browserGemini && browserGemini.text) {
+                  payload = { ...payload, reply: browserGemini.text, sources: browserGemini.sources || ['Spici AI'], geminiModel: 'browser-gemini' };
+                }
+              }
               isBotStreaming = false;
               isBotThinking = false;
               if (payload.session && Array.isArray(payload.session.messages) && payload.session.messages.length && !state.botTempMode) {
@@ -5597,7 +5606,13 @@
               customApiKey: (state.aiConfig && state.aiConfig.geminiKey) || '',
               networkProfile: getClientNetworkProfile()
             }
-          }).then((payload) => {
+          }).then(async (payload) => {
+            if (payload && payload.geminiModel === 'geo-blocked-fallback' && state.aiConfig && state.aiConfig.geminiKey && state.aiConfig.geminiKey.trim()) {
+              const browserGemini = await askLiveGeminiIfConfigured(txt, mediaCopy, null);
+              if (browserGemini && browserGemini.text) {
+                payload = { ...payload, reply: browserGemini.text, sources: browserGemini.sources || ['Spici AI'] };
+              }
+            }
             const target = state.botMessages.find((m) => m.id === msgId);
             const finalTxt = ensureFirstTurnGreeting(payload.reply);
             if (target) {

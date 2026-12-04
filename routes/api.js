@@ -74,6 +74,7 @@ router.get('/health', (req, res) => {
     ok: true,
     db: db.isCloud ? 'postgres' : 'sqlite',
     aiConfigured: Boolean(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY),
+    fallbackProviderConfigured: Boolean(process.env.GROQ_API_KEY || process.env.OPENROUTER_API_KEY || process.env.OPENAI_API_KEY),
     customGeminiBaseUrl: Boolean(process.env.GEMINI_BASE_URL),
     render: Boolean(process.env.RENDER),
     serverTime: new Date().toISOString()
