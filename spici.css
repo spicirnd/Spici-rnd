@@ -424,6 +424,18 @@
       box-shadow: 0 12px 40px rgba(37, 99, 235, 0.35), inset 0 0 24px rgba(125, 211, 252, 0.45);
       transition: transform 0.2s ease, box-shadow 0.2s ease;
     }
+    .voice-orb-ring.voice-orb-compact {
+      width: 82px;
+      height: 82px;
+      box-shadow: 0 8px 24px rgba(37, 99, 235, 0.32), inset 0 0 16px rgba(125, 211, 252, 0.45);
+    }
+    .voice-orb-ring.voice-orb-compact .voice-orb-bars {
+      height: 30px;
+      gap: 4px;
+    }
+    .voice-orb-ring.voice-orb-compact .voice-orb-bars span {
+      width: 4px;
+    }
     /* Listening state: stable zero-motion calm orb */
     .voice-orb-ring.listening {
       transform: scale(1);

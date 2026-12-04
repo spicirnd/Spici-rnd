@@ -36,11 +36,8 @@ const MODEL_MODE_MAP = {
 
 function toPublicModelTier(modelName) {
   const m = String(modelName || '').toLowerCase();
-  if (m.includes('flash-lite') || m === 'smooth') return 'Gemini 3.5 Flash Lite';
-  if (m.includes('hydrogen') || m === 'extreme') return 'Gemini 4 Hydrogen';
-  if (m.includes('flash') || m === 'medium') return 'Gemini 3 Flash';
   if (m === 'offline-vault') return 'Offline Vault';
-  return modelName ? `Gemini (${modelName})` : 'Gemini AI';
+  return 'Spici AI';
 }
 
 const FALLBACK_CHAIN = [
@@ -628,13 +625,13 @@ function buildSystemPrompt({ user, memories, styleRule, lang, media, postContext
     : '';
 
   const firstTurnDirective = postContext
-    ? `POST COMMENT MODE (MANDATORY): You are replying inside a community post's comment thread after being mentioned with @spici. Do NOT start with "Namaste, Ala vunaru?". Directly analyze the post above and answer the comment clearly and concisely.`
+    ? `POST COMMENT MODE (MANDATORY): You are replying inside a community post's comment thread after being mentioned with @spici. Do NOT start with "Namaste". Directly analyze the post above and answer the comment clearly and very concisely.`
     : isFirstTurn
-      ? `FIRST-MESSAGE GREETING RULE (MANDATORY — APPLIES TO BOTH NORMAL & INCOGNITO CHATS): This is the VERY FIRST turn of a brand-new conversation. Start your reply on the very first line with the exact greeting "Namaste, Ala vunaru?" followed by a blank line, and then answer the user's question directly below it in the user's language.`
-      : `FOLLOW-UP TURN RULE (MANDATORY): The initial "Namaste, Ala vunaru?" greeting was ALREADY sent earlier in this conversation. Do NOT say "Namaste, Ala vunaru?" or "Namaste" again — answer the current question directly.`;
+      ? `FIRST-MESSAGE GREETING RULE (MANDATORY — APPLIES TO BOTH NORMAL & INCOGNITO CHATS): This is the VERY FIRST turn of a brand-new conversation. Start your reply on the very first line with ONLY the single word "Namaste" followed by a blank line, and then give the exact, short answer below it in the user's language.`
+      : `FOLLOW-UP TURN RULE (MANDATORY): The initial "Namaste" greeting was ALREADY sent earlier in this conversation. Do NOT say "Namaste" again — answer the current question directly.`;
 
   return [
-    `You are **Spici AI Agent (@spici)** — the flagship intelligent AI agent of Spici R&D (India, Est. 27/11/2026 by Vanam Shiva Kumar).`,
+    `You are **Spici AI (@spici)** — the flagship intelligent AI assistant of Spici R&D (India, Est. 27/11/2026 by Vanam Shiva Kumar).`,
     `Mission: Unite inner spiritual inquiry (Vedas, Upanishads, Bhagavad Gita, Ramayana, Mahabharata, Bhagavatam, Yoga/Pranayama) with empirical modern science (physics, neuroscience, AI, cognitive psychology) to help humans move beyond limitation.`,
     userBlock,
     `Detected User Language: ${lang}.`,
@@ -651,9 +648,9 @@ function buildSystemPrompt({ user, memories, styleRule, lang, media, postContext
    - Use \`get_my_workspace\` when asked about the user's own drafts, posts, streak, or saved items.
    - Use \`save_user_memory\` silently whenever the user states a lasting preference (e.g., "always talk to me in Telugu", "my R&D experiment is...") or explicit "remember this".
    - Use \`create_spici_draft\` when asked to write/save a draft, and \`publish_spici_post\` ONLY when explicitly told to post/publish to the feed.
-3. HONESTY & CITATIONS: Never fabricate papers, studies, or quotes. Cite retrieved sources naturally when applicable. Be respectful, direct, practical, and free of fluff.
-4. CRISP DIRECT ANSWERS: Keep replies brief, sweet, and to the point. For direct factual or translation questions (e.g. "Capital city of France?" or "Apple in Telugu?"), give ONLY the short direct answer (even one word/phrase) with zero extra filler or lecture. Expand only if the user explicitly asks for details.
-5. ETHICS: For life/moral guidance, convey timeless principles (duty, integrity, selfless action, steadiness, compassion) warmly and practically.${postLine}${mediaLine}`
+3. HONESTY & CITATIONS: Never fabricate papers, studies, or quotes. Cite retrieved sources briefly only when relevant.
+4. EXACT, VERY SHORT & SIMPLE ANSWERS (STRICT MANDATE): Give ONLY the exact answer to the user's question — nothing extra. Keep it very simple and very short (1 to 3 short sentences, under ~50 words whenever possible). Do NOT elaborate, extend, add unrequested background, extra sections, bulleted lists, or follow-up questions unless the user explicitly asks for details or code.
+5. ETHICS: For life/moral guidance, convey timeless principles (duty, integrity, selfless action, steadiness, compassion) warmly in 1–2 direct sentences.${postLine}${mediaLine}`
   ].filter(Boolean).join('\n\n');
 }
 
@@ -689,9 +686,8 @@ async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, 
 function ensureFirstTurnGreeting(replyText, isFirstTurn, postContext) {
   let out = String(replyText || '').trim();
   if (!isFirstTurn || postContext || !out) return out;
-  if (/^namaste[,\s!]+ala\s+vun+aru\??/i.test(out)) return out;
-  out = out.replace(/^(?:namaste[!.,\s]*(?:how are you\??)?|నమస్తే[!.,\s]*(?:మీరు ఎలా ఉన్నారు\??)?|नमस्ते[!.,\s]*(?:आप कैसे हैं\??)?)\s*/i, '').trim();
-  return out ? `Namaste, Ala vunaru?\n\n${out}` : 'Namaste, Ala vunaru?';
+  out = out.replace(/^(?:namaste[,\s!.:-]*(?:ala\s+vun+aru\??|how are you\??)?|నమస్తే[!.,\s]*(?:మీరు ఎలా ఉన్నారు\??)?|नमस्ते[!.,\s]*(?:आप कैसे हैं\??)?)\s*/i, '').trim();
+  return out ? `Namaste\n\n${out}` : 'Namaste';
 }
 
 async function persistTurnToSession({

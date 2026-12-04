@@ -465,7 +465,7 @@
         },
         aiConfig: {
           botName: 'Spici AI',
-          styleRule: 'Unite Spirituality & Science with deep timeless morals of duty, selfless action, inner steadiness, and compassion — never mention epic or character names. Always reply in the user\'s exact language, simply, directly, and concisely.',
+          styleRule: 'Keep answers exact, simple, and very short (1-3 direct sentences answering only the question, with no unnecessary elaboration or filler). Always reply in the user\'s exact language.',
           voiceLang: 'en-IN',
           voiceGender: 'female',
           replyStyle: 'exact',
@@ -629,6 +629,9 @@
           merged.botSidebarCollapsed = true; // Sidebar stays collapsed by default on mobile & desktop until clicked
           merged.botHistoryOpen = false;
           merged.aiConfig = Object.assign(structuredClone(INITIAL_STATE.aiConfig), parsed.aiConfig || {});
+          if (!merged.aiConfig.botName || /spici\s*bot/i.test(merged.aiConfig.botName)) {
+            merged.aiConfig.botName = 'Spici AI';
+          }
           const defSet = structuredClone(INITIAL_STATE.spiciSettings);
           const pSet = parsed.spiciSettings || {};
           merged.spiciSettings = {
@@ -951,6 +954,9 @@
       let speechSessionId = 0;
       let isVoiceModeMuted = false;
       let voiceLiveTranscript = '';
+      let botPromptDraft = '';
+      let activeSpeechChunkIndex = -1;
+      let activeSpeechChunkText = '';
       let activeBotMsgMenuIdx = null;
 
       function esc(str) {
@@ -2263,7 +2269,7 @@
       function checkConversationalOrMoralIntent(queryText, lang) {
         const q = String(queryText || '').toLowerCase().trim();
         if (/^(hi|hello|hey|namaste|నమస్తే|नमस्ते|привет)[!.\s]*$/i.test(q)) {
-          return lang === 'te-IN' ? 'నమస్తే! ఏదైనా అడగండి.' : lang === 'hi-IN' ? 'नमस्ते! कुछ भी पूछिए।' : lang === 'ru-RU' ? 'Привет! Спрашивайте что угодно.' : 'Namaste! Ask me anything.';
+          return lang === 'te-IN' ? 'నమస్తే' : lang === 'hi-IN' ? 'नमस्ते' : lang === 'ru-RU' ? 'Привет' : 'Namaste';
         }
         if (/^(how are you|ఎలా ఉన్నావు|कैसे हो|как дела)[?!.\s]*$/i.test(q)) {
           return lang === 'te-IN' ? 'బాగున్నాను, మీకు ఎలా సహాయం చేయగలను?' : lang === 'hi-IN' ? 'मैं ठीक हूँ, बताइए आपकी क्या मदद करूँ?' : lang === 'ru-RU' ? 'Всё хорошо! Чем помочь?' : 'Doing well — what would you like to explore?';
@@ -2478,16 +2484,83 @@
             const out = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts
               ? data.candidates[0].content.parts.map((p) => p.text || '').join('').trim()
               : '';
-            if (out) return { text: out, sources: ['Spici AI • Gemini'], modelUsed: modelId === 'gemini-3.5-flash-lite' ? 'Gemini 3.5 Flash Lite' : 'Gemini 3 Flash', lang: fallbackRes.lang };
+            if (out) return { text: out, sources: ['Spici AI'], modelUsed: 'Spici AI', lang: fallbackRes.lang };
           }
         } catch (e) {}
         return fallbackRes;
       }
 
-      function formatAgentReplyHTML(text) {
+      function highlightPhraseInHtmlContainer(baseHtml, highlightPhrase) {
+        const cleanPhrase = String(highlightPhrase || '').trim();
+        if (!cleanPhrase || typeof document === 'undefined') return baseHtml;
+        const container = document.createElement('div');
+        container.innerHTML = baseHtml;
+
+        const textNodes = [];
+        let joined = '';
+        const walk = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, null);
+        let node;
+        while ((node = walk.nextNode())) {
+          const val = node.nodeValue || '';
+          if (!val) continue;
+          const start = joined.length;
+          joined += val;
+          textNodes.push({ node, start, end: joined.length });
+        }
+        if (!joined) return baseHtml;
+
+        const normMap = [];
+        let normJoined = '';
+        for (let i = 0; i < joined.length; i++) {
+          const ch = joined[i].toLowerCase();
+          if (/[\p{L}\p{N}]/u.test(ch)) {
+            normMap.push(i);
+            normJoined += ch;
+          }
+        }
+        const normTarget = cleanPhrase.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+        if (!normTarget || normTarget.length < 2) return baseHtml;
+
+        const matchNormIdx = normJoined.indexOf(normTarget);
+        if (matchNormIdx < 0) return baseHtml;
+
+        const rawStart = normMap[matchNormIdx];
+        const rawEnd = normMap[matchNormIdx + normTarget.length - 1] + 1;
+
+        for (let i = textNodes.length - 1; i >= 0; i--) {
+          const tn = textNodes[i];
+          if (tn.end <= rawStart || tn.start >= rawEnd) continue;
+          const localStart = Math.max(0, rawStart - tn.start);
+          const localEnd = Math.min(tn.node.nodeValue.length, rawEnd - tn.start);
+          if (localEnd <= localStart) continue;
+
+          const val = tn.node.nodeValue;
+          const frag = document.createDocumentFragment();
+          if (localStart > 0) frag.appendChild(document.createTextNode(val.slice(0, localStart)));
+          const mark = document.createElement('mark');
+          mark.className = 'spici-speaking-highlight rounded bg-amber-200/90 px-1 py-0.5 font-semibold text-slate-950';
+          mark.textContent = val.slice(localStart, localEnd);
+          frag.appendChild(mark);
+          if (localEnd < val.length) frag.appendChild(document.createTextNode(val.slice(localEnd)));
+          tn.node.parentNode.replaceChild(frag, tn.node);
+        }
+        return container.innerHTML;
+      }
+
+      function scrollBotVoiceHighlight() {
+        const markEl = document.querySelector('#bot-messages-list .spici-speaking-highlight');
+        if (markEl && typeof markEl.scrollIntoView === 'function') {
+          markEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          return;
+        }
+        const listEl = document.getElementById('bot-messages-list');
+        if (listEl) listEl.scrollTop = listEl.scrollHeight;
+      }
+
+      function formatAgentReplyHTML(text, highlightPhrase = '') {
         let html = esc(String(text || ''));
         html = html.replace(/`([^`\n]+)`/g, '<code class="rounded bg-white/10 px-1 py-0.5 text-[11px] font-mono text-cyan-200">$1</code>');
-        html = html.replace(/\*\*([^*\n]+)\*\*/g, '<strong class="font-bold text-white">$1</strong>');
+        html = html.replace(/\*\*([^*\n]+)\*\*/g, '<strong class="font-bold text-slate-900">$1</strong>');
         html = html.replace(/\*([^*\n]+)\*/g, '<em class="italic">$1</em>');
         const lines = html.split('\n');
         const out = [];
@@ -2501,14 +2574,15 @@
           } else {
             if (inList) { out.push('</ul>'); inList = false; }
             if (/^#{1,3}\s+(.+)$/.test(line)) {
-              out.push(`<p class="font-bold text-cyan-200 pt-1">${line.replace(/^#{1,3}\s+/, '')}</p>`);
+              out.push(`<p class="font-bold text-sky-700 pt-1">${line.replace(/^#{1,3}\s+/, '')}</p>`);
             } else if (line) {
               out.push(`<p>${line}</p>`);
             }
           }
         }
         if (inList) out.push('</ul>');
-        return out.join('');
+        const baseHtml = out.join('');
+        return highlightPhrase ? highlightPhraseInHtmlContainer(baseHtml, highlightPhrase) : baseHtml;
       }
 
       function getClientNetworkProfile() {
@@ -2618,28 +2692,21 @@
       function splitSpeechIntoChunks(text, maxLen = 175) {
         const sentences = String(text || '').match(/[^.!?।\n]+[.!?।\n]*/g) || [String(text || '')];
         const chunks = [];
-        let buf = '';
         for (const rawS of sentences) {
           const s = rawS.trim();
           if (!s) continue;
-          if ((buf + ' ' + s).trim().length <= maxLen) {
-            buf = (buf ? buf + ' ' + s : s);
+          if (s.length <= maxLen) {
+            chunks.push(s);
           } else {
-            if (buf) chunks.push(buf);
-            if (s.length <= maxLen) {
-              buf = s;
-            } else {
-              const words = s.split(/\s+/);
-              let cur = '';
-              for (const w of words) {
-                if ((cur + ' ' + w).trim().length <= maxLen) cur = cur ? cur + ' ' + w : w;
-                else { if (cur) chunks.push(cur); cur = w; }
-              }
-              buf = cur;
+            const words = s.split(/\s+/);
+            let cur = '';
+            for (const w of words) {
+              if ((cur + ' ' + w).trim().length <= maxLen) cur = cur ? cur + ' ' + w : w;
+              else { if (cur) chunks.push(cur); cur = w; }
             }
+            if (cur) chunks.push(cur);
           }
         }
-        if (buf) chunks.push(buf);
         return chunks;
       }
 
@@ -2647,6 +2714,8 @@
         speechSessionId++;
         isBotSpeaking = false;
         speakingMsgIdx = null;
+        activeSpeechChunkIndex = -1;
+        activeSpeechChunkText = '';
         activeUtterances = [];
         try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
         if (state.appTab === 'bot') {
@@ -2664,6 +2733,8 @@
         if (isVoiceModeMuted && spiciVoiceMode) {
           isBotSpeaking = false;
           speakingMsgIdx = null;
+          activeSpeechChunkIndex = -1;
+          activeSpeechChunkText = '';
           if (typeof onDone === 'function') onDone();
           return;
         }
@@ -2701,18 +2772,23 @@
           const chunks = splitSpeechIntoChunks(cleanSpeech);
 
           speakingMsgIdx = (opts && opts.msgIdx !== undefined) ? opts.msgIdx : null;
+          activeSpeechChunkIndex = 0;
+          activeSpeechChunkText = chunks[0] || '';
           isBotSpeaking = true;
           isBotThinking = false;
           activeUtterances = [];
           if (state.appTab === 'bot') {
             renderBotView();
             if (window.lucide) window.lucide.createIcons();
+            scrollBotVoiceHighlight();
           }
 
           const finishSpeech = () => {
             if (mySession !== speechSessionId) return;
             isBotSpeaking = false;
             speakingMsgIdx = null;
+            activeSpeechChunkIndex = -1;
+            activeSpeechChunkText = '';
             activeUtterances = [];
             if (state.appTab === 'bot') {
               renderBotView();
@@ -2727,6 +2803,13 @@
               finishSpeech();
               return;
             }
+            activeSpeechChunkIndex = chunkIdx;
+            activeSpeechChunkText = chunks[chunkIdx] || '';
+            if (state.appTab === 'bot') {
+              renderBotView();
+              if (window.lucide) window.lucide.createIcons();
+              scrollBotVoiceHighlight();
+            }
             const utter = new SpeechSynthesisUtterance(chunks[chunkIdx]);
             utter.lang = (voice && voice.lang) ? voice.lang : targetLang;
             if (voice) utter.voice = voice;
@@ -2734,6 +2817,18 @@
             utter.rate = rate;
             utter.volume = 1.0;
             activeUtterances.push(utter);
+            utter.onstart = () => {
+              if (mySession !== speechSessionId) return;
+              if (activeSpeechChunkIndex !== chunkIdx) {
+                activeSpeechChunkIndex = chunkIdx;
+                activeSpeechChunkText = chunks[chunkIdx] || '';
+                if (state.appTab === 'bot') {
+                  renderBotView();
+                  if (window.lucide) window.lucide.createIcons();
+                  scrollBotVoiceHighlight();
+                }
+              }
+            };
             utter.onend = () => speakChunkAt(chunkIdx + 1);
             utter.onerror = (ev) => {
               if (ev && ev.error === 'interrupted') return;
@@ -2755,6 +2850,8 @@
         } catch (e) {
           isBotSpeaking = false;
           speakingMsgIdx = null;
+          activeSpeechChunkIndex = -1;
+          activeSpeechChunkText = '';
           if (typeof onDone === 'function') onDone();
         }
       }
@@ -2766,6 +2863,8 @@
         isBotSpeaking = false;
         isBotThinking = false;
         speakingMsgIdx = null;
+        activeSpeechChunkIndex = -1;
+        activeSpeechChunkText = '';
         activeUtterances = [];
         isVoiceModeMuted = false;
         voiceLiveTranscript = '';
@@ -2790,9 +2889,9 @@
         const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!SR) {
           if (spiciVoiceMode) {
-            showToast('Spici Voice Mode mic requires Chrome / Edge — type below to hear sweet female voice replies!');
+            showToast('Spici Voice Mode mic requires Chrome / Edge — type below to hear voice replies!');
           } else {
-            showToast('Live voice mic requires Chrome / Edge. You can type in English, తెలుగు, or हिन्दी!', 'error');
+            showToast('Voice dictation requires Chrome / Edge. You can type in English, తెలుగు, or हिन्दी!', 'error');
           }
           return;
         }
@@ -2801,30 +2900,46 @@
           isBotListening = false;
           renderBotView();
           if (window.lucide) window.lucide.createIcons();
+          const inpEl = document.getElementById('bot-prompt-input');
+          if (inpEl && !autoSendOnEnd) {
+            inpEl.value = botPromptDraft;
+            syncBotComposerActionButtons();
+            inpEl.focus();
+          }
           return;
         }
         try {
+          const baseDraft = autoSendOnEnd ? '' : String(botPromptDraft || '').trim();
           speechRec = new SR();
           speechRec.lang = (state.aiConfig && state.aiConfig.voiceLang) || 'en-IN';
           speechRec.interimResults = true;
-          speechRec.continuous = false;
+          speechRec.continuous = !autoSendOnEnd;
           isBotListening = true;
           renderBotView();
           if (window.lucide) window.lucide.createIcons();
 
           speechRec.onresult = (event) => {
-            let transcript = '';
-            for (let i = 0; i < event.results.length; i++) transcript += event.results[i][0].transcript;
-            if (state.spiciSettings && state.spiciSettings.behavior && state.spiciSettings.behavior.dictationRefinement) {
-              transcript = transcript.replace(/\s+/g, ' ').trim();
-              if (transcript) transcript = transcript.charAt(0).toUpperCase() + transcript.slice(1);
+            let finalPart = '';
+            let interimPart = '';
+            for (let i = 0; i < event.results.length; i++) {
+              const piece = event.results[i][0] ? event.results[i][0].transcript : '';
+              if (event.results[i].isFinal) finalPart += piece;
+              else interimPart += piece;
             }
-            voiceLiveTranscript = transcript;
+            let spoken = (finalPart + ' ' + interimPart).replace(/\s+/g, ' ').trim();
+            if (spoken && state.spiciSettings && state.spiciSettings.behavior && state.spiciSettings.behavior.dictationRefinement) {
+              spoken = spoken.charAt(0).toUpperCase() + spoken.slice(1);
+            }
+            const combined = (!autoSendOnEnd && baseDraft)
+              ? (spoken ? `${baseDraft} ${spoken}` : baseDraft)
+              : spoken;
+            voiceLiveTranscript = spoken;
+            if (!autoSendOnEnd) botPromptDraft = combined;
             const liveSub = document.getElementById('spici-voice-live-subtitle');
-            if (liveSub) liveSub.textContent = transcript || 'Listening...';
+            if (liveSub) liveSub.textContent = spoken || 'Listening...';
             const inp = document.getElementById('bot-prompt-input');
             if (inp) {
-              inp.value = transcript;
+              inp.value = combined;
               syncBotComposerActionButtons();
             }
           };
@@ -2842,14 +2957,28 @@
           speechRec.onend = () => {
             isBotListening = false;
             const inp = document.getElementById('bot-prompt-input');
-            const val = inp ? inp.value.trim() : '';
+            const val = (inp ? inp.value : botPromptDraft).trim();
             if (autoSendOnEnd && val) {
+              botPromptDraft = '';
               const form = document.getElementById('bot-chat-form');
               if (form) form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
               return;
             }
+            if (!autoSendOnEnd && val) {
+              botPromptDraft = val;
+            }
             renderBotView();
             if (window.lucide) window.lucide.createIcons();
+            const refreshedInp = document.getElementById('bot-prompt-input');
+            if (refreshedInp && !autoSendOnEnd) {
+              refreshedInp.value = botPromptDraft;
+              syncBotComposerActionButtons();
+              refreshedInp.focus();
+              try {
+                const len = refreshedInp.value.length;
+                refreshedInp.setSelectionRange(len, len);
+              } catch {}
+            }
           };
           speechRec.start();
         } catch (e) {
@@ -2892,7 +3021,7 @@
             { id: 'connect_apps', label: 'Connect Apps', icon: 'blocks' },
             { id: 'skills', label: 'Skills', icon: 'wand-2' },
             { id: 'automation', label: 'Automation', icon: 'zap' },
-            { id: 'bots', label: 'Bots', icon: 'bot' },
+            { id: 'bots', label: 'Spici AI', icon: 'sparkles' },
             { id: 'data_controls', label: 'Data Controls', icon: 'shield-check' }
           ];
           const sq = (state.botSettingsSearch || '').trim().toLowerCase();
@@ -3197,7 +3326,7 @@
             const matchedV = typeof pickSweetFemaleVoice === 'function' ? pickSweetFemaleVoice(vLang) : null;
             bodyHtml = `
               <div class="space-y-4 max-h-[430px] overflow-y-auto pr-1">
-                <h3 class="text-base font-bold text-slate-900">Bots</h3>
+                <h3 class="text-base font-bold text-slate-900">Spici AI Preferences</h3>
                 <div class="rounded-2xl border border-slate-200 p-3.5 space-y-2.5 text-xs">
                   <div class="flex items-center justify-between gap-2">
                     <span class="font-bold text-slate-900">Voice Tone (Auto-Saved &amp; Sound Preview)</span>
@@ -3234,9 +3363,9 @@
                     </div>
                   </div>
                   <details class="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
-                    <summary class="cursor-pointer font-semibold text-slate-700">Advanced Bot Config</summary>
+                    <summary class="cursor-pointer font-semibold text-slate-700">Advanced AI Config</summary>
                     <div class="mt-2.5 space-y-2">
-                      <input id="bot-cfg-name" type="text" value="${esc(cfg.botName || 'Spici AI')}" placeholder="Bot Name" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs" />
+                      <input id="bot-cfg-name" type="text" value="${esc(!cfg.botName || /spici\s*bot/i.test(cfg.botName) ? 'Spici AI' : cfg.botName)}" placeholder="AI Assistant Name" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs" />
                       <input id="bot-cfg-gemini-key" type="password" value="${esc(cfg.geminiKey || '')}" placeholder="Optional personal API key" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs" />
                       <textarea id="bot-cfg-style" rows="2" placeholder="Reply style instructions..." class="w-full rounded-xl border border-slate-300 bg-white p-2 text-xs">${esc(cfg.styleRule || '')}</textarea>
                     </div>
@@ -3536,7 +3665,7 @@
               <button type="button" id="bot-upload-media-btn" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900" title="Attach image or video">
                 <i data-lucide="plus" class="h-4 w-4"></i>
               </button>
-              <input id="bot-prompt-input" type="text" placeholder="Ask, research Spirituality &amp; Science, or build anything..." class="min-w-0 flex-1 bg-transparent px-1.5 py-1.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none" />
+              <input id="bot-prompt-input" type="text" value="${esc(botPromptDraft)}" placeholder="Ask, research Spirituality &amp; Science, or build anything..." class="min-w-0 flex-1 bg-transparent px-1.5 py-1.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none" />
               <select id="bot-model-select" title="Select AI Mode (Auto chooses dynamically based on complexity & network speed)" class="shrink-0 cursor-pointer rounded-full px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 focus:outline-none">
                 <option value="auto" ${modelMode === 'auto' ? 'selected' : ''}>Auto</option>
                 <option value="smooth" ${modelMode === 'smooth' ? 'selected' : ''}>Smooth</option>
@@ -3706,7 +3835,7 @@
                 <div class="mx-auto w-full max-w-[820px] flex-1 overflow-y-auto p-5 space-y-5 fade-in">
                   <div class="flex items-center justify-between border-b border-slate-200 pb-3">
                     <div class="flex items-center gap-2">
-                      <button type="button" id="bot-tab-bots-btn" class="rounded-full px-3.5 py-1.5 text-xs font-semibold ${rightTab === 'bots' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Agent Memory &amp; Config (${memories.length})</button>
+                      <button type="button" id="bot-tab-bots-btn" class="rounded-full px-3.5 py-1.5 text-xs font-semibold ${rightTab === 'bots' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Memory &amp; Spici AI Config (${memories.length})</button>
                       <button type="button" id="bot-tab-library-btn" class="rounded-full px-3.5 py-1.5 text-xs font-semibold ${rightTab === 'library' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Library (${vault.length})</button>
                     </div>
                     <button type="button" id="bot-settings-close-btn" class="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-900" title="Close to Chat"><i data-lucide="x" class="h-4 w-4"></i></button>
@@ -3790,9 +3919,9 @@
                           </div>
                         </div>
                         <details class="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                          <summary class="cursor-pointer font-semibold text-slate-700">Advanced Bot Config</summary>
+                          <summary class="cursor-pointer font-semibold text-slate-700">Advanced AI Config</summary>
                           <div class="mt-2.5 space-y-2">
-                            <input id="bot-cfg-name" type="text" value="${esc(cfg.botName || 'Spici Bot')}" placeholder="Bot Name" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs" />
+                            <input id="bot-cfg-name" type="text" value="${esc(!cfg.botName || /spici\s*bot/i.test(cfg.botName) ? 'Spici AI' : cfg.botName)}" placeholder="AI Assistant Name" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs" />
                             <input id="bot-cfg-gemini-key" type="password" value="${esc(cfg.geminiKey || '')}" placeholder="Optional personal API key" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs" />
                             <textarea id="bot-cfg-style" rows="2" placeholder="Reply style instructions..." class="w-full rounded-xl border border-slate-300 bg-white p-2 text-xs">${esc(cfg.styleRule || '')}</textarea>
                           </div>
@@ -3848,7 +3977,7 @@
               ` : isFresh ? `
                 <div class="my-auto mx-auto flex w-full max-w-[680px] flex-col items-center px-4 py-10 sm:py-16">
                   ${activeProj ? `<span class="mb-3 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-[11px] font-semibold text-sky-700">Project: ${esc(activeProj.name)}</span>` : ''}
-                  <h2 class="mb-1.5 text-center text-3xl sm:text-4xl font-bold tracking-tight"><span class="dual-text">Namaste, Ala vunaru?</span></h2>
+                  <h2 class="mb-1.5 text-center text-3xl sm:text-4xl font-bold tracking-tight"><span class="dual-text">Namaste</span></h2>
                   <p class="mb-6 text-center text-sm font-medium text-slate-500">You name it, we have it.</p>
                   ${composerHTML}
                   ${(state.spiciSettings && state.spiciSettings.appearance && state.spiciSettings.appearance.showSuggestions && state.spiciSettings.appearance.starterPrompts) ? `
@@ -3889,14 +4018,14 @@
                     }
                     const menuOpen = activeBotMsgMenuIdx === idx;
                     const isSpeakingThis = isBotSpeaking && speakingMsgIdx === idx;
+                    const displayAiName = (!cfg.botName || /spici\s*bot/i.test(cfg.botName)) ? 'Spici AI' : cfg.botName;
                     return `
                       <div class="flex items-start gap-3">
                         <span class="mt-0.5 h-7 w-7 shrink-0 rounded-xl overflow-hidden border border-slate-200">${SPICI_BOT_LOGO_SVG}</span>
                         <div class="min-w-0 flex-1 space-y-1.5 text-sm text-slate-800">
                           <div class="flex items-center justify-between gap-2">
                             <div class="flex items-center gap-2 min-w-0">
-                              <span class="text-xs font-bold text-slate-900">${esc(cfg.botName || 'Spici AI')}</span>
-                              ${m.modelUsed ? `<span class="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700">${esc(m.modelUsed)}</span>` : ''}
+                              <span class="text-xs font-bold text-slate-900">${esc(displayAiName)}</span>
                             </div>
                             <button type="button" data-speak-msg="${idx}" class="${isSpeakingThis ? 'inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-100' : 'text-slate-400 hover:text-slate-900 shrink-0 p-1 rounded-md hover:bg-slate-100'}" title="${isSpeakingThis ? 'Mute / Stop Speaking' : 'Listen / Read Aloud'}"><i data-lucide="${isSpeakingThis ? 'volume-x' : 'volume-2'}" class="h-3.5 w-3.5"></i>${isSpeakingThis ? '<span>Mute</span>' : ''}</button>
                           </div>
@@ -3906,7 +4035,7 @@
                               <span class="font-medium">${esc(m.statusText)}</span>
                             </div>
                           ` : ''}
-                          <div class="leading-relaxed space-y-1.5 text-[13.5px] ${state.spiciSettings?.appearance?.wrapCodeBlocks ? 'break-words' : 'overflow-x-auto'}">${formatAgentReplyHTML(m.text)}</div>
+                          <div class="leading-relaxed space-y-1.5 text-[13.5px] ${state.spiciSettings?.appearance?.wrapCodeBlocks ? 'break-words' : 'overflow-x-auto'}">${formatAgentReplyHTML(m.text, isSpeakingThis ? activeSpeechChunkText : '')}</div>
                           ${m.actionsTaken && m.actionsTaken.length ? `<div class="flex flex-wrap gap-1 pt-1">${m.actionsTaken.map((a) => `<span class="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-800">⚡ ${esc(a.label || a.type)}</span>`).join('')}</div>` : ''}
                           ${!m.statusText && m.text ? `
                             <div class="relative flex items-center gap-1 pt-1.5 text-slate-500">
@@ -3937,20 +4066,20 @@
                 </div>
               `}
               ${spiciVoiceMode ? `
-                <div id="spici-voice-backdrop" class="voice-orb-overlay absolute inset-0 z-30 flex items-center justify-center p-4 cursor-pointer fade-in" title="Tap outside bubble to close Voice Mode">
-                  <button type="button" id="bot-voice-mode-end-btn" class="absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white/90 text-slate-700 shadow-sm hover:bg-slate-900 hover:text-white transition" title="Close Voice Mode" aria-label="Close Voice Mode">
-                    <i data-lucide="x" class="h-4 w-4"></i>
-                  </button>
-                  <div id="spici-voice-bubble" class="flex flex-col items-center gap-3 cursor-default select-none">
-                    <div class="voice-orb-ring ${isVoiceModeMuted ? '' : voiceStage}">
+                <div id="spici-voice-floating-orb" class="pointer-events-none absolute bottom-20 right-3 sm:right-5 z-30 flex flex-col items-end fade-in">
+                  <div id="spici-voice-bubble" class="pointer-events-auto relative flex w-44 flex-col items-center gap-2 rounded-3xl border border-slate-200/90 bg-white/95 p-3 shadow-2xl backdrop-blur-md select-none">
+                    <button type="button" id="bot-voice-mode-end-btn" class="absolute right-2 top-2 inline-flex h-6 w-6 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 hover:bg-slate-900 hover:text-white transition" title="Close Voice Mode" aria-label="Close Voice Mode">
+                      <i data-lucide="x" class="h-3.5 w-3.5"></i>
+                    </button>
+                    <div class="voice-orb-ring voice-orb-compact ${isVoiceModeMuted ? '' : voiceStage}" title="Tap circle to listen">
                       <div class="voice-orb-bars" aria-hidden="true">
                         <span></span><span></span><span></span><span></span><span></span>
                       </div>
                     </div>
-                    <p id="spici-voice-live-subtitle" class="max-w-xs text-center text-xs font-medium text-slate-700">${isVoiceModeMuted ? 'Muted — tap Unmute to speak' : (voiceLiveTranscript ? esc(voiceLiveTranscript) : (voiceStage === 'speaking' ? 'Speaking...' : voiceStage === 'thinking' ? 'Thinking...' : 'Listening...'))}</p>
-                    <button type="button" id="bot-voice-mode-mute-btn" class="inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold shadow-sm transition ${isVoiceModeMuted || isBotSpeaking ? 'border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100' : 'border border-slate-200 bg-white/95 text-slate-700 hover:bg-slate-100'}">
-                      <i data-lucide="${isVoiceModeMuted || isBotSpeaking ? 'volume-x' : 'mic'}" class="h-3.5 w-3.5"></i>
-                      <span>${isVoiceModeMuted ? 'Unmute Voice' : (isBotSpeaking ? 'Mute Speech' : 'Mute Mic')}</span>
+                    <p id="spici-voice-live-subtitle" class="w-full line-clamp-2 text-center text-[11px] font-medium leading-snug text-slate-700">${isVoiceModeMuted ? 'Muted' : (isBotSpeaking && activeSpeechChunkText ? esc(activeSpeechChunkText) : (voiceLiveTranscript ? esc(voiceLiveTranscript) : (voiceStage === 'speaking' ? 'Speaking...' : voiceStage === 'thinking' ? 'Thinking...' : 'Listening...')))}</p>
+                    <button type="button" id="bot-voice-mode-mute-btn" class="inline-flex w-full items-center justify-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold transition ${isVoiceModeMuted || isBotSpeaking ? 'border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100' : 'border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200'}">
+                      <i data-lucide="${isVoiceModeMuted || isBotSpeaking ? 'volume-x' : 'mic'}" class="h-3 w-3"></i>
+                      <span>${isVoiceModeMuted ? 'Unmute' : (isBotSpeaking ? 'Mute' : 'Mute Mic')}</span>
                     </button>
                   </div>
                 </div>
@@ -4622,6 +4751,7 @@
           state.activeBotSessionId = null;
           state.botTempMode = false;
           pendingBotMedia = null;
+          botPromptDraft = '';
           saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
           const inpEl = document.getElementById('bot-prompt-input'); if (inpEl) inpEl.focus();
           return;
@@ -4804,6 +4934,7 @@
           state.botHelpOpen = false;
           state.botUpgradeOpen = false;
           pendingBotMedia = null;
+          botPromptDraft = '';
           saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
           const inpEl = document.getElementById('bot-prompt-input'); if (inpEl) inpEl.focus();
           return;
@@ -4873,7 +5004,7 @@
           showToast(`Testing ${vGender === 'male' ? 'Male' : 'Female'} voice (${vLang})`);
           return;
         }
-        if (t.closest('#bot-voice-mode-end-btn') || (t.closest('#spici-voice-backdrop') && !t.closest('#spici-voice-bubble'))) { stopSpiciVoiceMode(); return; }
+        if (t.closest('#bot-voice-mode-end-btn')) { stopSpiciVoiceMode(); return; }
         if (t.closest('#bot-voice-mode-mute-btn')) {
           if (isVoiceModeMuted) {
             isVoiceModeMuted = false;
@@ -4894,8 +5025,9 @@
         if (t.closest('#bot-clear-media-btn')) { pendingBotMedia = null; renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
         const botSampleBtn = t.closest('[data-bot-sample]');
         if (botSampleBtn) {
+          botPromptDraft = botSampleBtn.dataset.botSample;
           const inp = document.getElementById('bot-prompt-input');
-          if (inp) { inp.value = botSampleBtn.dataset.botSample; syncBotComposerActionButtons(); inp.focus(); }
+          if (inp) { inp.value = botPromptDraft; syncBotComposerActionButtons(); inp.focus(); }
           return;
         }
         const speakBtn = t.closest('[data-speak-msg]');
@@ -5034,7 +5166,7 @@
           }
           const res = generateSpiciBotReply(p.text, null, p);
           p.comments.push({ id: 'c-ai-' + Date.now(), authorId: 'spici_ai', text: res.text + (res.sources.length ? ` [Sources: ${res.sources.join(', ')}]` : ''), time: 'now' });
-          saveState(); showToast('Spici Bot replied!'); renderAll();
+          saveState(); showToast('Spici AI replied!'); renderAll();
           if (!document.getElementById('post-modal').classList.contains('hidden')) openPostModal(p.id);
           return;
         }
@@ -5043,6 +5175,7 @@
       document.addEventListener('input', (e) => {
         if (!e.target) return;
         if (e.target.id === 'bot-prompt-input') {
+          botPromptDraft = e.target.value;
           syncBotComposerActionButtons();
           return;
         }
@@ -5283,6 +5416,7 @@
           const userMsg = { id: 'bm-u-' + Date.now(), role: 'user', text: txt || `Uploaded ${mediaCopy.type}: ${mediaCopy.name}`, media: mediaCopy, time: nowLabel };
           state.botMessages.push(userMsg);
           pendingBotMedia = null;
+          botPromptDraft = '';
           if (inp) inp.value = '';
           syncBotComposerActionButtons();
 
@@ -5339,7 +5473,7 @@
                   target.sources = payload.sources || [];
                   target.steps = payload.steps || [];
                   target.actionsTaken = payload.actionsTaken || [];
-                  target.modelUsed = payload.modelUsed || '';
+                  target.modelUsed = 'Spici AI';
                 }
               }
               if (payload.lang && state.aiConfig && spiciVoiceMode) {
@@ -5363,7 +5497,9 @@
                 scrollBot();
               }
               if (spiciVoiceMode || (state.aiConfig && state.aiConfig.autoSpeak)) {
-                speakBotText(payload.reply, payload.lang, () => { if (spiciVoiceMode) toggleBotVoice(true); });
+                const fIdx = state.botMessages.findIndex((m) => m.id === msgId);
+                const spokenIdx = fIdx >= 0 ? fIdx : Math.max(0, state.botMessages.length - 1);
+                speakBotText(payload.reply, payload.lang, () => { if (spiciVoiceMode) toggleBotVoice(true); }, { msgIdx: spokenIdx });
               }
             };
 
@@ -5408,21 +5544,24 @@
               isBotThinking = false;
               const fallbackRes = generateSpiciBotReply(txt, mediaCopy, null);
               const target = state.botMessages.find((m) => m.id === msgId);
-              const finalFallback = prevHistory.length === 0 && !/^namaste[,\s!]+ala\s+vun+aru\??/i.test(fallbackRes.text)
-                ? 'Namaste, Ala vunaru?\n\n' + fallbackRes.text
+              const cleanedFallback = String(fallbackRes.text || '').replace(/^(?:namaste[,\s!.:-]*(?:ala\s+vun+aru\??)?\s*)/i, '').trim();
+              const finalFallback = prevHistory.length === 0
+                ? (cleanedFallback ? 'Namaste\n\n' + cleanedFallback : 'Namaste')
                 : fallbackRes.text;
               if (target) {
                 target.statusText = '';
                 target.text = finalFallback;
                 target.sources = fallbackRes.sources;
-                target.modelUsed = 'Offline Vault';
+                target.modelUsed = 'Spici AI';
               }
               saveBotMessageToSession(userMsg, target);
               saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
               scrollBot();
               showToast('Used offline fallback: ' + (err.message || 'network issue'), 'error');
-              if (spiciVoiceMode) {
-                speakBotText(finalFallback, fallbackRes.lang, () => { if (spiciVoiceMode) toggleBotVoice(true); });
+              if (spiciVoiceMode || (state.aiConfig && state.aiConfig.autoSpeak)) {
+                const fIdx = state.botMessages.findIndex((m) => m.id === msgId);
+                const spokenIdx = fIdx >= 0 ? fIdx : Math.max(0, state.botMessages.length - 1);
+                speakBotText(finalFallback, fallbackRes.lang, () => { if (spiciVoiceMode) toggleBotVoice(true); }, { msgIdx: spokenIdx });
               }
             });
             return;
@@ -5430,13 +5569,12 @@
 
           const ensureFirstTurnGreeting = (replyTxt) => {
             if (prevHistory.length > 0) return replyTxt;
-            const s = String(replyTxt || '').trim();
-            if (/^namaste[,\s!]+ala\s+vun+aru\??/i.test(s)) return s;
-            return 'Namaste, Ala vunaru?\n\n' + s;
+            const s = String(replyTxt || '').replace(/^(?:namaste[,\s!.:-]*(?:ala\s+vun+aru\??)?\s*)/i, '').trim();
+            return s ? 'Namaste\n\n' + s : 'Namaste';
           };
 
           const msgId = 'bm-b-' + Date.now();
-          const botMsg = { id: msgId, role: 'bot', text: '', statusText: 'Connecting to Gemini...', sources: [], time: nowLabel };
+          const botMsg = { id: msgId, role: 'bot', text: '', statusText: 'Thinking...', sources: [], time: nowLabel };
           state.botMessages.push(botMsg);
           renderBotView(); if (window.lucide) window.lucide.createIcons();
 
@@ -5459,14 +5597,16 @@
               target.text = finalTxt;
               target.sources = payload.sources || [];
               target.steps = payload.steps || [];
-              target.modelUsed = payload.modelUsed || 'Gemini AI';
+              target.modelUsed = 'Spici AI';
             }
             saveBotMessageToSession(userMsg, target);
             saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
             const listEl = document.getElementById('bot-messages-list');
             if (listEl) listEl.scrollTop = listEl.scrollHeight;
             if (spiciVoiceMode || (state.aiConfig && state.aiConfig.autoSpeak)) {
-              speakBotText(finalTxt, payload.lang, () => { if (spiciVoiceMode) toggleBotVoice(true); });
+              const fIdx = state.botMessages.findIndex((m) => m.id === msgId);
+              const spokenIdx = fIdx >= 0 ? fIdx : Math.max(0, state.botMessages.length - 1);
+              speakBotText(finalTxt, payload.lang, () => { if (spiciVoiceMode) toggleBotVoice(true); }, { msgIdx: spokenIdx });
             }
           }).catch(async () => {
             const fallbackRes = generateSpiciBotReply(txt, mediaCopy, null);
@@ -5480,14 +5620,16 @@
               target.statusText = '';
               target.text = finalTxt;
               target.sources = resolved.sources || [];
-              target.modelUsed = resolved.modelUsed || 'Offline Vault';
+              target.modelUsed = 'Spici AI';
             }
             saveBotMessageToSession(userMsg, target);
             saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
             const listEl = document.getElementById('bot-messages-list');
             if (listEl) listEl.scrollTop = listEl.scrollHeight;
             if (spiciVoiceMode || (state.aiConfig && state.aiConfig.autoSpeak)) {
-              speakBotText(finalTxt, resolved.lang || fallbackRes.lang, () => { if (spiciVoiceMode) toggleBotVoice(true); });
+              const fIdx = state.botMessages.findIndex((m) => m.id === msgId);
+              const spokenIdx = fIdx >= 0 ? fIdx : Math.max(0, state.botMessages.length - 1);
+              speakBotText(finalTxt, resolved.lang || fallbackRes.lang, () => { if (spiciVoiceMode) toggleBotVoice(true); }, { msgIdx: spokenIdx });
             }
           });
           return;
@@ -5496,13 +5638,13 @@
         const styleForm = e.target.closest('#bot-style-form');
         if (styleForm) {
           e.preventDefault();
-          state.aiConfig.botName = document.getElementById('bot-cfg-name').value.trim() || 'Spici Bot';
+          state.aiConfig.botName = document.getElementById('bot-cfg-name').value.trim() || 'Spici AI';
           state.aiConfig.styleRule = document.getElementById('bot-cfg-style').value.trim() || state.aiConfig.styleRule;
           const micSel = document.getElementById('bot-mic-lang-select');
           if (micSel) state.aiConfig.voiceLang = micSel.value;
           const gk = document.getElementById('bot-cfg-gemini-key');
           if (gk) state.aiConfig.geminiKey = gk.value.trim();
-          saveState(); showToast('Bot style, language & API config saved!'); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          saveState(); showToast('Spici AI style, language & config saved!'); renderBotView(); if (window.lucide) window.lucide.createIcons();
           return;
         }
 
