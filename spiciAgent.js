@@ -13,6 +13,8 @@ const {
 const { tool } = require('@langchain/core/tools');
 const { ChatGoogleGenerativeAI } = require('@langchain/google-genai');
 const { z } = require('zod');
+const fs = require('fs');
+const path = require('path');
 const db = require('./db');
 const realtime = require('./realtime');
 const spiciBot = require('./spiciBot');
@@ -24,18 +26,21 @@ const MODEL_CATALOG = [
   { id: 'extreme', label: 'Extreme', badge: 'Deep' }
 ];
 
+const DEFAULT_ENV_MODEL = String(process.env.GEMINI_MODEL || '').trim();
+
 const MODEL_MODE_MAP = {
   smooth: 'gemini-3.5-flash-lite',
   medium: 'gemini-3-flash-preview',
-  extreme: 'gemini-4-hydrogen'
+  extreme: DEFAULT_ENV_MODEL || 'gemini-4-hydrogen'
 };
 
 function toPublicModelTier(modelName) {
   const m = String(modelName || '').toLowerCase();
-  if (m.includes('flash-lite') || m === 'smooth') return 'Smooth';
-  if (m.includes('hydrogen') || m === 'extreme') return 'Extreme';
-  if (m.includes('flash') || m === 'medium') return 'Medium';
-  return 'Spici AI';
+  if (m.includes('flash-lite') || m === 'smooth') return 'Gemini 3.5 Flash Lite';
+  if (m.includes('hydrogen') || m === 'extreme') return 'Gemini 4 Hydrogen';
+  if (m.includes('flash') || m === 'medium') return 'Gemini 3 Flash';
+  if (m === 'offline-vault') return 'Offline Vault';
+  return modelName ? `Gemini (${modelName})` : 'Gemini AI';
 }
 
 const FALLBACK_CHAIN = [
@@ -607,16 +612,26 @@ function buildSystemPrompt({ user, memories, styleRule, lang, media, postContext
     : 'Guest Viewer (unauthenticated)';
 
   const postLine = postContext
-    ? `\nFeed Post Context (${postContext.category || 'Spirituality'}): "${postContext.text}"`
+    ? [
+        `\nFEED POST TO ANALYZE (${postContext.category || 'Spirituality'}${postContext.mood ? ` • ${postContext.mood}` : ''}):`,
+        `Post Content: "${postContext.text || ''}"`,
+        postContext.sourceUrl ? `Post Source URL: ${postContext.sourceUrl}` : '',
+        Array.isArray(postContext.comments) && postContext.comments.length
+          ? `Recent Discussion Comments:\n${postContext.comments.map((c) => `- ${c}`).join('\n')}`
+          : '',
+        `TASK: Analyze this post (and any attached post image if present) carefully and reply directly to the user's @spici comment/question about it.`
+      ].filter(Boolean).join('\n')
     : '';
 
   const mediaLine = media
     ? `\nAttached Media: ${media.type} (${media.name}). Analyze attached image directly if visible.`
     : '';
 
-  const firstTurnDirective = isFirstTurn
-    ? `FIRST-MESSAGE GREETING RULE (MANDATORY — APPLIES TO BOTH NORMAL & INCOGNITO CHATS): This is the VERY FIRST turn of a brand-new conversation. Start your reply on the very first line with a warm "Namaste! How are you?" strictly in the user's detected language (${lang} — e.g. Telugu: "నమస్తే! మీరు ఎలా ఉన్నారు?", Hindi: "नमस्ते! आप कैसे हैं?", English: "Namaste! How are you?"), and immediately answer the user's question below it.`
-    : `FOLLOW-UP TURN RULE (MANDATORY): The initial "Namaste! How are you?" greeting was ALREADY sent earlier in this conversation. Do NOT say "Namaste" or ask "How are you?" again — answer the current question directly.`;
+  const firstTurnDirective = postContext
+    ? `POST COMMENT MODE (MANDATORY): You are replying inside a community post's comment thread after being mentioned with @spici. Do NOT start with "Namaste, Ala vunaru?". Directly analyze the post above and answer the comment clearly and concisely.`
+    : isFirstTurn
+      ? `FIRST-MESSAGE GREETING RULE (MANDATORY — APPLIES TO BOTH NORMAL & INCOGNITO CHATS): This is the VERY FIRST turn of a brand-new conversation. Start your reply on the very first line with the exact greeting "Namaste, Ala vunaru?" followed by a blank line, and then answer the user's question directly below it in the user's language.`
+      : `FOLLOW-UP TURN RULE (MANDATORY): The initial "Namaste, Ala vunaru?" greeting was ALREADY sent earlier in this conversation. Do NOT say "Namaste, Ala vunaru?" or "Namaste" again — answer the current question directly.`;
 
   return [
     `You are **Spici AI Agent (@spici)** — the flagship intelligent AI agent of Spici R&D (India, Est. 27/11/2026 by Vanam Shiva Kumar).`,
@@ -657,7 +672,7 @@ async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, 
         maxRetries: 0
       });
       const runnable = tools && tools.length ? llm.bindTools(tools) : llm;
-      const timeoutMs = modelName.includes('hydrogen') ? 38000 : 18000;
+      const timeoutMs = modelName.includes('hydrogen') ? 22000 : 18000;
       const response = await Promise.race([
         runnable.invoke(lcMessages),
         new Promise((_, reject) => setTimeout(() => reject(new Error(`Timeout on ${modelName}`)), timeoutMs))
@@ -669,6 +684,67 @@ async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, 
     }
   }
   throw lastErr || new Error('All Gemini models failed.');
+}
+
+function ensureFirstTurnGreeting(replyText, isFirstTurn, postContext) {
+  let out = String(replyText || '').trim();
+  if (!isFirstTurn || postContext || !out) return out;
+  if (/^namaste[,\s!]+ala\s+vun+aru\??/i.test(out)) return out;
+  out = out.replace(/^(?:namaste[!.,\s]*(?:how are you\??)?|నమస్తే[!.,\s]*(?:మీరు ఎలా ఉన్నారు\??)?|नमस्ते[!.,\s]*(?:आप कैसे हैं\??)?)\s*/i, '').trim();
+  return out ? `Namaste, Ala vunaru?\n\n${out}` : 'Namaste, Ala vunaru?';
+}
+
+async function persistTurnToSession({
+  user,
+  sessionId,
+  tempMode,
+  postContext,
+  queryText,
+  media,
+  replyText,
+  sources,
+  steps,
+  actionsTaken,
+  modelUsed,
+  modelMode,
+  history
+}) {
+  if (!user || tempMode || postContext) return null;
+  const sid = sessionId || ('bs-' + Date.now());
+  const existing = sessionId ? await db.getAgentSession(sid, user.uuid) : null;
+  const prevMsgs = existing
+    ? existing.messages
+    : (Array.isArray(history) ? history.filter((h) => h && h.text && !h.statusText) : []);
+  const ts = Date.now();
+  const nowMsgs = [
+    ...prevMsgs,
+    {
+      id: `bm-u-${ts}-${Math.floor(Math.random() * 1000)}`,
+      role: 'user',
+      text: queryText || `Uploaded ${media?.type || 'media'}: ${media?.name || ''}`,
+      media: media ? { type: media.type, name: media.name, url: media.type === 'image' ? media.url : '' } : null,
+      time: 'Now'
+    },
+    {
+      id: `bm-b-${ts + 1}-${Math.floor(Math.random() * 1000)}`,
+      role: 'bot',
+      text: replyText,
+      sources: Array.isArray(sources) ? sources : [],
+      steps: Array.isArray(steps) ? steps : [],
+      actionsTaken: Array.isArray(actionsTaken) ? actionsTaken : [],
+      modelUsed: modelUsed || 'Gemini AI',
+      time: 'Now'
+    }
+  ];
+  const title = existing ? existing.title : (queryText || 'New Chat').slice(0, 48);
+  return db.saveAgentSession({
+    id: sid,
+    userId: user.uuid,
+    title,
+    messages: nowMsgs,
+    modelMode,
+    updatedLabel: 'Just now'
+  });
 }
 
 async function runSpiciAgent({
@@ -688,17 +764,32 @@ async function runSpiciAgent({
   const queryText = String(message || '').trim();
   const lang = detectLanguage(queryText);
   const apiKey = String(customApiKey || process.env.GEMINI_API_KEY || '').trim();
+  const existingDbSession = (user && !tempMode && !postContext && sessionId)
+    ? await db.getAgentSession(sessionId, user.uuid)
+    : null;
+  const baseHistory = existingDbSession && Array.isArray(existingDbSession.messages) && existingDbSession.messages.length
+    ? existingDbSession.messages
+    : (Array.isArray(history) ? history.filter((h) => h && h.text && !h.statusText) : []);
+  const isFirstTurn = baseHistory.length === 0;
 
   if (!apiKey) {
-    const fallback = spiciBot.generateReply(queryText, postContext ? postContext.category : 'Spirituality');
+    const rawFallback = spiciBot.generateReply(queryText, postContext ? postContext.category : 'Spirituality');
+    const fallback = ensureFirstTurnGreeting(rawFallback, isFirstTurn, postContext);
+    const savedSession = await persistTurnToSession({
+      user, sessionId, tempMode, postContext, queryText, media,
+      replyText: fallback, sources: ['Spici Offline Vault'], steps: ['Offline Fallback'],
+      actionsTaken: [], modelUsed: 'Offline Vault', modelMode, history: baseHistory
+    });
     return {
       reply: fallback,
       sources: ['Spici Offline Vault'],
       steps: ['Offline Fallback'],
       actionsTaken: [],
-      modelUsed: 'offline-vault',
+      modelUsed: 'Offline Vault',
+      geminiModel: 'offline-vault',
       lang,
-      needsSync: false
+      needsSync: false,
+      session: savedSession
     };
   }
 
@@ -732,8 +823,7 @@ async function runSpiciAgent({
   });
 
   const routerNode = async () => {
-    const recentHist = Array.isArray(history) ? history.filter((h) => h && h.text).slice(-12) : [];
-    const isFirstTurn = recentHist.length === 0;
+    const recentHist = baseHistory.slice(-12);
     const sysPrompt = buildSystemPrompt({ user, memories, styleRule, lang, media, postContext, isFirstTurn });
     const initialMsgs = [new SystemMessage(sysPrompt)];
     for (const h of recentHist) {
@@ -797,13 +887,13 @@ async function runSpiciAgent({
   };
 
   const criticNode = async (graphState) => {
-    // Verify that factual/deep queries grounded at least one tool when appropriate, max 1 critic pass
+    // Verify citations/grounding only when explicitly requested and no tool ran, or when empty
     const last = graphState.messages[graphState.messages.length - 1];
     const draftText = extractMessageText(last && last.content);
     const usedTools = graphState.steps.length > 0;
-    const isComplexOrFactual = !media && queryText.length > 55 && !usedTools && !/^(hi|hello|namaste|thanks|thank you)/i.test(queryText);
+    const needsSourceCheck = !media && !usedTools && /\b(research|paper|study|cite|citation|verify|wikipedia|source|evidence)\b/i.test(queryText);
 
-    if (isComplexOrFactual && graphState.loopCount <= 1) {
+    if (needsSourceCheck && graphState.loopCount <= 1) {
       if (onProgress) onProgress({ type: 'critic', label: 'Verifying sources & grounding...' });
       return {
         verificationDone: true,
@@ -856,15 +946,23 @@ async function runSpiciAgent({
     finalState = await graph.invoke({});
   } catch (err) {
     console.error('[SpiciAgent] Graph execution error:', err);
-    const fallback = spiciBot.generateReply(queryText, postContext ? postContext.category : 'Spirituality');
+    const rawFallback = spiciBot.generateReply(queryText, postContext ? postContext.category : 'Spirituality');
+    const fallback = ensureFirstTurnGreeting(rawFallback, isFirstTurn, postContext);
+    const savedSession = await persistTurnToSession({
+      user, sessionId, tempMode, postContext, queryText, media,
+      replyText: fallback, sources: ['Spici Offline Vault'], steps: ['Offline Fallback'],
+      actionsTaken: [], modelUsed: 'Offline Vault', modelMode, history: baseHistory
+    });
     return {
       reply: fallback,
       sources: ['Spici Offline Vault'],
       steps: ['Offline Fallback'],
       actionsTaken: [],
-      modelUsed: 'offline-vault',
+      modelUsed: 'Offline Vault',
+      geminiModel: 'offline-vault',
       lang,
-      needsSync: false
+      needsSync: false,
+      session: savedSession
     };
   }
 
@@ -879,73 +977,99 @@ async function runSpiciAgent({
       }
     }
   }
+  let usedFallback = false;
   if (!replyText) {
+    usedFallback = true;
     replyText = spiciBot.generateReply(queryText, postContext ? postContext.category : 'Spirituality');
   }
+  replyText = ensureFirstTurnGreeting(replyText, isFirstTurn, postContext);
 
-  // Persist session in SQLite / Postgres when logged in & not in temporary chat mode
-  let savedSession = null;
-  if (user && !tempMode && !postContext) {
-    const sid = sessionId || ('bs-' + Date.now());
-    const existing = sessionId ? await db.getAgentSession(sid, user.uuid) : null;
-    const prevMsgs = existing ? existing.messages : (Array.isArray(history) ? history : []);
-    const nowMsgs = [
-      ...prevMsgs,
-      {
-        id: 'bm-u-' + Date.now(),
-        role: 'user',
-        text: queryText || `Uploaded ${media?.type || 'media'}: ${media?.name || ''}`,
-        media: media ? { type: media.type, name: media.name, url: media.type === 'image' ? media.url : '' } : null,
-        time: 'Now'
-      },
-      {
-        id: 'bm-b-' + (Date.now() + 1),
-        role: 'bot',
-        text: replyText,
-        sources: contextOut.sources,
-        steps: finalState.steps,
-        actionsTaken: contextOut.actionsTaken,
-        modelUsed: toPublicModelTier(finalState.modelUsed),
-        time: 'Now'
-      }
-    ];
-    const title = existing ? existing.title : (queryText || 'New Chat').slice(0, 48);
-    savedSession = await db.saveAgentSession({
-      id: sid,
-      userId: user.uuid,
-      title,
-      messages: nowMsgs,
-      modelMode,
-      updatedLabel: 'Just now'
-    });
-  }
+  const publicModelLabel = usedFallback ? 'Offline Vault' : toPublicModelTier(finalState.modelUsed);
+  const savedSession = await persistTurnToSession({
+    user,
+    sessionId,
+    tempMode,
+    postContext,
+    queryText,
+    media,
+    replyText,
+    sources: contextOut.sources,
+    steps: finalState.steps || [],
+    actionsTaken: contextOut.actionsTaken,
+    modelUsed: publicModelLabel,
+    modelMode,
+    history: baseHistory
+  });
 
   return {
     reply: replyText,
     sources: contextOut.sources,
     steps: finalState.steps || [],
     actionsTaken: contextOut.actionsTaken,
-    modelUsed: toPublicModelTier(finalState.modelUsed),
+    modelUsed: publicModelLabel,
+    geminiModel: usedFallback ? 'offline-vault' : finalState.modelUsed,
     lang,
     needsSync: contextOut.needsSync,
     session: savedSession
   };
 }
 
-async function runQuickSpiciMention({ text, category = 'Spirituality', user = null }) {
-  const clean = String(text || '').replace(/@spici\b/gi, '').trim() || String(text || '').trim();
+function resolvePostImageMedia(imageUrl) {
+  const img = String(imageUrl || '').trim();
+  if (!img) return null;
+  if (img.startsWith('data:image/')) {
+    return { type: 'image', name: 'post-image', url: img };
+  }
+  if (img.startsWith('/uploads/')) {
+    try {
+      const safeName = path.basename(img);
+      const fullPath = path.join(__dirname, 'uploads', safeName);
+      if (fs.existsSync(fullPath)) {
+        const ext = path.extname(safeName).toLowerCase();
+        const mimeMap = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
+        const mime = mimeMap[ext];
+        if (mime) {
+          const b64 = fs.readFileSync(fullPath).toString('base64');
+          return { type: 'image', name: safeName, url: `data:${mime};base64,${b64}` };
+        }
+      }
+    } catch {}
+  }
+  return null;
+}
+
+async function runQuickSpiciMention({ text, category = 'Spirituality', user = null, post = null }) {
+  const clean = String(text || '').replace(/@spici\b/gi, '').trim();
+  const postText = post && post.text ? String(post.text).trim() : String(text || '').trim();
+  const resolvedCategory = (post && post.category) || category || 'Spirituality';
+  const media = post && post.image ? resolvePostImageMedia(post.image) : null;
+  const userQuestion = clean
+    ? (post && post.text && clean !== postText
+      ? `Analyze the post above and answer this comment: ${clean}`
+      : clean)
+    : 'Analyze the post above and share a clear, helpful response.';
+
   try {
     const res = await runSpiciAgent({
       user,
-      message: clean,
-      modelMode: 'gemini-3.5-flash-lite',
+      message: userQuestion,
+      media,
+      modelMode: media ? 'gemini-3-flash-preview' : 'gemini-3.5-flash-lite',
       tempMode: true,
-      postContext: { text, category }
+      postContext: {
+        text: postText,
+        category: resolvedCategory,
+        mood: (post && post.mood) || '',
+        sourceUrl: (post && post.sourceUrl) || '',
+        comments: post && Array.isArray(post.comments)
+          ? post.comments.slice(-5).map((c) => `${c.authorId === 'spici_ai' ? '@spici' : 'member'}: ${c.text}`)
+          : []
+      }
     });
     const src = res.sources && res.sources.length ? ` [Sources: ${res.sources.join(', ')}]` : '';
     return res.reply + src;
   } catch (err) {
-    return spiciBot.generateReply(text, category);
+    return spiciBot.generateReply(postText || text, resolvedCategory);
   }
 }
 

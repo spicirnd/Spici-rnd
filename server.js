@@ -1,6 +1,7 @@
 require('dotenv').config();
 const express = require('express');
 const session = require('express-session');
+const fs = require('fs');
 const path = require('path');
 const db = require('./db');
 const mailer = require('./mailer');
@@ -14,8 +15,8 @@ if (process.env.RENDER || db.isCloud) {
 }
 
 // ── Middleware ──────────────────────────────────────────────────────────────
-app.use(express.json({ limit: '15mb' }));
-app.use(express.urlencoded({ extended: true, limit: '15mb' }));
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
 const sessionConfig = {
   secret: process.env.SESSION_SECRET || 'spici-rnd-realtime-session-2026',
@@ -41,7 +42,10 @@ app.use(session(sessionConfig));
 app.use('/api/auth', authRoutes);
 app.use('/api', apiRoutes);
 
-// ── Static Site & Bundled Country Flags ─────────────────────────────────────
+// ── Static Site, Uploads & Bundled Country Flags ────────────────────────────
+const uploadsDir = path.join(__dirname, 'uploads');
+fs.mkdirSync(uploadsDir, { recursive: true });
+app.use('/uploads', express.static(uploadsDir, { maxAge: '7d' }));
 app.use('/flags', express.static(path.join(__dirname, 'node_modules/flag-icons/flags'), {
   maxAge: '7d'
 }));

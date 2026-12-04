@@ -491,10 +491,7 @@
         botHistorySearch: '',
         activeBotSessionId: null,
         activeBotProjectId: null,
-        botProjects: [
-          { id: 'proj-1', name: 'Spirituality × Science R&D' },
-          { id: 'proj-2', name: 'Breathwork & Focus Log' }
-        ],
+        botProjects: [],
         botSessions: [],
         agentMemory: [],
         sharedLinks: [],
@@ -656,20 +653,75 @@
             });
           }
           if (!Array.isArray(merged.botMessages)) merged.botMessages = [];
+          if (!Array.isArray(merged.botProjects)) merged.botProjects = [];
+          const removedDefaultIds = new Set(['proj-1', 'proj-2']);
+          const removedDefaultNames = new Set(['spirituality × science r&d', 'spirituality x science r&d', 'breathwork & focus log']);
+          merged.botProjects = merged.botProjects.filter((p) => {
+            if (!p) return false;
+            const pname = String(p.name || '').trim().toLowerCase();
+            return !removedDefaultIds.has(p.id) && !removedDefaultNames.has(pname);
+          });
+          if (merged.activeBotProjectId && !merged.botProjects.some((p) => p.id === merged.activeBotProjectId)) {
+            merged.activeBotProjectId = null;
+          }
+          const rehydrate = (img) => img === 'visual:lotus' ? VISUALS.lotus : (img === 'visual:mandala' ? VISUALS.mandala : (img === 'visual:observatory' ? VISUALS.observatory : img));
+          if (Array.isArray(merged.posts)) merged.posts = merged.posts.map((p) => ({ ...p, image: rehydrate(p.image) }));
+          if (Array.isArray(merged.reels)) merged.reels = merged.reels.map((r) => ({ ...r, image: rehydrate(r.image) }));
+          if (Array.isArray(merged.stories)) merged.stories = merged.stories.map((s) => ({ ...s, image: rehydrate(s.image) }));
+          if (Array.isArray(merged.highlights)) merged.highlights = merged.highlights.map((h) => ({ ...h, image: rehydrate(h.image) }));
+          if (Array.isArray(merged.blogs)) merged.blogs = merged.blogs.map((b) => ({ ...b, image: rehydrate(b.image) }));
           return merged;
         } catch (e) {
           return structuredClone(INITIAL_STATE);
         }
       }
 
+      function compactImageForCache(url) {
+        if (!url || typeof url !== 'string') return '';
+        if (url === VISUALS.lotus) return 'visual:lotus';
+        if (url === VISUALS.mandala) return 'visual:mandala';
+        if (url === VISUALS.observatory) return 'visual:observatory';
+        if (url.startsWith('data:') && url.length > 4096) return '';
+        return url;
+      }
+
+      function buildCacheCopy(stripBotMedia = false) {
+        const cleanMsgs = (arr) => (Array.isArray(arr) ? arr : [])
+          .filter((m) => m && (m.text || m.media) && !m.statusText)
+          .map((m) => ({
+            ...m,
+            media: m.media ? {
+              type: m.media.type,
+              name: m.media.name,
+              url: stripBotMedia ? '' : (String(m.media.url || '').length > 65536 ? '' : (m.media.url || ''))
+            } : null
+          }));
+        return {
+          ...state,
+          currentUserId: null,
+          posts: (state.posts || []).map((p) => ({ ...p, image: compactImageForCache(p.image) })),
+          reels: (state.reels || []).map((r) => ({ ...r, image: compactImageForCache(r.image), videoUrl: '' })),
+          stories: (state.stories || []).map((s) => ({ ...s, image: compactImageForCache(s.image) })),
+          highlights: (state.highlights || []).map((h) => ({ ...h, image: compactImageForCache(h.image) })),
+          blogs: (state.blogs || []).map((b) => ({ ...b, image: compactImageForCache(b.image) })),
+          botMessages: cleanMsgs(state.botMessages),
+          botSessions: (state.botSessions || []).slice(0, 40).map((s) => ({ ...s, messages: cleanMsgs(s.messages) }))
+        };
+      }
+
       function saveState() {
         try {
-          const copy = Object.assign({}, state, { currentUserId: null });
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(copy));
-        } catch (e) {}
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(buildCacheCopy(false)));
+        } catch (e) {
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(buildCacheCopy(true)));
+          } catch (e2) {}
+        }
       }
 
       let state = loadState();
+      let isBotStreaming = false;
+      let lastSnapshotUserId = null;
       let pendingUploadedImage = '';
       let pendingUploadedImageFile = null;
       let pendingReelVideoUrl = '';
@@ -746,11 +798,23 @@
           state.knowledgeVault = snap.knowledgeVault;
         }
         if (currentUser !== undefined) {
-          state.currentUserId = currentUser ? currentUser.id : null;
-          if (currentUser && state.activeBotSessionId && !state.botMessages.length) {
+          const nextUid = currentUser ? currentUser.id : null;
+          if (lastSnapshotUserId && lastSnapshotUserId !== nextUid) {
+            state.botMessages = [];
+            state.activeBotSessionId = null;
+            if (!nextUid) state.botSessions = [];
+          }
+          lastSnapshotUserId = nextUid;
+          state.currentUserId = nextUid;
+          if (currentUser && state.activeBotSessionId && !isBotStreaming) {
             const activeSess = (state.botSessions || []).find((s) => s.id === state.activeBotSessionId);
             if (activeSess && Array.isArray(activeSess.messages)) {
-              state.botMessages = structuredClone(activeSess.messages);
+              const localCleanCount = (state.botMessages || []).filter((m) => m && m.text && !m.statusText).length;
+              if (!state.botMessages.length || activeSess.messages.length >= localCleanCount) {
+                state.botMessages = structuredClone(activeSess.messages);
+              }
+            } else if (!state.botMessages.length) {
+              state.activeBotSessionId = null;
             }
           }
         }
@@ -802,6 +866,34 @@
           } else if (initialHash === '#signin') {
             state.mode = 'website';
             state.webPage = 'signin';
+          } else if (initialHash && (initialHash.startsWith('#/post/') || initialHash.startsWith('#post/'))) {
+            const targetPostId = decodeURIComponent(initialHash.replace(/^#\/?post\//, '').trim());
+            const matchedPost = state.posts.find((p) => p.id === targetPostId);
+            if (matchedPost && data.currentUser) {
+              state.mode = 'app';
+              state.appViewState = 'workspace';
+              state.appTab = 'feed';
+              saveState();
+              if (fromRealtime) renderWithFocusPreserved();
+              else renderAll();
+              openPostModal(matchedPost.id);
+              return;
+            } else if (!data.currentUser) {
+              state.mode = 'website';
+              state.webPage = 'signin';
+            }
+          } else if (initialHash && (initialHash.startsWith('#/reel/') || initialHash.startsWith('#reel/'))) {
+            const targetReelId = decodeURIComponent(initialHash.replace(/^#\/?reel\//, '').trim());
+            const rIdx = state.reels.findIndex((r) => r.id === targetReelId);
+            if (rIdx >= 0 && data.currentUser) {
+              state.mode = 'app';
+              state.appViewState = 'workspace';
+              state.appTab = 'reels';
+              state.currentReelIndex = rIdx;
+            } else if (!data.currentUser) {
+              state.mode = 'website';
+              state.webPage = 'signin';
+            }
           } else if (initialHash && (initialHash.startsWith('#/profile/') || initialHash.startsWith('#profile/'))) {
             const uname = decodeURIComponent(initialHash.replace(/^#\/?profile\//, '').trim()).toLowerCase();
             const matched = state.users.find((u) => u.username.toLowerCase() === uname);
@@ -854,6 +946,10 @@
       let spiciVoiceMode = false;
       let isBotSpeaking = false;
       let isBotThinking = false;
+      let speakingMsgIdx = null;
+      let activeUtterances = [];
+      let speechSessionId = 0;
+      let isVoiceModeMuted = false;
       let voiceLiveTranscript = '';
       let activeBotMsgMenuIdx = null;
 
@@ -1509,8 +1605,14 @@
               <div class="flex items-center gap-1.5">
                 ${renderFollowButton(author.id, true)}
                 ${isOwn
-                  ? `<button type="button" data-edit-post="${esc(post.id)}" title="Edit Post" class="p-1 text-slate-400 hover:text-cyan-300"><i data-lucide="pencil" class="h-3.5 w-3.5"></i></button>
-                     <button type="button" data-delete-post="${esc(post.id)}" title="Delete Post" class="p-1 text-slate-500 hover:text-rose-300"><i data-lucide="trash-2" class="h-3.5 w-3.5"></i></button>`
+                  ? `<details class="relative">
+                       <summary class="cursor-pointer list-none rounded-lg p-1.5 text-slate-400 hover:bg-white/5 hover:text-white" title="Post Options" aria-label="Post Options"><i data-lucide="more-horizontal" class="h-4 w-4"></i></summary>
+                       <div class="absolute right-0 mt-1 w-40 rounded-2xl border border-white/15 bg-[#060913] p-1.5 shadow-2xl z-20 space-y-1 text-xs">
+                         <button type="button" data-edit-post="${esc(post.id)}" class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-cyan-300 hover:bg-white/5"><i data-lucide="pencil" class="h-3.5 w-3.5"></i><span>Edit Post</span></button>
+                         <button type="button" data-archive-post="${esc(post.id)}" class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-amber-300 hover:bg-white/5"><i data-lucide="${post.archived ? 'archive-restore' : 'archive'}" class="h-3.5 w-3.5"></i><span>${post.archived ? 'Unarchive Post' : 'Archive Post'}</span></button>
+                         <button type="button" data-delete-post="${esc(post.id)}" class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-rose-300 hover:bg-white/5"><i data-lucide="trash-2" class="h-3.5 w-3.5"></i><span>Delete Post</span></button>
+                       </div>
+                     </details>`
                   : `<details class="relative">
                        <summary class="cursor-pointer list-none rounded-lg p-1 text-slate-400 hover:bg-white/5 hover:text-white" title="Safety Options"><i data-lucide="more-horizontal" class="h-4 w-4"></i></summary>
                        <div class="absolute right-0 mt-1 w-36 rounded-2xl border border-white/15 bg-[#060913] p-1.5 shadow-2xl z-20 space-y-1 text-xs">
@@ -1533,7 +1635,11 @@
               ${post.plainSummary ? `<div id="summary-box-${esc(post.id)}" class="hidden rounded-xl border border-cyan-400/25 bg-cyan-400/10 p-2.5 text-xs text-slate-200"><strong class="text-cyan-300">Plain-English:</strong> ${esc(post.plainSummary)}</div>` : ''}
             </div>
 
-            ${post.image ? `<img src="${esc(post.image)}" loading="lazy" alt="Post visual" class="max-h-96 w-full object-cover" />` : ''}
+            ${post.image
+              ? (/\.(mp4|webm|mov)(\?|$)/i.test(post.image) || post.image.startsWith('data:video/')
+                  ? `<video src="${esc(post.image)}" controls playsinline preload="metadata" class="max-h-96 w-full bg-black object-cover"></video>`
+                  : `<img src="${esc(post.image)}" loading="lazy" alt="Post visual" class="max-h-96 w-full object-cover" />`)
+              : ''}
 
             <!-- Q42: Thoughtful Reactions (Resonates, Insightful, Curious) -->
             <div class="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] px-4 py-2.5 text-xs">
@@ -1575,7 +1681,7 @@
           btn.className = active ? 'feed-filter-btn rounded-full bg-white/10 px-3 py-1 text-xs font-bold text-white' : 'feed-filter-btn rounded-full px-3 py-1 text-xs font-medium text-slate-400';
         });
         // STRICT SPICI RULE: Feed shows ONLY today's live posts by default. Previous days are viewed on user profiles.
-        let posts = state.posts.filter((p) => (p.dateKey || todayKey) === todayKey && matchesRealm(p.category) && isPostVisible(p));
+        let posts = state.posts.filter((p) => !p.archived && (p.dateKey || todayKey) === todayKey && matchesRealm(p.category) && isPostVisible(p));
         if (state.feedFilter === 'following' && me) posts = posts.filter((p) => p.authorId === me.id || me.following.includes(p.authorId));
         if (state.feedFilter === 'digest') posts = posts.slice(0, 3);
         document.getElementById('feed-post-count').textContent = `${posts.length} today`;
@@ -1589,14 +1695,18 @@
           const active = btn.dataset.exploreCat === state.exploreFilter;
           btn.className = active ? 'explore-cat-btn rounded-full bg-amber-400 px-3 py-1 text-xs font-bold text-slate-950' : 'explore-cat-btn rounded-full border border-white/10 px-3 py-1 text-xs font-medium text-slate-300';
         });
-        const list = state.posts.filter((p) => isPostVisible(p) && (state.exploreFilter === 'All' || String(p.category).includes(state.exploreFilter)));
+        const list = state.posts.filter((p) => !p.archived && isPostVisible(p) && (state.exploreFilter === 'All' || String(p.category).includes(state.exploreFilter)));
         document.getElementById('explore-grid').innerHTML = list.length ? list
           .map((p) => {
             const a = getUserById(p.authorId) || state.users[0] || { name: 'Member', username: 'member' };
             const totalR = p.reactions ? p.reactions.resonates.length + p.reactions.insightful.length + p.reactions.curious.length : 0;
             return `
               <button type="button" data-open-post="${esc(p.id)}" class="surface overflow-hidden rounded-3xl text-left transition hover:border-amber-300/40">
-                ${p.image ? `<img src="${esc(p.image)}" loading="lazy" alt="Explore" class="h-36 w-full object-cover" />` : `<div class="flex h-36 items-center justify-center bg-[#080D1C] p-4 text-xs italic text-slate-300">"${esc(p.text.slice(0, 90))}"</div>`}
+                ${p.image
+                  ? (/\.(mp4|webm|mov)(\?|$)/i.test(p.image) || p.image.startsWith('data:video/')
+                      ? `<video src="${esc(p.image)}" muted playsinline preload="metadata" class="h-36 w-full bg-black object-cover"></video>`
+                      : `<img src="${esc(p.image)}" loading="lazy" alt="Explore" class="h-36 w-full object-cover" />`)
+                  : `<div class="flex h-36 items-center justify-center bg-[#080D1C] p-4 text-xs italic text-slate-300">"${esc(p.text.slice(0, 90))}"</div>`}
                 <div class="p-3 space-y-1">
                   <div class="flex justify-between text-[10px]"><span class="font-bold text-amber-300">${esc(p.category)}</span><span class="text-slate-400">✨ ${totalR}</span></div>
                   <p class="truncate text-xs text-slate-200">${esc(p.text)}</p>
@@ -1660,6 +1770,7 @@
             : `<p class="text-center text-xs text-slate-500 py-4">No accounts found.</p>`;
         } else {
           const matches = state.posts.filter((p) =>
+            !p.archived &&
             isPostVisible(p) &&
             (state.searchMood === 'All' || p.mood === state.searchMood) &&
             (!q || p.text.toLowerCase().includes(q) || p.category.toLowerCase().includes(q))
@@ -1669,8 +1780,13 @@
       }
 
       function renderReels() {
-        const filtered = state.reels.filter((r) => state.activeRealm === 'All' || r.realm === state.activeRealm);
-        const pool = filtered.length ? filtered : state.reels;
+        const visibleReels = state.reels.filter((r) => !state.mutedUsers.includes(r.authorId) && !state.blockedUsers.includes(r.authorId));
+        const pool = state.activeRealm === 'All'
+          ? visibleReels
+          : [
+              ...visibleReels.filter((r) => r.realm === state.activeRealm),
+              ...visibleReels.filter((r) => r.realm !== state.activeRealm)
+            ];
         if (!pool.length) {
           document.getElementById('reel-stage').innerHTML = `<div class="surface rounded-3xl p-8 text-center space-y-3"><h3 class="font-display text-lg font-bold text-white">No Reels Shared Yet</h3><p class="text-xs text-slate-400">Open your Profile and tap <strong>+ Create</strong> to publish the very first Spirituality or Science reel.</p></div>`;
           return;
@@ -1745,18 +1861,21 @@
         if (state.viewingProfileId && !viewed) state.viewingProfileId = null;
         const profileUser = viewed || me;
         const isOwnProfile = profileUser.id === me.id;
-        if (!isOwnProfile && (state.dashboardTab === 'drafts' || state.dashboardTab === 'saved')) {
+        if (!isOwnProfile && (state.dashboardTab === 'drafts' || state.dashboardTab === 'saved' || state.dashboardTab === 'archived')) {
           state.dashboardTab = 'posts';
         }
 
         const visibleHighlights = state.highlights.filter((h) => h.userId === profileUser.id);
 
-        const profilePosts = state.posts.filter((p) => p.authorId === profileUser.id);
+        const profilePosts = state.posts.filter((p) => p.authorId === profileUser.id && !p.archived);
+        const archivedPosts = isOwnProfile ? state.posts.filter((p) => p.authorId === me.id && p.archived) : [];
         const profileReels = state.reels.filter((r) => r.authorId === profileUser.id);
-        const savedPosts = isOwnProfile ? state.posts.filter((p) => p.savedBy.includes(me.id)) : [];
+        const savedPosts = isOwnProfile ? state.posts.filter((p) => !p.archived && p.savedBy.includes(me.id)) : [];
         const taggedPosts = state.posts.filter((p) =>
-          p.text.toLowerCase().includes('@' + profileUser.username.toLowerCase()) ||
-          (p.comments && p.comments.some((c) => c.authorId === profileUser.id || c.text.toLowerCase().includes('@' + profileUser.username.toLowerCase())))
+          !p.archived && (
+            p.text.toLowerCase().includes('@' + profileUser.username.toLowerCase()) ||
+            (p.comments && p.comments.some((c) => c.authorId === profileUser.id || c.text.toLowerCase().includes('@' + profileUser.username.toLowerCase())))
+          )
         );
         const myDrafts = isOwnProfile ? state.drafts.filter((d) => d.authorId === me.id) : [];
         const pendingFollowBacks = isOwnProfile ? me.followers.filter((fid) => !me.following.includes(fid)) : [];
@@ -1916,9 +2035,10 @@
           <div class="flex items-center justify-between gap-1 rounded-2xl bg-[#0B1020] p-1 border border-white/[0.07] overflow-x-auto">
             <button type="button" data-dash-tab="posts" class="dash-tab-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap ${state.dashboardTab === 'posts' ? 'bg-white/10 text-white' : 'text-slate-400'}"><i data-lucide="grid-3x3" class="h-3.5 w-3.5"></i><span>Posts (${profilePosts.length})</span></button>
             <button type="button" data-dash-tab="reels" class="dash-tab-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap ${state.dashboardTab === 'reels' ? 'bg-white/10 text-white' : 'text-slate-400'}"><i data-lucide="clapperboard" class="h-3.5 w-3.5"></i><span>Reels (${profileReels.length})</span></button>
-            ${isOwnProfile ? `<button type="button" data-dash-tab="saved" class="dash-tab-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap ${state.dashboardTab === 'saved' ? 'bg-white/10 text-white' : 'text-slate-400'}"><i data-lucide="repeat-2" class="h-3.5 w-3.5"></i><span>Reshare (${savedPosts.length})</span></button>` : ''}
+            ${isOwnProfile ? `<button type="button" data-dash-tab="saved" class="dash-tab-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap ${state.dashboardTab === 'saved' ? 'bg-white/10 text-white' : 'text-slate-400'}"><i data-lucide="bookmark" class="h-3.5 w-3.5"></i><span>Saved (${savedPosts.length})</span></button>` : ''}
             <button type="button" data-dash-tab="tagged" class="dash-tab-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap ${state.dashboardTab === 'tagged' ? 'bg-white/10 text-white' : 'text-slate-400'}"><i data-lucide="tag" class="h-3.5 w-3.5"></i><span>Tagged</span></button>
             ${isOwnProfile ? `<button type="button" data-dash-tab="drafts" class="dash-tab-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap ${state.dashboardTab === 'drafts' ? 'bg-white/10 text-white' : 'text-slate-400'}"><span>Drafts (${myDrafts.length})</span></button>` : ''}
+            ${isOwnProfile ? `<button type="button" data-dash-tab="archived" class="dash-tab-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap ${state.dashboardTab === 'archived' ? 'bg-white/10 text-white' : 'text-slate-400'}"><i data-lucide="archive" class="h-3.5 w-3.5"></i><span>Archived (${archivedPosts.length})</span></button>` : ''}
             <button type="button" data-dash-tab="network" class="dash-tab-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap ${state.dashboardTab === 'network' ? 'bg-white/10 text-white' : 'text-slate-400'}"><span>${isOwnProfile ? 'Network' : 'Followers & Following'}</span></button>
           </div>
 
@@ -1930,13 +2050,15 @@
                       ${profilePosts.map((p) => `
                         <button type="button" data-open-post="${esc(p.id)}" class="group relative aspect-square overflow-hidden rounded-xl border border-white/10 bg-[#080D1C] text-left">
                           ${p.image
-                            ? `<img src="${esc(p.image)}" alt="Post" class="h-full w-full object-cover transition group-hover:scale-105" />`
+                            ? (/\.(mp4|webm|mov)(\?|$)/i.test(p.image) || p.image.startsWith('data:video/')
+                                ? `<video src="${esc(p.image)}" muted playsinline preload="metadata" class="h-full w-full bg-black object-cover"></video>`
+                                : `<img src="${esc(p.image)}" alt="Post" class="h-full w-full object-cover transition group-hover:scale-105" />`)
                             : `<div class="flex h-full w-full items-center justify-center p-2.5 text-[11px] leading-snug text-slate-200 line-clamp-4">${esc(p.text)}</div>`}
                           <span class="absolute bottom-1.5 left-1.5 rounded-full bg-black/70 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">${esc(p.category)}</span>
                         </button>
                       `).join('')}
                     </div>
-                  ` : `<p class="text-center text-xs text-slate-500 py-6">${isOwnProfile ? 'No posts yet. Tap + Create above to share!' : `@${esc(profileUser.username)} hasn't posted reflections yet.`}</p>`
+                  ` : `<p class="text-center text-xs text-slate-500 py-6">${isOwnProfile ? 'No posts yet. Tap + Create above to publish!' : `@${esc(profileUser.username)} hasn't posted reflections yet.`}</p>`
                 : state.dashboardTab === 'reels'
                 ? profileReels.length ? `
                     <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -1950,7 +2072,7 @@
                         </button>
                       `).join('')}
                     </div>
-                  ` : `<p class="text-center text-xs text-slate-500 py-6">${isOwnProfile ? 'No reels yet. Tap + Create → Share Reel.' : `@${esc(profileUser.username)} hasn't shared any reels yet.`}</p>`
+                  ` : `<p class="text-center text-xs text-slate-500 py-6">${isOwnProfile ? 'No reels yet. Tap + Create → Reel.' : `@${esc(profileUser.username)} hasn't created any reels yet.`}</p>`
                 : state.dashboardTab === 'tagged'
                 ? taggedPosts.length ? taggedPosts.map(buildPostCardHTML).join('') : `<p class="text-center text-xs text-slate-500 py-6">No tagged reflections mentioning @${esc(profileUser.username)} yet.</p>`
                 : (isOwnProfile && state.dashboardTab === 'drafts')
@@ -1966,9 +2088,11 @@
                         <button type="button" data-delete-draft="${esc(d.id)}" class="rounded-full border border-rose-500/30 px-3 py-1 text-[11px] text-rose-300">Delete</button>
                       </div>
                     </div>
-                  `).join('') : `<p class="text-center text-xs text-slate-500 py-6">No private drafts yet. Save one from + Create → Share Post!</p>`
+                  `).join('') : `<p class="text-center text-xs text-slate-500 py-6">No private drafts yet. Save one from + Create → Post!</p>`
+                : (isOwnProfile && state.dashboardTab === 'archived')
+                ? archivedPosts.length ? archivedPosts.map(buildPostCardHTML).join('') : `<p class="text-center text-xs text-slate-500 py-6">No archived posts. Use the ⋯ menu on any of your posts to archive it.</p>`
                 : (isOwnProfile && state.dashboardTab === 'saved')
-                ? savedPosts.length ? savedPosts.map(buildPostCardHTML).join('') : `<p class="text-center text-xs text-slate-500 py-6">No reshared or saved posts yet.</p>`
+                ? savedPosts.length ? savedPosts.map(buildPostCardHTML).join('') : `<p class="text-center text-xs text-slate-500 py-6">No saved posts yet.</p>`
                 : `<div class="grid gap-4 sm:grid-cols-2">
                     <div class="surface rounded-3xl p-4 space-y-2.5">
                       <h3 class="text-[11px] font-bold uppercase tracking-wider text-amber-300">${isOwnProfile ? '' : `@${esc(profileUser.username)}'s `}Followers (${profileUser.followers.length})</h3>
@@ -2300,22 +2424,36 @@
       function saveBotMessageToSession(userMsg, botMsg) {
         if (state.botTempMode) return;
         if (!Array.isArray(state.botSessions)) state.botSessions = [];
+        const cleanMsgs = (state.botMessages || []).filter((m) => m && (m.text || m.media) && !m.statusText);
         let sess = state.activeBotSessionId ? state.botSessions.find((s) => s.id === state.activeBotSessionId) : null;
         if (!sess) {
-          const titleText = String((userMsg && userMsg.text) || 'New Chat').slice(0, 42);
-          sess = { id: 'bs-' + Date.now(), title: titleText, updatedAt: 'Today', messages: [] };
+          const titleText = String((userMsg && userMsg.text) || 'New Chat').slice(0, 48);
+          const sid = state.activeBotSessionId || ('bs-' + Date.now());
+          sess = { id: sid, title: titleText, updatedAt: 'Just now', messages: [] };
           state.botSessions.unshift(sess);
           state.activeBotSessionId = sess.id;
         }
-        sess.messages = structuredClone(state.botMessages);
+        sess.messages = structuredClone(cleanMsgs);
         sess.updatedAt = 'Just now';
+        if (getCurrentUser()) {
+          spiciApi('/api/agent/sessions', {
+            method: 'POST',
+            body: {
+              id: sess.id,
+              title: sess.title,
+              messages: sess.messages,
+              modelMode: (state.aiConfig && state.aiConfig.modelMode) || 'auto',
+              updatedLabel: 'Just now'
+            }
+          }).then((d) => {
+            if (Array.isArray(d.sessions)) { state.botSessions = d.sessions; saveState(); }
+          }).catch(() => {});
+        }
       }
 
       async function askLiveGeminiIfConfigured(queryText, mediaInfo, fallbackRes) {
         const key = state.aiConfig && state.aiConfig.geminiKey ? state.aiConfig.geminiKey.trim() : '';
         if (!key) return fallbackRes;
-        // Skip LLM network call for instant math/fact exact hits unless media is attached
-        if (!mediaInfo && (evalSimpleMath(queryText) !== null || lookupInstantFact(queryText) !== null)) return fallbackRes;
         try {
           const vaultContext = (state.knowledgeVault || []).map((k) => `- ${k.title}: ${k.content}`).join('\n');
           const sys = [
@@ -2329,17 +2467,19 @@
             const m = mediaInfo.url.match(/^data:(image\/[^;]+);base64,(.+)$/);
             if (m) parts.push({ inlineData: { mimeType: m[1], data: m[2] } });
           }
-          const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ contents: [{ role: 'user', parts }] })
-          });
-          if (!resp.ok) return fallbackRes;
-          const data = await resp.json();
-          const out = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts
-            ? data.candidates[0].content.parts.map((p) => p.text || '').join('').trim()
-            : '';
-          if (out) return { text: out, sources: ['Spici AI • Vault'], lang: fallbackRes.lang };
+          for (const modelId of ['gemini-3.5-flash-lite', 'gemini-3-flash-preview']) {
+            const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${encodeURIComponent(key)}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ contents: [{ role: 'user', parts }] })
+            });
+            if (!resp.ok) continue;
+            const data = await resp.json();
+            const out = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts
+              ? data.candidates[0].content.parts.map((p) => p.text || '').join('').trim()
+              : '';
+            if (out) return { text: out, sources: ['Spici AI • Gemini'], modelUsed: modelId === 'gemini-3.5-flash-lite' ? 'Gemini 3.5 Flash Lite' : 'Gemini 3 Flash', lang: fallbackRes.lang };
+          }
         } catch (e) {}
         return fallbackRes;
       }
@@ -2407,29 +2547,37 @@
         let buffer = '';
         let finalPayload = null;
 
+        const processFrame = (frame) => {
+          let evType = 'message';
+          let dataLine = '';
+          for (const line of frame.split('\n')) {
+            if (line.startsWith('event:')) evType = line.slice(6).trim();
+            else if (line.startsWith('data:')) dataLine += line.slice(5).trim();
+          }
+          if (!dataLine) return;
+          let parsed = {};
+          try { parsed = JSON.parse(dataLine); } catch { return; }
+          if (evType === 'progress' && typeof onProgress === 'function') {
+            onProgress(parsed);
+          } else if (evType === 'done') {
+            finalPayload = parsed;
+          } else if (evType === 'error') {
+            throw new Error(parsed.error || 'Agent error');
+          }
+        };
+
         while (true) {
           const { value, done } = await reader.read();
           if (done) break;
           buffer += decoder.decode(value, { stream: true });
           const frames = buffer.split('\n\n');
           buffer = frames.pop() || '';
-          for (const frame of frames) {
-            let evType = 'message';
-            let dataLine = '';
-            for (const line of frame.split('\n')) {
-              if (line.startsWith('event:')) evType = line.slice(6).trim();
-              else if (line.startsWith('data:')) dataLine += line.slice(5).trim();
-            }
-            if (!dataLine) continue;
-            let parsed = {};
-            try { parsed = JSON.parse(dataLine); } catch { continue; }
-            if (evType === 'progress' && typeof onProgress === 'function') {
-              onProgress(parsed);
-            } else if (evType === 'done') {
-              finalPayload = parsed;
-            } else if (evType === 'error') {
-              throw new Error(parsed.error || 'Agent error');
-            }
+          for (const frame of frames) processFrame(frame);
+        }
+        buffer += decoder.decode();
+        if (buffer.trim()) {
+          for (const frame of buffer.split('\n\n')) {
+            if (frame.trim()) processFrame(frame);
           }
         }
         if (!finalPayload) throw new Error('Agent stream closed before completion.');
@@ -2458,69 +2606,168 @@
       }
 
       if (typeof window !== 'undefined' && window.speechSynthesis && typeof window.speechSynthesis.onvoiceschanged !== 'undefined') {
+        try { window.speechSynthesis.getVoices(); } catch {}
         window.speechSynthesis.onvoiceschanged = () => {
-          if (state.appTab === 'bot' && state.botPanelOpen) renderBotView();
+          const activeId = document.activeElement && document.activeElement.id;
+          if (state.appTab === 'bot' && state.botPanelOpen && activeId !== 'bot-prompt-input') {
+            renderBotView();
+          }
         };
       }
 
-      function speakBotText(text, forceLang, onDone) {
-        if (!window.speechSynthesis) {
+      function splitSpeechIntoChunks(text, maxLen = 175) {
+        const sentences = String(text || '').match(/[^.!?।\n]+[.!?।\n]*/g) || [String(text || '')];
+        const chunks = [];
+        let buf = '';
+        for (const rawS of sentences) {
+          const s = rawS.trim();
+          if (!s) continue;
+          if ((buf + ' ' + s).trim().length <= maxLen) {
+            buf = (buf ? buf + ' ' + s : s);
+          } else {
+            if (buf) chunks.push(buf);
+            if (s.length <= maxLen) {
+              buf = s;
+            } else {
+              const words = s.split(/\s+/);
+              let cur = '';
+              for (const w of words) {
+                if ((cur + ' ' + w).trim().length <= maxLen) cur = cur ? cur + ' ' + w : w;
+                else { if (cur) chunks.push(cur); cur = w; }
+              }
+              buf = cur;
+            }
+          }
+        }
+        if (buf) chunks.push(buf);
+        return chunks;
+      }
+
+      function stopBotSpeech() {
+        speechSessionId++;
+        isBotSpeaking = false;
+        speakingMsgIdx = null;
+        activeUtterances = [];
+        try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
+        if (state.appTab === 'bot') {
+          renderBotView();
+          if (window.lucide) window.lucide.createIcons();
+        }
+      }
+
+      function speakBotText(text, forceLang, onDone, opts = {}) {
+        if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') {
           showToast('Speech output is not supported in this browser.', 'error');
+          if (typeof onDone === 'function') onDone();
+          return;
+        }
+        if (isVoiceModeMuted && spiciVoiceMode) {
+          isBotSpeaking = false;
+          speakingMsgIdx = null;
           if (typeof onDone === 'function') onDone();
           return;
         }
         try {
           const cleanSpeech = String(text || '')
-            .replace(/[`*_#>\[\]]+/g, ' ')
+            .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1')
+            .replace(/https?:\/\/\S+/gi, ' link ')
+            .replace(/[`*_#>\[\]()~|]+/g, ' ')
+            .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ')
             .replace(/\s+/g, ' ')
             .trim();
           if (!cleanSpeech) {
             if (typeof onDone === 'function') onDone();
             return;
           }
-          window.speechSynthesis.cancel();
+
+          // Stop active SpeechRecognition first so Windows/Chrome audio output isn't ducked or muted
+          if (isBotListening && speechRec) {
+            try { speechRec.stop(); } catch (e) {}
+            isBotListening = false;
+          }
+
+          const mySession = ++speechSessionId;
+          const needsCancel = window.speechSynthesis.speaking || window.speechSynthesis.pending;
+          if (needsCancel) {
+            try { window.speechSynthesis.cancel(); } catch (e) {}
+          }
+
           const gender = (state.aiConfig && state.aiConfig.voiceGender) || 'female';
           const targetLang = forceLang || detectInputLanguage(cleanSpeech) || (state.aiConfig && state.aiConfig.voiceLang) || 'en-IN';
-          const utter = new SpeechSynthesisUtterance(cleanSpeech);
-          utter.lang = targetLang;
           const voice = pickSweetFemaleVoice(targetLang);
-          if (voice) utter.voice = voice;
-          utter.pitch = gender === 'male' ? 0.88 : 1.18;
           const customSpeed = state.spiciSettings && state.spiciSettings.behavior && Number(state.spiciSettings.behavior.voiceSpeed);
-          utter.rate = (customSpeed && Number.isFinite(customSpeed)) ? customSpeed : (gender === 'male' ? 0.96 : 1.03);
+          const rate = (customSpeed && Number.isFinite(customSpeed)) ? customSpeed : (gender === 'male' ? 0.96 : 1.02);
+          const pitch = gender === 'male' ? 0.92 : 1.08;
+          const chunks = splitSpeechIntoChunks(cleanSpeech);
+
+          speakingMsgIdx = (opts && opts.msgIdx !== undefined) ? opts.msgIdx : null;
           isBotSpeaking = true;
           isBotThinking = false;
-          if (spiciVoiceMode) renderBotView();
-          utter.onend = () => {
+          activeUtterances = [];
+          if (state.appTab === 'bot') {
+            renderBotView();
+            if (window.lucide) window.lucide.createIcons();
+          }
+
+          const finishSpeech = () => {
+            if (mySession !== speechSessionId) return;
             isBotSpeaking = false;
-            if (spiciVoiceMode) { renderBotView(); if (window.lucide) window.lucide.createIcons(); }
+            speakingMsgIdx = null;
+            activeUtterances = [];
+            if (state.appTab === 'bot') {
+              renderBotView();
+              if (window.lucide) window.lucide.createIcons();
+            }
             if (typeof onDone === 'function') onDone();
           };
-          utter.onerror = () => {
-            isBotSpeaking = false;
-            if (spiciVoiceMode) { renderBotView(); if (window.lucide) window.lucide.createIcons(); }
-            if (typeof onDone === 'function') onDone();
-          };
-          setTimeout(() => {
+
+          const speakChunkAt = (chunkIdx) => {
+            if (mySession !== speechSessionId) return;
+            if (chunkIdx >= chunks.length) {
+              finishSpeech();
+              return;
+            }
+            const utter = new SpeechSynthesisUtterance(chunks[chunkIdx]);
+            utter.lang = (voice && voice.lang) ? voice.lang : targetLang;
+            if (voice) utter.voice = voice;
+            utter.pitch = pitch;
+            utter.rate = rate;
+            utter.volume = 1.0;
+            activeUtterances.push(utter);
+            utter.onend = () => speakChunkAt(chunkIdx + 1);
+            utter.onerror = (ev) => {
+              if (ev && ev.error === 'interrupted') return;
+              speakChunkAt(chunkIdx + 1);
+            };
             try {
               if (window.speechSynthesis.paused) window.speechSynthesis.resume();
               window.speechSynthesis.speak(utter);
             } catch (err) {
-              isBotSpeaking = false;
-              if (typeof onDone === 'function') onDone();
+              finishSpeech();
             }
-          }, 45);
+          };
+
+          if (needsCancel) {
+            setTimeout(() => speakChunkAt(0), 90);
+          } else {
+            speakChunkAt(0);
+          }
         } catch (e) {
           isBotSpeaking = false;
+          speakingMsgIdx = null;
           if (typeof onDone === 'function') onDone();
         }
       }
 
       function stopSpiciVoiceMode() {
+        speechSessionId++;
         spiciVoiceMode = false;
         isBotListening = false;
         isBotSpeaking = false;
         isBotThinking = false;
+        speakingMsgIdx = null;
+        activeUtterances = [];
+        isVoiceModeMuted = false;
         voiceLiveTranscript = '';
         try { if (speechRec) speechRec.stop(); } catch (e) {}
         try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
@@ -2531,6 +2778,7 @@
       function startSpiciVoiceMode() {
         spiciVoiceMode = true;
         isBotThinking = false;
+        isVoiceModeMuted = false;
         voiceLiveTranscript = '';
         renderBotView();
         if (window.lucide) window.lucide.createIcons();
@@ -2538,6 +2786,7 @@
       }
 
       function toggleBotVoice(autoSendOnEnd) {
+        if (spiciVoiceMode && isVoiceModeMuted) return;
         const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!SR) {
           if (spiciVoiceMode) {
@@ -2579,8 +2828,13 @@
               syncBotComposerActionButtons();
             }
           };
-          speechRec.onerror = () => {
+          speechRec.onerror = (ev) => {
             isBotListening = false;
+            if (ev && (ev.error === 'aborted' || ev.error === 'no-speech')) {
+              renderBotView();
+              if (window.lucide) window.lucide.createIcons();
+              return;
+            }
             showToast('Could not capture voice — check microphone permission.', 'error');
             renderBotView();
             if (window.lucide) window.lucide.createIcons();
@@ -2721,10 +2975,6 @@
                   <div class="flex items-center justify-between py-3 gap-3">
                     <div><p class="text-xs font-semibold text-slate-900">Starter Prompts on New Chat</p><p class="text-[11px] text-slate-500">Show quick prompts on empty chat stage</p></div>
                     ${renderBotToggleHTML('appearance.starterPrompts', s.appearance.starterPrompts)}
-                  </div>
-                  <div class="flex items-center justify-between py-3 gap-3">
-                    <div><p class="text-xs font-semibold text-slate-900">Follow-Ups Under Replies</p><p class="text-[11px] text-slate-500">Show next-step follow-up chips under AI answers</p></div>
-                    ${renderBotToggleHTML('appearance.followUps', s.appearance.followUps)}
                   </div>
                   <div class="flex items-center justify-between py-3 gap-3">
                     <div><p class="text-xs font-semibold text-slate-900">Wrap Long Code Blocks</p><p class="text-[11px] text-slate-500">Wrap long lines cleanly inside replies</p></div>
@@ -3598,7 +3848,7 @@
               ` : isFresh ? `
                 <div class="my-auto mx-auto flex w-full max-w-[680px] flex-col items-center px-4 py-10 sm:py-16">
                   ${activeProj ? `<span class="mb-3 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-[11px] font-semibold text-sky-700">Project: ${esc(activeProj.name)}</span>` : ''}
-                  <h2 class="mb-1.5 text-center text-3xl sm:text-4xl font-bold tracking-tight"><span class="dual-text">नमस्ते!</span></h2>
+                  <h2 class="mb-1.5 text-center text-3xl sm:text-4xl font-bold tracking-tight"><span class="dual-text">Namaste, Ala vunaru?</span></h2>
                   <p class="mb-6 text-center text-sm font-medium text-slate-500">You name it, we have it.</p>
                   ${composerHTML}
                   ${(state.spiciSettings && state.spiciSettings.appearance && state.spiciSettings.appearance.showSuggestions && state.spiciSettings.appearance.starterPrompts) ? `
@@ -3637,15 +3887,18 @@
                         </div>
                       `;
                     }
-                    const showFollowUps = idx === msgs.length - 1 && !m.statusText && state.spiciSettings && state.spiciSettings.appearance && state.spiciSettings.appearance.showSuggestions && state.spiciSettings.appearance.followUps;
                     const menuOpen = activeBotMsgMenuIdx === idx;
+                    const isSpeakingThis = isBotSpeaking && speakingMsgIdx === idx;
                     return `
                       <div class="flex items-start gap-3">
                         <span class="mt-0.5 h-7 w-7 shrink-0 rounded-xl overflow-hidden border border-slate-200">${SPICI_BOT_LOGO_SVG}</span>
                         <div class="min-w-0 flex-1 space-y-1.5 text-sm text-slate-800">
                           <div class="flex items-center justify-between gap-2">
-                            <span class="text-xs font-bold text-slate-900">${esc(cfg.botName || 'Spici AI')}</span>
-                            <button type="button" data-speak-msg="${idx}" class="text-slate-400 hover:text-slate-900 shrink-0 p-1 rounded-md hover:bg-slate-100" title="Listen / Read Aloud"><i data-lucide="volume-2" class="h-3.5 w-3.5"></i></button>
+                            <div class="flex items-center gap-2 min-w-0">
+                              <span class="text-xs font-bold text-slate-900">${esc(cfg.botName || 'Spici AI')}</span>
+                              ${m.modelUsed ? `<span class="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700">${esc(m.modelUsed)}</span>` : ''}
+                            </div>
+                            <button type="button" data-speak-msg="${idx}" class="${isSpeakingThis ? 'inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-100' : 'text-slate-400 hover:text-slate-900 shrink-0 p-1 rounded-md hover:bg-slate-100'}" title="${isSpeakingThis ? 'Mute / Stop Speaking' : 'Listen / Read Aloud'}"><i data-lucide="${isSpeakingThis ? 'volume-x' : 'volume-2'}" class="h-3.5 w-3.5"></i>${isSpeakingThis ? '<span>Mute</span>' : ''}</button>
                           </div>
                           ${m.statusText ? `
                             <div class="flex items-center gap-2 text-xs text-sky-600 py-0.5">
@@ -3666,19 +3919,12 @@
                                   <div class="px-2.5 py-1.5 text-[11px] font-semibold text-slate-400 border-b border-slate-100">Today • ${esc(m.time && m.time !== 'Now' ? m.time : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</div>
                                   <button type="button" data-branch-msg="${idx}" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="git-branch" class="h-3.5 w-3.5 text-slate-500"></i><span>Branch in New Chat</span></button>
                                   <button type="button" data-share-msg="${idx}" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="share-2" class="h-3.5 w-3.5 text-slate-500"></i><span>Share</span></button>
-                                  <button type="button" data-speak-msg="${idx}" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="volume-2" class="h-3.5 w-3.5 text-slate-500"></i><span>Read Aloud</span></button>
+                                  <button type="button" data-speak-msg="${idx}" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left font-medium ${isSpeakingThis ? 'text-rose-600 bg-rose-50 hover:bg-rose-100' : 'text-slate-700 hover:bg-slate-100'}"><i data-lucide="${isSpeakingThis ? 'volume-x' : 'volume-2'}" class="h-3.5 w-3.5 ${isSpeakingThis ? 'text-rose-600' : 'text-slate-500'}"></i><span>${isSpeakingThis ? 'Mute' : 'Read Aloud'}</span></button>
                                   <button type="button" data-export-pdf-msg="${idx}" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="file-text" class="h-3.5 w-3.5 text-slate-500"></i><span>Export to PDF</span></button>
                                   <div class="my-0.5 border-t border-slate-100"></div>
                                   <button type="button" data-report-msg="${idx}" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left font-medium text-rose-600 hover:bg-rose-50"><i data-lucide="flag" class="h-3.5 w-3.5"></i><span>Report Message</span></button>
                                 </div>
                               ` : ''}
-                            </div>
-                          ` : ''}
-                          ${showFollowUps ? `
-                            <div class="flex flex-wrap gap-1.5 pt-2">
-                              <button type="button" data-bot-sample="Explain this even more simply" class="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100">Explain simpler</button>
-                              <button type="button" data-bot-sample="Give me a practical daily action step for this" class="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100">Practical step</button>
-                              <button type="button" data-bot-sample="Save a draft post about this" class="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100">Save as draft</button>
                             </div>
                           ` : ''}
                         </div>
@@ -3696,12 +3942,16 @@
                     <i data-lucide="x" class="h-4 w-4"></i>
                   </button>
                   <div id="spici-voice-bubble" class="flex flex-col items-center gap-3 cursor-default select-none">
-                    <div class="voice-orb-ring ${voiceStage}">
+                    <div class="voice-orb-ring ${isVoiceModeMuted ? '' : voiceStage}">
                       <div class="voice-orb-bars" aria-hidden="true">
                         <span></span><span></span><span></span><span></span><span></span>
                       </div>
                     </div>
-                    <p id="spici-voice-live-subtitle" class="max-w-xs text-center text-xs font-medium text-slate-700">${voiceLiveTranscript ? esc(voiceLiveTranscript) : (voiceStage === 'speaking' ? 'Speaking...' : voiceStage === 'thinking' ? 'Thinking...' : 'Listening...')}</p>
+                    <p id="spici-voice-live-subtitle" class="max-w-xs text-center text-xs font-medium text-slate-700">${isVoiceModeMuted ? 'Muted — tap Unmute to speak' : (voiceLiveTranscript ? esc(voiceLiveTranscript) : (voiceStage === 'speaking' ? 'Speaking...' : voiceStage === 'thinking' ? 'Thinking...' : 'Listening...'))}</p>
+                    <button type="button" id="bot-voice-mode-mute-btn" class="inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold shadow-sm transition ${isVoiceModeMuted || isBotSpeaking ? 'border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100' : 'border border-slate-200 bg-white/95 text-slate-700 hover:bg-slate-100'}">
+                      <i data-lucide="${isVoiceModeMuted || isBotSpeaking ? 'volume-x' : 'mic'}" class="h-3.5 w-3.5"></i>
+                      <span>${isVoiceModeMuted ? 'Unmute Voice' : (isBotSpeaking ? 'Mute Speech' : 'Mute Mic')}</span>
+                    </button>
                   </div>
                 </div>
               ` : ''}
@@ -3913,8 +4163,13 @@
         try {
           await spiciApi('/api/auth/logout', { method: 'POST' });
         } catch (err) {}
+        lastSnapshotUserId = null;
         state.currentUserId = null;
         state.viewingProfileId = null;
+        state.botMessages = [];
+        state.activeBotSessionId = null;
+        state.botSessions = [];
+        state.agentMemory = [];
         state.mode = 'website';
         state.webPage = 'signin';
         saveState();
@@ -4145,11 +4400,25 @@
         const sharePostBtn = t.closest('[data-share-post]');
         if (sharePostBtn) { copyTextSafe(window.location.href.split('#')[0] + '#/post/' + sharePostBtn.dataset.sharePost); showToast('Share link copied!'); return; }
 
+        const archivePostBtn = t.closest('[data-archive-post]');
+        if (archivePostBtn) {
+          const pid = archivePostBtn.dataset.archivePost;
+          try {
+            const data = await spiciApi(`/api/posts/${encodeURIComponent(pid)}/archive`, { method: 'POST' });
+            applyServerSnapshot(data.state); saveState();
+            showToast(data.archived ? 'Post archived to your Profile!' : 'Post unarchived and restored!');
+            renderAll();
+            if (!document.getElementById('post-modal').classList.contains('hidden')) openPostModal(pid);
+          } catch (err) { showToast(err.message || 'Failed to update archive status.', 'error'); }
+          return;
+        }
+
         const delPostBtn = t.closest('[data-delete-post]');
         if (delPostBtn) {
+          const pid = delPostBtn.dataset.deletePost;
           try {
-            const data = await spiciApi(`/api/posts/${encodeURIComponent(delPostBtn.dataset.deletePost)}`, { method: 'DELETE' });
-            applyServerSnapshot(data.state); saveState(); showToast('Post deleted'); renderAll();
+            const data = await spiciApi(`/api/posts/${encodeURIComponent(pid)}`, { method: 'DELETE' });
+            applyServerSnapshot(data.state); saveState(); closeModal('post-modal'); showToast('Post deleted'); renderAll();
           } catch (err) { showToast(err.message || 'Failed to delete post.', 'error'); }
           return;
         }
@@ -4605,8 +4874,20 @@
           return;
         }
         if (t.closest('#bot-voice-mode-end-btn') || (t.closest('#spici-voice-backdrop') && !t.closest('#spici-voice-bubble'))) { stopSpiciVoiceMode(); return; }
+        if (t.closest('#bot-voice-mode-mute-btn')) {
+          if (isVoiceModeMuted) {
+            isVoiceModeMuted = false;
+            renderBotView(); if (window.lucide) window.lucide.createIcons();
+            toggleBotVoice(true);
+          } else {
+            isVoiceModeMuted = true;
+            if (isBotListening && speechRec) { try { speechRec.stop(); } catch {} isBotListening = false; }
+            stopBotSpeech();
+          }
+          return;
+        }
         if (t.closest('#spici-voice-bubble')) {
-          if (spiciVoiceMode && !isBotListening && !isBotSpeaking && !isBotThinking) toggleBotVoice(true);
+          if (spiciVoiceMode && !isVoiceModeMuted && !isBotListening && !isBotSpeaking && !isBotThinking) toggleBotVoice(true);
           return;
         }
         if (t.closest('#bot-upload-media-btn')) { const mi = document.getElementById('bot-media-input'); if (mi) mi.click(); return; }
@@ -4619,9 +4900,14 @@
         }
         const speakBtn = t.closest('[data-speak-msg]');
         if (speakBtn) {
+          const msgIdx = Number(speakBtn.dataset.speakMsg);
           activeBotMsgMenuIdx = null;
-          const m = state.botMessages[Number(speakBtn.dataset.speakMsg)];
-          if (m && m.text) speakBotText(m.text);
+          if (isBotSpeaking && speakingMsgIdx === msgIdx) {
+            stopBotSpeech();
+            return;
+          }
+          const m = state.botMessages[msgIdx];
+          if (m && m.text) speakBotText(m.text, null, null, { msgIdx });
           else showToast('Nothing to read aloud yet', 'error');
           return;
         }
@@ -4637,6 +4923,7 @@
           const rate = rateMsgBtn.dataset.rate;
           if (m) {
             m.rating = m.rating === rate ? '' : rate;
+            saveBotMessageToSession(null, m);
             saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
             if (m.rating) showToast(m.rating === 'good' ? 'Thanks — marked Good response!' : 'Thanks — noted Bad response');
           }
@@ -4656,6 +4943,8 @@
           state.botMessages = structuredClone((state.botMessages || []).slice(0, idx + 1));
           state.activeBotSessionId = 'bs-' + Date.now();
           state.botTempMode = false;
+          const firstUser = state.botMessages.find((x) => x && x.role === 'user');
+          saveBotMessageToSession(firstUser, null);
           saveState(); showToast('Branched into a new chat!'); renderBotView(); if (window.lucide) window.lucide.createIcons();
           const inpEl = document.getElementById('bot-prompt-input'); if (inpEl) inpEl.focus();
           return;
@@ -4989,7 +5278,7 @@
           }
 
           const mediaCopy = pendingBotMedia ? { ...pendingBotMedia } : null;
-          const prevHistory = (state.botMessages || []).slice(-12).map((m) => ({ role: m.role, text: m.text }));
+          const prevHistory = (state.botMessages || []).filter((m) => m && m.text && !m.statusText).slice(-12).map((m) => ({ role: m.role, text: m.text }));
           const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
           const userMsg = { id: 'bm-u-' + Date.now(), role: 'user', text: txt || `Uploaded ${mediaCopy.type}: ${mediaCopy.name}`, media: mediaCopy, time: nowLabel };
           state.botMessages.push(userMsg);
@@ -4997,11 +5286,32 @@
           if (inp) inp.value = '';
           syncBotComposerActionButtons();
 
+          const activeProjObj = (state.botProjects || []).find((p) => p.id === state.activeBotProjectId);
+          const cust = (state.spiciSettings && state.spiciSettings.customize) || {};
+          const beh = (state.spiciSettings && state.spiciSettings.behavior) || {};
+          const activeSkills = ((state.spiciSettings && state.spiciSettings.skills && state.spiciSettings.skills.list) || [])
+            .filter((sk) => sk.enabled)
+            .map((sk) => `${sk.name}: ${sk.instructions}`);
+          const presetDescMap = {
+            concise: 'Response style preset: Concise (short, bulleted, high-signal).',
+            formal: 'Response style preset: Formal (scholarly, precise tone).',
+            tutor: 'Response style preset: Tutor (step-by-step intuitive teaching).',
+            comprehensive: 'Response style preset: Comprehensive (deep, structured synthesis).'
+          };
+          const combinedStyleRule = [
+            (state.aiConfig && state.aiConfig.styleRule) || '',
+            beh.personality ? `Personality tone: ${beh.personality}` : '',
+            cust.preset === 'custom' && cust.customPrompt ? `Custom instructions: ${cust.customPrompt}` : (presetDescMap[cust.preset] || ''),
+            activeSkills.length ? `Active Personal Skills:\n- ${activeSkills.join('\n- ')}` : '',
+            activeProjObj ? `Active Project Focus: ${activeProjObj.name}` : ''
+          ].filter(Boolean).join('\n');
+
           const me = getCurrentUser();
           if (me) {
             if (!state.botTempMode && !state.activeBotSessionId) {
               state.activeBotSessionId = 'bs-' + Date.now();
             }
+            isBotStreaming = true;
             if (spiciVoiceMode) isBotThinking = true;
             const msgId = 'bm-b-' + Date.now();
             const botMsg = { id: msgId, role: 'bot', text: '', statusText: 'Thinking — working on it...', sources: [], steps: [], actionsTaken: [], time: nowLabel };
@@ -5015,53 +5325,22 @@
             };
             scrollBot();
 
-            const activeProjObj = (state.botProjects || []).find((p) => p.id === state.activeBotProjectId);
-            const cust = (state.spiciSettings && state.spiciSettings.customize) || {};
-            const beh = (state.spiciSettings && state.spiciSettings.behavior) || {};
-            const activeSkills = ((state.spiciSettings && state.spiciSettings.skills && state.spiciSettings.skills.list) || [])
-              .filter((sk) => sk.enabled)
-              .map((sk) => `${sk.name}: ${sk.instructions}`);
-            const presetDescMap = {
-              concise: 'Response style preset: Concise (short, bulleted, high-signal).',
-              formal: 'Response style preset: Formal (scholarly, precise tone).',
-              tutor: 'Response style preset: Tutor (step-by-step intuitive teaching).',
-              comprehensive: 'Response style preset: Comprehensive (deep, structured synthesis).'
-            };
-            const combinedStyleRule = [
-              (state.aiConfig && state.aiConfig.styleRule) || '',
-              beh.personality ? `Personality tone: ${beh.personality}` : '',
-              cust.preset === 'custom' && cust.customPrompt ? `Custom instructions: ${cust.customPrompt}` : (presetDescMap[cust.preset] || ''),
-              activeSkills.length ? `Active Personal Skills:\n- ${activeSkills.join('\n- ')}` : '',
-              activeProjObj ? `Active Project Focus: ${activeProjObj.name}` : ''
-            ].filter(Boolean).join('\n');
-
-            streamLangGraphAgent({
-              sessionId: state.botTempMode ? null : state.activeBotSessionId,
-              message: txt,
-              history: prevHistory,
-              media: mediaCopy && mediaCopy.type === 'image' ? mediaCopy : null,
-              modelMode: (state.aiConfig && state.aiConfig.modelMode) || 'auto',
-              styleRule: combinedStyleRule,
-              tempMode: Boolean(state.botTempMode),
-              customApiKey: (state.aiConfig && state.aiConfig.geminiKey) || '',
-              onProgress: (ev) => {
-                const target = state.botMessages.find((m) => m.id === msgId);
-                if (target && ev && ev.label) {
-                  target.statusText = ev.label;
-                  renderBotView(); if (window.lucide) window.lucide.createIcons();
-                  scrollBot();
-                }
-              }
-            }).then((payload) => {
+            const handleAgentSuccess = (payload) => {
+              isBotStreaming = false;
               isBotThinking = false;
-              const target = state.botMessages.find((m) => m.id === msgId);
-              if (target) {
-                target.statusText = '';
-                target.text = payload.reply;
-                target.sources = payload.sources || [];
-                target.steps = payload.steps || [];
-                target.actionsTaken = payload.actionsTaken || [];
-                target.modelUsed = payload.modelUsed || '';
+              if (payload.session && Array.isArray(payload.session.messages) && payload.session.messages.length && !state.botTempMode) {
+                state.botMessages = structuredClone(payload.session.messages);
+                state.activeBotSessionId = payload.session.id;
+              } else {
+                const target = state.botMessages.find((m) => m.id === msgId);
+                if (target) {
+                  target.statusText = '';
+                  target.text = payload.reply;
+                  target.sources = payload.sources || [];
+                  target.steps = payload.steps || [];
+                  target.actionsTaken = payload.actionsTaken || [];
+                  target.modelUsed = payload.modelUsed || '';
+                }
               }
               if (payload.lang && state.aiConfig && spiciVoiceMode) {
                 state.aiConfig.voiceLang = payload.lang;
@@ -5086,77 +5365,131 @@
               if (spiciVoiceMode || (state.aiConfig && state.aiConfig.autoSpeak)) {
                 speakBotText(payload.reply, payload.lang, () => { if (spiciVoiceMode) toggleBotVoice(true); });
               }
-            }).catch((err) => {
+            };
+
+            streamLangGraphAgent({
+              sessionId: state.botTempMode ? null : state.activeBotSessionId,
+              message: txt,
+              history: prevHistory,
+              media: mediaCopy && mediaCopy.type === 'image' ? mediaCopy : null,
+              modelMode: (state.aiConfig && state.aiConfig.modelMode) || 'auto',
+              styleRule: combinedStyleRule,
+              tempMode: Boolean(state.botTempMode),
+              customApiKey: (state.aiConfig && state.aiConfig.geminiKey) || '',
+              onProgress: (ev) => {
+                const target = state.botMessages.find((m) => m.id === msgId);
+                if (target && ev && ev.label) {
+                  target.statusText = ev.label;
+                  renderBotView(); if (window.lucide) window.lucide.createIcons();
+                  scrollBot();
+                }
+              }
+            }).then(handleAgentSuccess).catch(async (err) => {
+              try {
+                const fallbackPayload = await spiciApi('/api/agent/chat', {
+                  method: 'POST',
+                  body: {
+                    sessionId: state.botTempMode ? null : state.activeBotSessionId,
+                    message: txt,
+                    history: prevHistory,
+                    media: mediaCopy && mediaCopy.type === 'image' ? mediaCopy : null,
+                    modelMode: (state.aiConfig && state.aiConfig.modelMode) || 'auto',
+                    styleRule: combinedStyleRule,
+                    tempMode: Boolean(state.botTempMode),
+                    customApiKey: (state.aiConfig && state.aiConfig.geminiKey) || '',
+                    networkProfile: getClientNetworkProfile()
+                  }
+                });
+                handleAgentSuccess(fallbackPayload);
+                return;
+              } catch (_) {}
+
+              isBotStreaming = false;
               isBotThinking = false;
               const fallbackRes = generateSpiciBotReply(txt, mediaCopy, null);
               const target = state.botMessages.find((m) => m.id === msgId);
+              const finalFallback = prevHistory.length === 0 && !/^namaste[,\s!]+ala\s+vun+aru\??/i.test(fallbackRes.text)
+                ? 'Namaste, Ala vunaru?\n\n' + fallbackRes.text
+                : fallbackRes.text;
               if (target) {
                 target.statusText = '';
-                target.text = fallbackRes.text;
+                target.text = finalFallback;
                 target.sources = fallbackRes.sources;
+                target.modelUsed = 'Offline Vault';
               }
               saveBotMessageToSession(userMsg, target);
               saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
               scrollBot();
               showToast('Used offline fallback: ' + (err.message || 'network issue'), 'error');
               if (spiciVoiceMode) {
-                speakBotText(fallbackRes.text, fallbackRes.lang, () => { if (spiciVoiceMode) toggleBotVoice(true); });
+                speakBotText(finalFallback, fallbackRes.lang, () => { if (spiciVoiceMode) toggleBotVoice(true); });
               }
             });
             return;
           }
 
-          const greetPrefixForLang = (lCode) => {
-            if (lCode === 'te-IN') return 'నమస్తే! మీరు ఎలా ఉన్నారు?\n\n';
-            if (lCode === 'hi-IN') return 'नमस्ते! आप कैसे हैं?\n\n';
-            return 'Namaste! How are you?\n\n';
-          };
-          const ensureFirstTurnGreeting = (replyTxt, lCode) => {
+          const ensureFirstTurnGreeting = (replyTxt) => {
             if (prevHistory.length > 0) return replyTxt;
-            const lowR = String(replyTxt || '').toLowerCase();
-            if (/how are you|ఎలా ఉన్నారు|कैसे हैं/.test(lowR)) return replyTxt;
-            return greetPrefixForLang(lCode) + replyTxt;
+            const s = String(replyTxt || '').trim();
+            if (/^namaste[,\s!]+ala\s+vun+aru\??/i.test(s)) return s;
+            return 'Namaste, Ala vunaru?\n\n' + s;
           };
 
-          const fallbackRes = generateSpiciBotReply(txt, mediaCopy, null);
-          const hasLiveKey = state.aiConfig && state.aiConfig.geminiKey && state.aiConfig.geminiKey.trim() && (mediaCopy || (evalSimpleMath(txt) === null && checkConversationalOrMoralIntent(txt, fallbackRes.lang) === null && lookupInstantFact(txt) === null));
-          const needsLiveLookup = hasLiveKey || (!fallbackRes.matched && !mediaCopy);
-          if (needsLiveLookup) {
-            const msgId = 'bm-b-' + Date.now();
-            const botMsg = { id: msgId, role: 'bot', text: '...', sources: [], time: 'Now' };
-            state.botMessages.push(botMsg);
-            renderBotView(); if (window.lucide) window.lucide.createIcons();
-            const resolver = hasLiveKey
-              ? askLiveGeminiIfConfigured(txt, mediaCopy, fallbackRes)
-              : fetchWikipediaSummary(txt, fallbackRes.lang).then((w) => w || fallbackRes);
-            resolver.then((res) => {
-              const finalTxt = ensureFirstTurnGreeting(res.text, res.lang || fallbackRes.lang);
-              const target = state.botMessages.find((m) => m.id === msgId);
-              if (target) { target.text = finalTxt; target.sources = res.sources; }
-              saveBotMessageToSession(userMsg, target);
-              saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
-              const listEl = document.getElementById('bot-messages-list');
-              if (listEl) listEl.scrollTop = listEl.scrollHeight;
-              if (spiciVoiceMode || (state.aiConfig && state.aiConfig.autoSpeak)) {
-                speakBotText(finalTxt, res.lang || fallbackRes.lang, () => { if (spiciVoiceMode) toggleBotVoice(true); });
-              }
-            });
-            return;
-          }
-          const finalTxt = ensureFirstTurnGreeting(fallbackRes.text, fallbackRes.lang);
-          const botMsg = { id: 'bm-b-' + Date.now(), role: 'bot', text: finalTxt, sources: fallbackRes.sources, time: 'Now' };
+          const msgId = 'bm-b-' + Date.now();
+          const botMsg = { id: msgId, role: 'bot', text: '', statusText: 'Connecting to Gemini...', sources: [], time: nowLabel };
           state.botMessages.push(botMsg);
-          saveBotMessageToSession(userMsg, botMsg);
-          saveState();
-          renderBotView();
-          if (window.lucide) window.lucide.createIcons();
-          const listEl = document.getElementById('bot-messages-list');
-          if (listEl) listEl.scrollTop = listEl.scrollHeight;
-          if (spiciVoiceMode || (state.aiConfig && state.aiConfig.autoSpeak)) {
-            speakBotText(finalTxt, fallbackRes.lang, () => {
-              if (spiciVoiceMode) toggleBotVoice(true);
-            });
-          }
+          renderBotView(); if (window.lucide) window.lucide.createIcons();
+
+          spiciApi('/api/agent/guest-chat', {
+            method: 'POST',
+            body: {
+              message: txt,
+              history: prevHistory,
+              media: mediaCopy && mediaCopy.type === 'image' ? mediaCopy : null,
+              modelMode: (state.aiConfig && state.aiConfig.modelMode) || 'auto',
+              styleRule: combinedStyleRule,
+              customApiKey: (state.aiConfig && state.aiConfig.geminiKey) || '',
+              networkProfile: getClientNetworkProfile()
+            }
+          }).then((payload) => {
+            const target = state.botMessages.find((m) => m.id === msgId);
+            const finalTxt = ensureFirstTurnGreeting(payload.reply);
+            if (target) {
+              target.statusText = '';
+              target.text = finalTxt;
+              target.sources = payload.sources || [];
+              target.steps = payload.steps || [];
+              target.modelUsed = payload.modelUsed || 'Gemini AI';
+            }
+            saveBotMessageToSession(userMsg, target);
+            saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+            const listEl = document.getElementById('bot-messages-list');
+            if (listEl) listEl.scrollTop = listEl.scrollHeight;
+            if (spiciVoiceMode || (state.aiConfig && state.aiConfig.autoSpeak)) {
+              speakBotText(finalTxt, payload.lang, () => { if (spiciVoiceMode) toggleBotVoice(true); });
+            }
+          }).catch(async () => {
+            const fallbackRes = generateSpiciBotReply(txt, mediaCopy, null);
+            const hasLiveKey = Boolean(state.aiConfig && state.aiConfig.geminiKey && state.aiConfig.geminiKey.trim());
+            const resolved = hasLiveKey
+              ? await askLiveGeminiIfConfigured(txt, mediaCopy, fallbackRes)
+              : ((await fetchWikipediaSummary(txt, fallbackRes.lang)) || fallbackRes);
+            const finalTxt = ensureFirstTurnGreeting(resolved.text);
+            const target = state.botMessages.find((m) => m.id === msgId);
+            if (target) {
+              target.statusText = '';
+              target.text = finalTxt;
+              target.sources = resolved.sources || [];
+              target.modelUsed = resolved.modelUsed || 'Offline Vault';
+            }
+            saveBotMessageToSession(userMsg, target);
+            saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+            const listEl = document.getElementById('bot-messages-list');
+            if (listEl) listEl.scrollTop = listEl.scrollHeight;
+            if (spiciVoiceMode || (state.aiConfig && state.aiConfig.autoSpeak)) {
+              speakBotText(finalTxt, resolved.lang || fallbackRes.lang, () => { if (spiciVoiceMode) toggleBotVoice(true); });
+            }
+          });
           return;
         }
 
@@ -5264,9 +5597,13 @@
           .then(async (data) => {
             applyServerSnapshot(data.state);
             if (/@spici\b/i.test(text)) {
+              showToast('@spici is analyzing this post...');
+              renderAll();
+              if (!document.getElementById('post-modal').classList.contains('hidden')) openPostModal(postId);
               try {
                 const d2 = await spiciApi(`/api/posts/${encodeURIComponent(postId)}/ask-spici`, { method: 'POST', body: { prompt: text } });
                 applyServerSnapshot(d2.state);
+                showToast('@spici replied!');
               } catch {
                 const aiReply = generateSpiciBotReply(text, null, p);
                 const aiText = aiReply.text + (aiReply.sources.length ? ` [Sources: ${aiReply.sources.join(', ')}]` : '');
@@ -6355,27 +6692,75 @@
         if (w) w.classList.toggle('hidden', e.target.value !== 'Science');
       });
 
+      function readFileAsDataUrl(file) {
+        return new Promise((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve(String(r.result || ''));
+          r.onerror = () => reject(new Error('Could not read file.'));
+          r.readAsDataURL(file);
+        });
+      }
+
+      async function uploadMediaToServer(fileOrDataUrl, filename = '') {
+        const dataUrl = typeof fileOrDataUrl === 'string'
+          ? fileOrDataUrl
+          : await readFileAsDataUrl(fileOrDataUrl);
+        const fname = filename || (typeof fileOrDataUrl === 'object' && fileOrDataUrl ? fileOrDataUrl.name : 'media');
+        const up = await spiciApi('/api/upload', {
+          method: 'POST',
+          body: { dataUrl, filename: fname }
+        });
+        return up.url;
+      }
+
       const visSel = document.getElementById('post-visual-input');
       const fileInp = document.getElementById('post-file-upload');
       if (visSel) {
         visSel.addEventListener('change', () => {
           if (visSel.value === 'upload' && fileInp) fileInp.click();
-          else { pendingUploadedImage = ''; pendingUploadedImageFile = null; const p = document.getElementById('post-upload-preview'); if (p) p.classList.add('hidden'); }
+          else {
+            pendingUploadedImage = ''; pendingUploadedImageFile = null;
+            const p = document.getElementById('post-upload-preview'); if (p) p.classList.add('hidden');
+            const vEl = document.getElementById('post-upload-video'); if (vEl) { vEl.src = ''; vEl.classList.add('hidden'); }
+          }
         });
       }
       if (fileInp) {
         fileInp.addEventListener('change', (e) => {
           const f = e.target.files && e.target.files[0]; if (!f) { if (visSel) visSel.value = 'none'; return; }
+          if (f.size > 35 * 1024 * 1024) {
+            showToast('File size must be under 35MB.', 'error');
+            e.target.value = '';
+            return;
+          }
           pendingUploadedImageFile = f;
-          const r = new FileReader();
-          r.onload = () => { pendingUploadedImage = String(r.result || ''); document.getElementById('post-upload-img').src = pendingUploadedImage; document.getElementById('post-upload-preview').classList.remove('hidden'); };
-          r.readAsDataURL(f);
+          const imgEl = document.getElementById('post-upload-img');
+          const vidEl = document.getElementById('post-upload-video');
+          const prevBox = document.getElementById('post-upload-preview');
+          if (f.type && f.type.startsWith('video/')) {
+            pendingUploadedImage = '';
+            if (imgEl) imgEl.classList.add('hidden');
+            if (vidEl) { vidEl.src = URL.createObjectURL(f); vidEl.classList.remove('hidden'); }
+            if (prevBox) prevBox.classList.remove('hidden');
+          } else {
+            if (vidEl) { vidEl.src = ''; vidEl.classList.add('hidden'); }
+            if (imgEl) imgEl.classList.remove('hidden');
+            const r = new FileReader();
+            r.onload = () => {
+              pendingUploadedImage = String(r.result || '');
+              if (imgEl) imgEl.src = pendingUploadedImage;
+              if (prevBox) prevBox.classList.remove('hidden');
+            };
+            r.readAsDataURL(f);
+          }
         });
       }
       on('clear-post-upload', 'click', () => {
         pendingUploadedImage = ''; pendingUploadedImageFile = null;
         if (fileInp) fileInp.value = '';
         if (visSel) visSel.value = 'none';
+        const vEl = document.getElementById('post-upload-video'); if (vEl) { vEl.src = ''; vEl.classList.add('hidden'); }
+        const imgEl = document.getElementById('post-upload-img'); if (imgEl) { imgEl.src = ''; imgEl.classList.remove('hidden'); }
         const p = document.getElementById('post-upload-preview'); if (p) p.classList.add('hidden');
       });
 
@@ -6409,8 +6794,14 @@
         const mood = document.getElementById('post-mood-input').value;
         const sourceUrl = cat === 'Science' ? document.getElementById('post-source-input').value.trim() : '';
         const v = visSel ? visSel.value : 'none';
-        const img = v === 'upload' ? pendingUploadedImage : (v && v !== 'none' ? 'visual:' + v : '');
+        let img = v === 'upload' ? pendingUploadedImage : (v && v !== 'none' ? 'visual:' + v : '');
+        const pubBtn = document.getElementById('publish-post-btn');
         try {
+          if (v === 'upload' && (pendingUploadedImageFile || pendingUploadedImage)) {
+            if (pubBtn) pubBtn.disabled = true;
+            showToast('Uploading media...');
+            img = await uploadMediaToServer(pendingUploadedImageFile || pendingUploadedImage, pendingUploadedImageFile ? pendingUploadedImageFile.name : 'post.png');
+          }
           const data = await spiciApi('/api/posts', {
             method: 'POST',
             body: {
@@ -6425,10 +6816,15 @@
           applyServerSnapshot(data.state);
           textEl.value = ''; document.getElementById('post-source-input').value = ''; pendingUploadedImage = ''; pendingUploadedImageFile = null;
           if (visSel) visSel.value = 'none';
+          const vEl = document.getElementById('post-upload-video'); if (vEl) { vEl.src = ''; vEl.classList.add('hidden'); }
           const prev = document.getElementById('post-upload-preview'); if (prev) prev.classList.add('hidden');
           closeModal('create-post-modal');
-          saveState(); showToast('Reflection published!'); renderAll();
-        } catch (err) { showToast(err.message || 'Failed to publish post.', 'error'); }
+          saveState(); showToast('Post published for everyone!'); renderAll();
+        } catch (err) {
+          showToast(err.message || 'Failed to publish post.', 'error');
+        } finally {
+          if (pubBtn) pubBtn.disabled = false;
+        }
       });
 
       // Q19 Save Edited Post
@@ -6455,6 +6851,13 @@
       });
       on('reel-video-file', 'change', (e) => {
         const f = e.target.files && e.target.files[0];
+        if (f && f.size > 35 * 1024 * 1024) {
+          showToast('Reel video must be under 35MB.', 'error');
+          e.target.value = '';
+          pendingReelVideoFile = null;
+          pendingReelVideoUrl = '';
+          return;
+        }
         pendingReelVideoFile = f || null;
         pendingReelVideoUrl = f ? URL.createObjectURL(f) : '';
       });
@@ -6529,8 +6932,14 @@
         const caption = document.getElementById('reel-caption-input').value.trim();
         const credit = document.getElementById('reel-credit-input').value.trim();
         const vKey = document.getElementById('reel-visual-input').value || 'lotus';
-        const videoUrl = mode === 'video' ? pendingReelVideoUrl : '';
+        let videoUrl = '';
         try {
+          if (mode === 'video' && pendingReelVideoFile) {
+            showToast('Uploading reel video...');
+            videoUrl = await uploadMediaToServer(pendingReelVideoFile, pendingReelVideoFile.name);
+          } else if (mode === 'video' && pendingReelVideoUrl && !pendingReelVideoUrl.startsWith('blob:')) {
+            videoUrl = pendingReelVideoUrl;
+          }
           const data = await spiciApi('/api/reels', {
             method: 'POST',
             body: { realm, mode, title, caption, credit, image: 'visual:' + vKey, videoUrl }
@@ -6538,7 +6947,7 @@
           applyServerSnapshot(data.state);
           pendingReelVideoUrl = '';
           pendingReelVideoFile = null;
-          state.currentReelIndex = 0; e.target.reset(); closeModal('reel-create-modal'); saveState(); showToast('Reel published!'); renderReels(); if (window.lucide) window.lucide.createIcons();
+          state.currentReelIndex = 0; e.target.reset(); closeModal('reel-create-modal'); saveState(); showToast('Reel published for everyone!'); renderAll();
         } catch (err) { showToast(err.message || 'Could not publish reel.', 'error'); }
       });
 
@@ -6590,6 +6999,9 @@
 
       // Connect real-time backend session & SSE database stream
       syncFromBackend({ initialHash });
+      window.addEventListener('hashchange', () => {
+        syncFromBackend({ initialHash: window.location.hash });
+      });
       if (typeof window.EventSource === 'function') {
         sseSource = new EventSource('/api/events');
         sseSource.onmessage = (evt) => {

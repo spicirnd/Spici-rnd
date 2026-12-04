@@ -1,4 +1,6 @@
 const express = require('express');
+const fs = require('fs');
+const path = require('path');
 const db = require('../db');
 const realtime = require('../realtime');
 const spiciBot = require('../spiciBot');
@@ -117,6 +119,33 @@ router.get('/admin/backup', requireAdmin, async (req, res) => {
   }
 });
 
+// ── Media Upload (Images & Videos shared across all users) ──────────────────
+router.post('/upload', requireAuth, async (req, res) => {
+  try {
+    const dataUrl = String(req.body.dataUrl || '').trim();
+    const match = dataUrl.match(/^data:(image|video)\/([a-zA-Z0-9+.-]+);base64,(.+)$/);
+    if (!match) {
+      return res.status(400).json({ success: false, error: 'Invalid image or video upload format.' });
+    }
+    const kind = match[1].toLowerCase();
+    const rawExt = match[2].toLowerCase().replace(/[^a-z0-9]/g, '');
+    const extMap = { jpeg: 'jpg', png: 'png', webp: 'webp', gif: 'gif', mp4: 'mp4', webm: 'webm', quicktime: 'mov', ogg: 'ogg' };
+    const ext = extMap[rawExt] || (kind === 'video' ? 'mp4' : 'png');
+    const buf = Buffer.from(match[3], 'base64');
+    if (!buf.length || buf.length > 35 * 1024 * 1024) {
+      return res.status(400).json({ success: false, error: 'File must be under 35 MB.' });
+    }
+    const uploadsDir = path.join(__dirname, '..', 'uploads');
+    fs.mkdirSync(uploadsDir, { recursive: true });
+    const filename = `${kind}-${Date.now()}-${Math.floor(Math.random() * 10000)}.${ext}`;
+    fs.writeFileSync(path.join(uploadsDir, filename), buf);
+    return res.status(201).json({ success: true, url: `/uploads/${filename}`, kind });
+  } catch (err) {
+    console.error('Upload media error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to upload media.' });
+  }
+});
+
 // ── Posts CRUD ──────────────────────────────────────────────────────────────
 router.post('/posts', requireAuth, async (req, res) => {
   try {
@@ -126,20 +155,28 @@ router.post('/posts', requireAuth, async (req, res) => {
     }
     const id = String(req.body.id || ('post-' + Date.now()));
     const category = String(req.body.category || 'Spirituality');
+    const mood = String(req.body.mood || 'Peaceful');
+    const image = String(req.body.image || '');
+    const sourceUrl = String(req.body.sourceUrl || '');
     await db.createPost({
       id,
       authorId: req.currentUser.uuid,
       category,
-      mood: String(req.body.mood || 'Peaceful'),
+      mood,
       text,
-      image: String(req.body.image || ''),
-      sourceUrl: String(req.body.sourceUrl || ''),
+      image,
+      sourceUrl,
       plainSummary: String(req.body.plainSummary || ''),
       dateKey: db.getDateKeyOffset(0),
       createdAt: 'Today • Just now'
     });
     if (spiciBot.hasSpiciMention(text)) {
-      const aiText = await spiciAgent.runQuickSpiciMention({ text, category, user: req.currentUser });
+      const aiText = await spiciAgent.runQuickSpiciMention({
+        text,
+        category,
+        user: req.currentUser,
+        post: { id, text, category, mood, sourceUrl, image, comments: [] }
+      });
       await db.addPostComment(id, {
         id: 'c-ai-' + Date.now(),
         authorId: 'spici_ai',
@@ -293,6 +330,66 @@ router.post('/agent/chat/stream', requireAuth, async (req, res) => {
   }
 });
 
+router.post('/agent/guest-chat', async (req, res) => {
+  try {
+    const message = String(req.body.message || '').trim();
+    const media = req.body.media || null;
+    if (!message && !media) {
+      return res.status(400).json({ success: false, error: 'Message or media is required.' });
+    }
+    const result = await spiciAgent.runSpiciAgent({
+      user: null,
+      sessionId: null,
+      message,
+      history: Array.isArray(req.body.history) ? req.body.history : [],
+      media,
+      modelMode: String(req.body.modelMode || 'auto'),
+      styleRule: String(req.body.styleRule || ''),
+      tempMode: true,
+      postContext: null,
+      customApiKey: String(req.body.customApiKey || ''),
+      networkProfile: req.body.networkProfile || null
+    });
+    return res.json({ success: true, ...result });
+  } catch (err) {
+    console.error('Agent guest chat error:', err);
+    return res.status(500).json({ success: false, error: 'Spici AI Agent encountered an error.' });
+  }
+});
+
+router.get('/agent/sessions', requireAuth, async (req, res) => {
+  try {
+    const sessions = await db.getAgentSessions(req.currentUser.uuid);
+    return res.json({ success: true, sessions });
+  } catch (err) {
+    console.error('Get agent sessions error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to load sessions.' });
+  }
+});
+
+router.post('/agent/sessions', requireAuth, async (req, res) => {
+  try {
+    const id = String(req.body.id || ('bs-' + Date.now())).trim();
+    const title = String(req.body.title || 'New Chat').trim().slice(0, 64) || 'New Chat';
+    const messages = Array.isArray(req.body.messages)
+      ? req.body.messages.filter((m) => m && m.text && !m.statusText)
+      : [];
+    const session = await db.saveAgentSession({
+      id,
+      userId: req.currentUser.uuid,
+      title,
+      messages,
+      modelMode: String(req.body.modelMode || 'auto'),
+      updatedLabel: String(req.body.updatedLabel || 'Just now')
+    });
+    const sessions = await db.getAgentSessions(req.currentUser.uuid);
+    return res.json({ success: true, session, sessions });
+  } catch (err) {
+    console.error('Save agent session error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to save session.' });
+  }
+});
+
 router.delete('/agent/sessions/:id', requireAuth, async (req, res) => {
   try {
     await db.deleteAgentSession(req.params.id, req.currentUser.uuid);
@@ -363,7 +460,8 @@ router.post('/posts/:id/ask-spici', requireAuth, async (req, res) => {
     const aiText = await spiciAgent.runQuickSpiciMention({
       text: promptText,
       category: post.category,
-      user: req.currentUser
+      user: req.currentUser,
+      post
     });
     const comments = await db.addPostComment(post.id, {
       id: 'c-ai-' + Date.now(),
@@ -376,6 +474,20 @@ router.post('/posts/:id/ask-spici', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('Post Ask Spici error:', err);
     return res.status(500).json({ success: false, error: 'Failed to generate Spici reply.' });
+  }
+});
+
+router.post('/posts/:id/archive', requireAuth, async (req, res) => {
+  try {
+    const result = await db.toggleArchivePost(req.params.id, req.currentUser.uuid);
+    if (!result) {
+      return res.status(403).json({ success: false, error: 'Not authorized to archive this post.' });
+    }
+    realtime.broadcast('sync', { event: 'post_archived', postId: req.params.id, archived: result.archived });
+    return await sendSnapshot(res, req.currentUser.uuid, result);
+  } catch (err) {
+    console.error('Archive post error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to archive post.' });
   }
 });
 

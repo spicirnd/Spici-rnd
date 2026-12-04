@@ -647,7 +647,7 @@
   <div id="reel-create-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
     <div class="surface w-full max-w-md rounded-3xl p-6 space-y-4">
       <div class="flex items-center justify-between">
-        <h2 class="font-display text-lg font-bold text-white">New Spici Reel / Audio Reflection</h2>
+        <h2 class="font-display text-lg font-bold text-white">Create Reel</h2>
         <button type="button" data-close-modal="reel-create-modal" class="text-slate-400 hover:text-white"><i data-lucide="x" class="h-5 w-5"></i></button>
       </div>
       <form id="create-reel-form" class="space-y-3">
@@ -874,19 +874,19 @@
       <div class="space-y-2">
         <button type="button" data-create-action="post" class="flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-[#05070E] px-4 py-3 text-left transition hover:border-amber-400/50">
           <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-400/15 text-amber-300"><i data-lucide="square-pen" class="h-4 w-4"></i></span>
-          <div><p class="text-xs font-bold text-white">Share Post</p><p class="text-[11px] text-slate-400">Reflection or Science insight with hashtags</p></div>
+          <div><p class="text-xs font-bold text-white">Post</p><p class="text-[11px] text-slate-400">Reflection or Science insight with hashtags</p></div>
         </button>
         <button type="button" data-create-action="reel" class="flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-[#05070E] px-4 py-3 text-left transition hover:border-cyan-400/50">
           <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-400/15 text-cyan-300"><i data-lucide="clapperboard" class="h-4 w-4"></i></span>
-          <div><p class="text-xs font-bold text-white">Share Reel</p><p class="text-[11px] text-slate-400">Short video or cosmic audio reflection</p></div>
+          <div><p class="text-xs font-bold text-white">Reel</p><p class="text-[11px] text-slate-400">Short video or cosmic audio reflection</p></div>
         </button>
         <button type="button" data-create-action="story" class="flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-[#05070E] px-4 py-3 text-left transition hover:border-violet-400/50">
           <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-400/15 text-violet-300"><i data-lucide="circle-plus" class="h-4 w-4"></i></span>
-          <div><p class="text-xs font-bold text-white">Share Story</p><p class="text-[11px] text-slate-400">Quick 24h moment for the Home strip</p></div>
+          <div><p class="text-xs font-bold text-white">Story</p><p class="text-[11px] text-slate-400">Quick 24h moment for the Home strip</p></div>
         </button>
         <button type="button" data-create-action="highlight" class="flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-[#05070E] px-4 py-3 text-left transition hover:border-emerald-400/50">
           <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-400/15 text-emerald-300"><i data-lucide="bookmark-plus" class="h-4 w-4"></i></span>
-          <div><p class="text-xs font-bold text-white">Highlights</p><p class="text-[11px] text-slate-400">Pin a permanent circle on your Profile</p></div>
+          <div><p class="text-xs font-bold text-white">Add Highlight</p><p class="text-[11px] text-slate-400">Pin a permanent circle on your Profile</p></div>
         </button>
         <button type="button" data-create-action="live" class="flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-[#05070E] px-4 py-3 text-left transition hover:border-rose-400/50">
           <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-500/15 text-rose-300"><i data-lucide="radio" class="h-4 w-4"></i></span>
@@ -901,7 +901,7 @@
     <div class="surface w-full max-w-lg rounded-3xl p-5 space-y-3">
       <div class="flex items-center justify-between">
         <div>
-          <h2 class="font-display text-base font-bold text-white">Share Reflection or Science Insight</h2>
+          <h2 class="font-display text-base font-bold text-white">Create Post</h2>
           <span id="composer-user-badge" class="text-[11px] text-slate-400"></span>
         </div>
         <button type="button" data-close-modal="create-post-modal" class="rounded-lg p-1 text-slate-400 hover:text-white"><i data-lucide="x" class="h-4 w-4"></i></button>
@@ -923,15 +923,16 @@
           <option value="lotus">Lotus Art</option>
           <option value="mandala">Mandala Art</option>
           <option value="observatory">Observatory</option>
-          <option value="upload">Upload...</option>
+          <option value="upload">Upload Photo / Video...</option>
         </select>
       </div>
       <div id="post-source-wrap" class="hidden">
         <input id="post-source-input" type="url" placeholder="Attach verified source URL (paper, journal, article — optional)" class="w-full rounded-xl border border-cyan-400/30 bg-[#05070E] px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
       </div>
-      <input id="post-file-upload" type="file" accept="image/*" class="hidden" />
+      <input id="post-file-upload" type="file" accept="image/*,video/mp4,video/webm,video/quicktime" class="hidden" />
       <div id="post-upload-preview" class="hidden relative overflow-hidden rounded-2xl border border-white/10">
         <img id="post-upload-img" src="" alt="Preview" class="max-h-44 w-full object-cover" />
+        <video id="post-upload-video" src="" controls muted playsinline class="hidden max-h-44 w-full object-cover bg-black"></video>
         <button type="button" id="clear-post-upload" class="absolute right-2 top-2 rounded-full bg-black/80 px-2.5 py-0.5 text-[11px] font-bold text-white">Remove</button>
       </div>
       <div class="flex items-center justify-between gap-2 pt-1">
@@ -947,7 +948,7 @@
   <div id="create-story-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
     <form id="create-story-form" class="surface w-full max-w-md rounded-3xl p-5 space-y-3">
       <div class="flex items-center justify-between">
-        <h3 class="font-display text-base font-bold text-white">Share Story</h3>
+        <h3 class="font-display text-base font-bold text-white">Create Story</h3>
         <button type="button" data-close-modal="create-story-modal" class="rounded-lg p-1 text-slate-400 hover:text-white"><i data-lucide="x" class="h-4 w-4"></i></button>
       </div>
       <div class="grid grid-cols-2 gap-2">

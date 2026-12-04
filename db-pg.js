@@ -237,6 +237,7 @@ function createPgDb(connectionString) {
         source_url       TEXT DEFAULT '',
         plain_summary    TEXT DEFAULT '',
         edited           INTEGER DEFAULT 0,
+        archived         INTEGER DEFAULT 0,
         date_key         TEXT NOT NULL,
         created_at_label TEXT DEFAULT 'Today • Just now',
         reactions_json   TEXT DEFAULT '{"resonates":[],"insightful":[],"curious":[]}',
@@ -405,6 +406,7 @@ function createPgDb(connectionString) {
         updated_ts   BIGINT DEFAULT 0
       );
       CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_memory_user_key ON agent_memory (user_id, memory_key);
+      ALTER TABLE posts ADD COLUMN IF NOT EXISTS archived INTEGER DEFAULT 0;
     `);
   }
 
@@ -600,6 +602,7 @@ function createPgDb(connectionString) {
         sourceUrl: p.source_url || '',
         plainSummary: p.plain_summary || '',
         edited: Boolean(p.edited),
+        archived: Boolean(p.archived),
         dateKey: p.date_key,
         createdAt: p.created_at_label,
         reactions: parseJson(p.reactions_json, { resonates: [], insightful: [], curious: [] }),
@@ -718,6 +721,15 @@ function createPgDb(connectionString) {
       if (!row || row.author_id !== authorId) return false;
       await query('UPDATE posts SET text = $1, source_url = $2, edited = 1 WHERE id = $3', [text, sourceUrl || '', postId]);
       return true;
+    },
+
+    async toggleArchivePost(postId, authorId) {
+      const r = await query('SELECT * FROM posts WHERE id = $1', [postId]);
+      const row = r.rows[0];
+      if (!row || row.author_id !== authorId) return null;
+      const next = row.archived ? 0 : 1;
+      await query('UPDATE posts SET archived = $1 WHERE id = $2', [next, postId]);
+      return { archived: Boolean(next) };
     },
 
     async deletePost(postId, authorId, isAdmin = false) {

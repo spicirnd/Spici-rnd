@@ -63,6 +63,7 @@ db.exec(`
     source_url       TEXT DEFAULT '',
     plain_summary    TEXT DEFAULT '',
     edited           INTEGER DEFAULT 0,
+    archived         INTEGER DEFAULT 0,
     date_key         TEXT NOT NULL,
     created_at_label TEXT DEFAULT 'Today • Just now',
     reactions_json   TEXT DEFAULT '{"resonates":[],"insightful":[],"curious":[]}',
@@ -252,6 +253,7 @@ ensureColumn('users', 'streak', 'INTEGER DEFAULT 1');
 ensureColumn('users', 'verified', 'INTEGER DEFAULT 1');
 ensureColumn('users', 'following_json', "TEXT DEFAULT '[]'");
 ensureColumn('users', 'followers_json', "TEXT DEFAULT '[]'");
+ensureColumn('posts', 'archived', 'INTEGER DEFAULT 0');
 ensureColumn('login_history', 'action', "TEXT DEFAULT 'login'");
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -762,6 +764,7 @@ const sqliteApi = {
       sourceUrl: p.source_url || '',
       plainSummary: p.plain_summary || '',
       edited: Boolean(p.edited),
+      archived: Boolean(p.archived),
       dateKey: p.date_key,
       createdAt: p.created_at_label,
       reactions: parseJson(p.reactions_json, { resonates: [], insightful: [], curious: [] }),
@@ -935,6 +938,14 @@ const sqliteApi = {
     if (!row || row.author_id !== authorId) return false;
     db.prepare('UPDATE posts SET text = ?, source_url = ?, edited = 1 WHERE id = ?').run(text, sourceUrl || '', postId);
     return true;
+  },
+
+  toggleArchivePost(postId, authorId) {
+    const row = db.prepare('SELECT * FROM posts WHERE id = ?').get(postId);
+    if (!row || row.author_id !== authorId) return null;
+    const next = row.archived ? 0 : 1;
+    db.prepare('UPDATE posts SET archived = ? WHERE id = ?').run(next, postId);
+    return { archived: Boolean(next) };
   },
 
   deletePost(postId, authorId, isAdmin = false) {
