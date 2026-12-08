@@ -232,6 +232,11 @@ router.post('/upload', requireAuth, async (req, res) => {
   }
 });
 
+function sanitizeVisualPreset(val) {
+  const s = String(val || '').trim();
+  return (s === 'visual:lotus' || s === 'visual:mandala' || s === 'visual:observatory') ? '' : s;
+}
+
 // ── Posts CRUD ──────────────────────────────────────────────────────────────
 router.post('/posts', requireAuth, async (req, res) => {
   try {
@@ -242,7 +247,7 @@ router.post('/posts', requireAuth, async (req, res) => {
     const id = String(req.body.id || ('post-' + Date.now()));
     const category = String(req.body.category || 'Spirituality');
     const mood = String(req.body.mood || 'Peaceful');
-    const image = String(req.body.image || '');
+    const image = sanitizeVisualPreset(req.body.image);
     const sourceUrl = String(req.body.sourceUrl || '');
     await db.createPost({
       id,
@@ -1003,24 +1008,59 @@ router.post('/reels', requireAuth, async (req, res) => {
   try {
     const title = String(req.body.title || '').trim();
     const caption = String(req.body.caption || '').trim();
+    const videoUrl = String(req.body.videoUrl || '').trim();
     if (!title || !caption) return res.status(400).json({ success: false, error: 'Title and caption are required.' });
+    if (!videoUrl) return res.status(400).json({ success: false, error: 'Please select a video file to publish a Reel.' });
     const id = 'reel-' + Date.now();
     await db.createReel({
       id,
       authorId: req.currentUser.uuid,
       realm: String(req.body.realm || 'Spirituality'),
-      mode: String(req.body.mode || 'visual'),
+      mode: 'video',
       title,
       caption,
       credit: String(req.body.credit || ''),
-      image: String(req.body.image || ''),
-      videoUrl: String(req.body.videoUrl || '')
+      image: sanitizeVisualPreset(req.body.image),
+      videoUrl
     });
     realtime.broadcast('sync', { event: 'reel_created', reelId: id });
     return await sendSnapshot(res, req.currentUser.uuid, { reelId: id }, 201);
   } catch (err) {
     console.error('Create reel error:', err);
     return res.status(500).json({ success: false, error: 'Failed to create reel.' });
+  }
+});
+
+router.put('/reels/:id', requireAuth, async (req, res) => {
+  try {
+    const title = String(req.body.title || '').trim();
+    const caption = String(req.body.caption || '').trim();
+    if (!title || !caption) return res.status(400).json({ success: false, error: 'Title and caption are required.' });
+    const ok = await db.updateReel(req.params.id, req.currentUser.uuid, {
+      title,
+      caption,
+      realm: String(req.body.realm || 'Spirituality'),
+      credit: String(req.body.credit || '')
+    });
+    if (!ok) return res.status(403).json({ success: false, error: 'Not authorized to edit this reel.' });
+    realtime.broadcast('sync', { event: 'reel_updated', reelId: req.params.id });
+    return await sendSnapshot(res, req.currentUser.uuid);
+  } catch (err) {
+    console.error('Update reel error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to update reel.' });
+  }
+});
+
+router.delete('/reels/:id', requireAuth, async (req, res) => {
+  try {
+    const isAdmin = ['admin', 'founder'].includes(req.currentUser.role) || req.currentUser.uuid === 'shiva_spici';
+    const ok = await db.deleteReel(req.params.id, req.currentUser.uuid, isAdmin);
+    if (!ok) return res.status(403).json({ success: false, error: 'Not authorized to delete this reel.' });
+    realtime.broadcast('sync', { event: 'reel_deleted', reelId: req.params.id });
+    return await sendSnapshot(res, req.currentUser.uuid);
+  } catch (err) {
+    console.error('Delete reel error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to delete reel.' });
   }
 });
 
@@ -1033,6 +1073,18 @@ router.post('/reels/:id/like', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('Like reel error:', err);
     return res.status(500).json({ success: false, error: 'Failed to like reel.' });
+  }
+});
+
+router.post('/reels/:id/save', requireAuth, async (req, res) => {
+  try {
+    const saved = await db.saveReel(req.params.id, req.currentUser.uuid);
+    if (saved === null) return res.status(404).json({ success: false, error: 'Reel not found.' });
+    realtime.broadcast('sync', { event: 'reel_saved', reelId: req.params.id });
+    return await sendSnapshot(res, req.currentUser.uuid, { saved });
+  } catch (err) {
+    console.error('Save reel error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to save reel.' });
   }
 });
 
@@ -1066,7 +1118,7 @@ router.post('/stories', requireAuth, async (req, res) => {
       userId: req.currentUser.uuid,
       tag: String(req.body.tag || 'Spirituality'),
       text,
-      image: String(req.body.image || ''),
+      image: sanitizeVisualPreset(req.body.image),
       time: 'Just now'
     });
     realtime.broadcast('sync', { event: 'story_created', storyId: id });
@@ -1089,7 +1141,7 @@ router.post('/highlights', requireAuth, async (req, res) => {
       title,
       tag: String(req.body.tag || 'Highlight'),
       text,
-      image: String(req.body.image || '')
+      image: sanitizeVisualPreset(req.body.image)
     });
     realtime.broadcast('sync', { event: 'highlight_created', highlightId: id });
     return await sendSnapshot(res, req.currentUser.uuid, { highlightId: id }, 201);
@@ -1198,7 +1250,7 @@ router.post('/blogs', requireAuth, async (req, res) => {
       author: req.currentUser.display_name,
       date: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
       readTime: String(req.body.readTime || '2 min'),
-      image: String(req.body.image || 'visual:lotus'),
+      image: sanitizeVisualPreset(req.body.image),
       likes: 1,
       likedBy: [req.currentUser.uuid],
       summary,

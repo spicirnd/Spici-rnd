@@ -76,13 +76,15 @@ db.exec(`
     id            TEXT PRIMARY KEY,
     author_id     TEXT NOT NULL,
     realm         TEXT DEFAULT 'Spirituality',
-    mode          TEXT DEFAULT 'visual',
+    mode          TEXT DEFAULT 'video',
     title         TEXT NOT NULL,
     caption       TEXT DEFAULT '',
     credit        TEXT DEFAULT '',
     image         TEXT DEFAULT '',
     video_url     TEXT DEFAULT '',
+    edited        INTEGER DEFAULT 0,
     likes_json    TEXT DEFAULT '[]',
+    saved_by_json TEXT DEFAULT '[]',
     comments_json TEXT DEFAULT '[]',
     created_ts    INTEGER DEFAULT 0
   );
@@ -365,9 +367,17 @@ ensureColumn('users', 'verified', 'INTEGER DEFAULT 1');
 ensureColumn('users', 'following_json', "TEXT DEFAULT '[]'");
 ensureColumn('users', 'followers_json', "TEXT DEFAULT '[]'");
 ensureColumn('posts', 'archived', 'INTEGER DEFAULT 0');
+ensureColumn('reels', 'edited', 'INTEGER DEFAULT 0');
+ensureColumn('reels', 'saved_by_json', "TEXT DEFAULT '[]'");
 ensureColumn('login_history', 'action', "TEXT DEFAULT 'login'");
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+const REMOVED_VISUAL_KEYS = new Set(['visual:lotus', 'visual:mandala', 'visual:observatory']);
+function cleanLegacyVisual(img) {
+  const s = String(img || '').trim();
+  return REMOVED_VISUAL_KEYS.has(s) ? '' : s;
+}
+
 function parseJson(str, fallback) {
   try {
     const val = JSON.parse(str);
@@ -527,7 +537,7 @@ function seedIfEmpty() {
         category: 'Spirituality',
         mood: 'Peaceful',
         text: 'Starting each morning with 10 minutes of silence before touching any screen completely shifts how I experience the whole day. Clarity begins inside. #spirituality #meditation #SundaySpiciPrompt',
-        image: 'visual:mandala',
+        image: '',
         source_url: '',
         plain_summary: '',
         edited: 0,
@@ -544,7 +554,7 @@ function seedIfEmpty() {
         category: 'Science',
         mood: 'Curious',
         text: 'Studying how adaptive optics and modern AI denoising models help ground observatories recover crisp ancient starlight through atmospheric turbulence. #science #quantum #ai',
-        image: 'visual:observatory',
+        image: '',
         source_url: 'https://www.eso.org/public/teles-instr/technology/adaptive_optics/',
         plain_summary: 'Telescopes use deformable mirrors and AI to cancel out blurry air currents so Earth-based cameras see stars almost as clearly as space telescopes.',
         edited: 0,
@@ -561,7 +571,7 @@ function seedIfEmpty() {
         category: 'Science',
         mood: 'Breakthrough',
         text: 'Slow nasal exhale breathing activates parasympathetic vagal tone and measurably steadies working memory before deep research sessions. #science #meditation #ai',
-        image: 'visual:lotus',
+        image: '',
         source_url: 'https://www.cell.com/cell-reports-medicine/fulltext/S2666-3791(22)00474-8',
         plain_summary: 'Making your exhale slightly longer than your inhale signals your nervous system to relax, helping your brain stay focused under pressure.',
         edited: 0,
@@ -612,20 +622,16 @@ function seedIfEmpty() {
     db.prepare(`INSERT OR IGNORE INTO drafts (id, author_id, category, mood, text, updated_at, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?)`)
       .run('draft-1', 'shiva_spici', 'Science', 'Curious', 'Draft note: Compare 10-minute breathwork heart-rate calm with Pomodoro study intervals this week. #meditation #science', 'Today', now);
 
-    const insertReel = db.prepare(`INSERT OR IGNORE INTO reels (id, author_id, realm, mode, title, caption, credit, image, video_url, likes_json, comments_json, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-    insertReel.run('reel-1', 'shiva_spici', 'Spirituality', 'audio', 'Ripples of Stillness (Audio Reflection)', 'When mental chatter settles, deeper awareness rises naturally. #Spirituality', 'Original reflection by Vanam Shiva Kumar', 'visual:mandala', '', JSON.stringify(['ananya_cosmos', 'meera_mind']), JSON.stringify([]), now);
-    insertReel.run('reel-2', 'arjun_quantum', 'Science', 'visual', 'Eyes on the Cosmos', 'Curiosity turns starlight into understanding — beyond human limitation. #Science', 'Inspired by European Southern Observatory adaptive optics', 'visual:observatory', '', JSON.stringify(['shiva_spici']), JSON.stringify([]), now - 1000);
-
     const insertStory = db.prepare(`INSERT OR IGNORE INTO stories (id, user_id, tag, text, image, time_label, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?)`);
-    insertStory.run('st-1', 'shiva_spici', 'Spirituality', '10 minutes of stillness each morning sharpens every decision.', 'visual:mandala', '10m', now);
-    insertStory.run('st-2', 'arjun_quantum', 'Science', 'Observing starlight reminds us how vast curiosity can be.', 'visual:observatory', '1h', now - 1000);
-    insertStory.run('st-3', 'ananya_cosmos', 'Science', 'Slow breathwork calms the nervous system before deep work.', 'visual:lotus', '2h', now - 2000);
-    insertStory.run('st-4', 'meera_mind', 'Spirituality', 'Gratitude is the simplest daily upgrade.', 'visual:mandala', '3h', now - 3000);
+    insertStory.run('st-1', 'shiva_spici', 'Spirituality', '10 minutes of stillness each morning sharpens every decision.', '', '10m', now);
+    insertStory.run('st-2', 'arjun_quantum', 'Science', 'Observing starlight reminds us how vast curiosity can be.', '', '1h', now - 1000);
+    insertStory.run('st-3', 'ananya_cosmos', 'Science', 'Slow breathwork calms the nervous system before deep work.', '', '2h', now - 2000);
+    insertStory.run('st-4', 'meera_mind', 'Spirituality', 'Gratitude is the simplest daily upgrade.', '', '3h', now - 3000);
 
     const insertHighlight = db.prepare(`INSERT OR IGNORE INTO highlights (id, user_id, title, tag, text, image, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?)`);
-    insertHighlight.run('hl-1', 'global', 'Stillness', 'Highlight • Spirituality', 'Daily morning silence & breath calibration before opening any device.', 'visual:mandala', now);
-    insertHighlight.run('hl-2', 'global', 'Cosmos', 'Highlight • Science', 'Favorite notes from astronomy, light spectra, and quantum coherence.', 'visual:observatory', now - 1000);
-    insertHighlight.run('hl-3', 'global', 'R&D Log', 'Highlight • Spici Lab', 'Building human-centered calm tech & Spici AI from India.', 'visual:lotus', now - 2000);
+    insertHighlight.run('hl-1', 'global', 'Stillness', 'Highlight • Spirituality', 'Daily morning silence & breath calibration before opening any device.', '', now);
+    insertHighlight.run('hl-2', 'global', 'Cosmos', 'Highlight • Science', 'Favorite notes from astronomy, light spectra, and quantum coherence.', '', now - 1000);
+    insertHighlight.run('hl-3', 'global', 'R&D Log', 'Highlight • Spici Lab', 'Building human-centered calm tech & Spici AI from India.', '', now - 2000);
 
     db.prepare(`INSERT OR IGNORE INTO queries (id, name, email, topic, message, created_at, answer, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
       .run('q-1', 'Rohan Deshmukh', 'rohan@example.in', 'Spici Junior Fellows', 'Would love to contribute student R&D notes on neuroscience and meditation.', '27/11/2026', '', now);
@@ -648,7 +654,7 @@ function seedIfEmpty() {
     const insertBlog = db.prepare(`INSERT OR IGNORE INTO blogs (id, slug, title, category, author, date, read_time, image, likes, liked_by_json, summary, excerpt, content_json, references_json, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     insertBlog.run(
       'blog-1', 'why-spici-began-27-11-2026', 'Why Spici Began on 27/11/2026', 'Personal Journal',
-      'Vanam Shiva Kumar', '27 Nov 2026', '2 min', 'visual:lotus', 42, '[]',
+      'Vanam Shiva Kumar', '27 Nov 2026', '2 min', '', 42, '[]',
       'Spici started in India to document an honest junior learner journey bridging inner stillness and modern science.',
       'A junior learner’s mission to unite inner awareness and modern science — learning in public from Day 1.',
       JSON.stringify([
@@ -660,7 +666,7 @@ function seedIfEmpty() {
     );
     insertBlog.run(
       'blog-4', '30-day-morning-breathwork-focus-experiment', 'R&D Experiment #01: 30 Days of 10-Min Breathwork + Focus Tracking', 'R&D Experiments',
-      'Vanam Shiva Kumar', '29 Nov 2026', '3 min', 'visual:mandala', 37, '[]',
+      'Vanam Shiva Kumar', '29 Nov 2026', '3 min', '', 37, '[]',
       'A structured 30-day self-trial pairing 10 minutes of slow morning nasal breathing with daily deep-focus session logs.',
       'Structured personal trial pairing 10 minutes of morning breath observation with daily uninterrupted study time.',
       JSON.stringify([
@@ -676,7 +682,7 @@ function seedIfEmpty() {
     );
     insertBlog.run(
       'blog-3', '2026-science-trends-human-potential', '2026 Science Trends: AI, Neuro-Cognition & Inner Clarity', 'Science Digest',
-      'Ananya Rao (Spici Fellow)', '28 Nov 2026', '3 min', 'visual:observatory', 28, '[]',
+      'Ananya Rao (Spici Fellow)', '28 Nov 2026', '3 min', '', 28, '[]',
       'As AI accelerates outer tools, training human attention and emotional steadiness becomes even more essential.',
       'AI and neuroscience are accelerating — inner clarity and critical thinking must grow alongside them.',
       JSON.stringify([
@@ -700,15 +706,15 @@ function ensureUserDemoHighlights() {
   const stmt = db.prepare(`INSERT OR IGNORE INTO highlights (id, user_id, title, tag, text, image, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?)`);
   // Assign starter highlights per member so every member dashboard displays their own Highlights
   const seeded = [
-    ['hl-shiva-1', 'shiva_spici', 'Stillness', 'Highlight • Spirituality', 'Daily morning silence & breath calibration before opening any device.', 'visual:mandala', now],
-    ['hl-shiva-2', 'shiva_spici', 'Cosmos', 'Highlight • Science', 'Notes from astronomy, light spectra, and quantum coherence.', 'visual:observatory', now - 1000],
-    ['hl-shiva-3', 'shiva_spici', 'R&D Log', 'Highlight • Spici Lab', 'Building human-centered calm tech & Spici AI from India.', 'visual:lotus', now - 2000],
-    ['hl-ananya-1', 'ananya_cosmos', 'Alpha Waves', 'Highlight • Neuroscience', 'Slow 4-6 breathing shifts vagal tone & calms overactive attention loops.', 'visual:lotus', now - 500],
-    ['hl-ananya-2', 'ananya_cosmos', 'Breath Lab', 'Highlight • R&D Trial', 'Comparing morning meditation EEG steadiness with study focus sessions.', 'visual:mandala', now - 1500],
-    ['hl-arjun-1', 'arjun_quantum', 'Starlight', 'Highlight • Astronomy', 'Optical interferometry & how telescopes capture ancient light.', 'visual:observatory', now - 700],
-    ['hl-arjun-2', 'arjun_quantum', 'Quantum', 'Highlight • Physics', 'Exploring measurement, observer effects, and clarity of inquiry.', 'visual:lotus', now - 1700],
-    ['hl-meera-1', 'meera_mind', 'Gratitude', 'Highlight • Mindfulness', 'Evening journaling notes on calm speech & emotional steadiness.', 'visual:mandala', now - 900],
-    ['hl-meera-2', 'meera_mind', 'Still Mind', 'Highlight • Reflection', 'Ten quiet minutes before sleep resets the next morning.', 'visual:lotus', now - 1900]
+    ['hl-shiva-1', 'shiva_spici', 'Stillness', 'Highlight • Spirituality', 'Daily morning silence & breath calibration before opening any device.', '', now],
+    ['hl-shiva-2', 'shiva_spici', 'Cosmos', 'Highlight • Science', 'Notes from astronomy, light spectra, and quantum coherence.', '', now - 1000],
+    ['hl-shiva-3', 'shiva_spici', 'R&D Log', 'Highlight • Spici Lab', 'Building human-centered calm tech & Spici AI from India.', '', now - 2000],
+    ['hl-ananya-1', 'ananya_cosmos', 'Alpha Waves', 'Highlight • Neuroscience', 'Slow 4-6 breathing shifts vagal tone & calms overactive attention loops.', '', now - 500],
+    ['hl-ananya-2', 'ananya_cosmos', 'Breath Lab', 'Highlight • R&D Trial', 'Comparing morning meditation EEG steadiness with study focus sessions.', '', now - 1500],
+    ['hl-arjun-1', 'arjun_quantum', 'Starlight', 'Highlight • Astronomy', 'Optical interferometry & how telescopes capture ancient light.', '', now - 700],
+    ['hl-arjun-2', 'arjun_quantum', 'Quantum', 'Highlight • Physics', 'Exploring measurement, observer effects, and clarity of inquiry.', '', now - 1700],
+    ['hl-meera-1', 'meera_mind', 'Gratitude', 'Highlight • Mindfulness', 'Evening journaling notes on calm speech & emotional steadiness.', '', now - 900],
+    ['hl-meera-2', 'meera_mind', 'Still Mind', 'Highlight • Reflection', 'Ten quiet minutes before sleep resets the next morning.', '', now - 1900]
   ];
   for (const row of seeded) stmt.run(...row);
 }
@@ -871,7 +877,7 @@ const sqliteApi = {
       category: p.category,
       mood: p.mood,
       text: p.text,
-      image: p.image || '',
+      image: cleanLegacyVisual(p.image),
       sourceUrl: p.source_url || '',
       plainSummary: p.plain_summary || '',
       edited: Boolean(p.edited),
@@ -883,26 +889,30 @@ const sqliteApi = {
       comments: parseJson(p.comments_json, [])
     }));
 
-    const reels = db.prepare('SELECT * FROM reels ORDER BY created_ts DESC').all().map((r) => ({
-      id: r.id,
-      authorId: r.author_id,
-      realm: r.realm,
-      mode: r.mode,
-      title: r.title,
-      caption: r.caption,
-      credit: r.credit,
-      image: r.image,
-      videoUrl: r.video_url,
-      likes: parseJson(r.likes_json, []),
-      comments: parseJson(r.comments_json, [])
-    }));
+    const reels = db.prepare('SELECT * FROM reels ORDER BY created_ts DESC').all()
+      .filter((r) => !( (r.mode === 'audio' || r.mode === 'visual') && !r.video_url ))
+      .map((r) => ({
+        id: r.id,
+        authorId: r.author_id,
+        realm: r.realm,
+        mode: r.mode,
+        title: r.title,
+        caption: r.caption,
+        credit: r.credit,
+        image: cleanLegacyVisual(r.image),
+        videoUrl: r.video_url,
+        edited: Boolean(r.edited),
+        likes: parseJson(r.likes_json, []),
+        savedBy: parseJson(r.saved_by_json, []),
+        comments: parseJson(r.comments_json, [])
+      }));
 
     const stories = db.prepare('SELECT * FROM stories ORDER BY created_ts DESC').all().map((s) => ({
       id: s.id,
       userId: s.user_id,
       tag: s.tag,
       text: s.text,
-      image: s.image,
+      image: cleanLegacyVisual(s.image),
       time: s.time_label
     }));
 
@@ -914,7 +924,7 @@ const sqliteApi = {
         title: h.title,
         tag: h.tag,
         text: h.text,
-        image: h.image
+        image: cleanLegacyVisual(h.image)
       }));
 
     const drafts = currentUserUuid
@@ -1129,9 +1139,23 @@ const sqliteApi = {
   // Reels
   createReel(r) {
     db.prepare(`
-      INSERT INTO reels (id, author_id, realm, mode, title, caption, credit, image, video_url, likes_json, comments_json, created_ts)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', ?)
-    `).run(r.id, r.authorId, r.realm, r.mode, r.title, r.caption, r.credit || '', r.image || '', r.videoUrl || '', Date.now());
+      INSERT INTO reels (id, author_id, realm, mode, title, caption, credit, image, video_url, edited, likes_json, saved_by_json, comments_json, created_ts)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '[]', '[]', '[]', ?)
+    `).run(r.id, r.authorId, r.realm, r.mode || 'video', r.title, r.caption, r.credit || '', cleanLegacyVisual(r.image), r.videoUrl || '', Date.now());
+  },
+  updateReel(reelId, authorId, { title, caption, realm, credit }) {
+    const row = db.prepare('SELECT * FROM reels WHERE id = ?').get(reelId);
+    if (!row || row.author_id !== authorId) return false;
+    db.prepare('UPDATE reels SET title = ?, caption = ?, realm = ?, credit = ?, edited = 1 WHERE id = ?')
+      .run(title, caption, realm || row.realm || 'Spirituality', credit || '', reelId);
+    return true;
+  },
+  deleteReel(reelId, authorId, isAdmin = false) {
+    const row = db.prepare('SELECT * FROM reels WHERE id = ?').get(reelId);
+    if (!row) return false;
+    if (!isAdmin && row.author_id !== authorId) return false;
+    db.prepare('DELETE FROM reels WHERE id = ?').run(reelId);
+    return true;
   },
   likeReel(reelId, userId) {
     const row = db.prepare('SELECT * FROM reels WHERE id = ?').get(reelId);
@@ -1140,6 +1164,15 @@ const sqliteApi = {
     likes = likes.includes(userId) ? likes.filter((id) => id !== userId) : [...likes, userId];
     db.prepare('UPDATE reels SET likes_json = ? WHERE id = ?').run(JSON.stringify(likes), reelId);
     return likes;
+  },
+  saveReel(reelId, userId) {
+    const row = db.prepare('SELECT * FROM reels WHERE id = ?').get(reelId);
+    if (!row) return null;
+    let savedBy = parseJson(row.saved_by_json, []);
+    const had = savedBy.includes(userId);
+    savedBy = had ? savedBy.filter((id) => id !== userId) : [...savedBy, userId];
+    db.prepare('UPDATE reels SET saved_by_json = ? WHERE id = ?').run(JSON.stringify(savedBy), reelId);
+    return !had;
   },
   commentReel(reelId, comment) {
     const row = db.prepare('SELECT * FROM reels WHERE id = ?').get(reelId);

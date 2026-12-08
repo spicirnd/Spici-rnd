@@ -103,12 +103,17 @@
       background: linear-gradient(135deg, var(--saffron), var(--teal));
       padding: 2px;
     }
-    .reel-pulse { animation: reelDrift 9s ease-in-out infinite alternate; }
-    @keyframes reelDrift {
-      0% { transform: scale(1); filter: brightness(0.92); }
-      100% { transform: scale(1.06); filter: brightness(1.06); }
+    .reel-fullscreen-shell {
+      height: calc(100dvh - 36px);
+      min-height: 520px;
+      max-height: 920px;
     }
-    .reel-paused { animation-play-state: paused !important; }
+    @media (max-width: 1023px) {
+      .reel-fullscreen-shell {
+        height: calc(100dvh - 84px);
+        min-height: 460px;
+      }
+    }
     .fade-in { animation: fadeIn 0.22s ease-out; }
     @keyframes fadeIn {
       from { opacity: 0; transform: translateY(5px); }

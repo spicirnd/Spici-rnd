@@ -564,17 +564,19 @@
           </div>
 
           <!-- APP VIEW 4: REELS -->
-          <div id="app-view-reels" class="app-view hidden fade-in space-y-4">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 class="font-display text-lg font-bold text-white">Reels &amp; Audio Reflections</h2>
-                <p class="text-[11px] text-slate-400">15–60s video clips or calm cosmic audio reflections</p>
+          <div id="app-view-reels" class="app-view hidden fade-in">
+            <div class="reel-fullscreen-shell relative mx-auto flex w-full max-w-md flex-col overflow-hidden rounded-[2rem] border border-white/15 bg-black shadow-2xl">
+              <div class="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 bg-gradient-to-b from-black/75 via-black/35 to-transparent px-4 py-3">
+                <button type="button" data-app-tab="feed" class="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-white/25 bg-black/55 px-3 py-1 text-[11px] font-semibold text-white backdrop-blur hover:bg-black/80">
+                  <i data-lucide="arrow-left" class="h-3.5 w-3.5"></i><span>Feed</span>
+                </button>
+                <span class="font-display text-sm font-bold text-white drop-shadow">Reels</span>
+                <button type="button" id="open-create-reel-btn" class="pointer-events-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-amber-400 px-3 py-1 text-[11px] font-bold text-slate-950 hover:bg-amber-300">
+                  <i data-lucide="plus" class="h-3.5 w-3.5"></i> New Reel
+                </button>
               </div>
-              <button type="button" id="open-create-reel-btn" class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-amber-400 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-300">
-                <i data-lucide="plus" class="h-3.5 w-3.5"></i> New Reel
-              </button>
+              <div id="reel-stage" class="relative flex-1 w-full h-full"></div>
             </div>
-            <div id="reel-stage" class="mx-auto max-w-md"></div>
           </div>
 
           <!-- APP VIEW 5: SPICI AI (Grok-Bot Multimodal Agent + Knowledge Vault) -->
@@ -651,29 +653,67 @@
       <form id="create-reel-form" class="space-y-3">
         <input id="reel-title-input" type="text" required placeholder="Short title..." class="w-full rounded-xl border border-white/10 bg-[#05070E] px-3.5 py-2 text-sm text-white focus:border-amber-400 focus:outline-none" />
         <textarea id="reel-caption-input" rows="2" required placeholder="Concise Spirituality or Science insight..." class="w-full rounded-xl border border-white/10 bg-[#05070E] p-3 text-sm text-white focus:border-amber-400 focus:outline-none"></textarea>
-        <div class="grid grid-cols-2 gap-2.5">
-          <select id="reel-realm-input" class="rounded-xl border border-white/10 bg-[#05070E] px-3 py-2 text-xs text-white">
-            <option value="Spirituality">Spirituality</option>
-            <option value="Science">Science</option>
-          </select>
-          <select id="reel-mode-input" class="rounded-xl border border-white/10 bg-[#05070E] px-3 py-2 text-xs text-white">
-            <option value="audio">Audio Reflection (Ambient Tone)</option>
-            <option value="video">Upload 15–60s Video (MP4/WebM)</option>
-            <option value="visual">Cosmic Visual Motion</option>
-          </select>
-        </div>
-        <select id="reel-visual-input" class="w-full rounded-xl border border-white/10 bg-[#05070E] px-3 py-2 text-xs text-white">
-          <option value="lotus">Visual Backdrop: Lotus Art</option>
-          <option value="mandala">Visual Backdrop: Mandala Art</option>
-          <option value="observatory">Visual Backdrop: Observatory</option>
+        <select id="reel-realm-input" class="w-full rounded-xl border border-white/10 bg-[#05070E] px-3 py-2 text-xs text-white">
+          <option value="Spirituality">Spirituality</option>
+          <option value="Science">Science</option>
         </select>
-        <div id="reel-video-file-wrap" class="hidden space-y-1">
+        <div id="reel-video-file-wrap" class="space-y-1.5 rounded-xl border border-white/10 bg-[#05070E] p-3">
+          <label for="reel-video-file" class="block text-[11px] font-semibold text-slate-300">Upload Short Video (MP4 / WebM)</label>
           <input id="reel-video-file" type="file" accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/*" class="w-full text-xs text-slate-300" />
           <p id="reel-video-file-name" class="text-[11px] text-cyan-300 hidden"></p>
         </div>
         <input id="reel-credit-input" type="text" placeholder="Credit / Source attribution (optional)" class="w-full rounded-xl border border-white/10 bg-[#05070E] px-3.5 py-2 text-xs text-white" />
         <button type="submit" class="w-full rounded-xl bg-gradient-to-r from-[#F5B041] to-[#22D3EE] py-2.5 text-sm font-bold text-slate-950">Publish Reel</button>
       </form>
+    </div>
+  </div>
+
+  <!-- Edit Reel Modal -->
+  <div id="edit-reel-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+    <div class="surface w-full max-w-md rounded-3xl p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="font-display text-lg font-bold text-white">Edit Reel</h2>
+        <button type="button" data-close-modal="edit-reel-modal" class="text-slate-400 hover:text-white"><i data-lucide="x" class="h-5 w-5"></i></button>
+      </div>
+      <form id="edit-reel-form" class="space-y-3">
+        <input id="edit-reel-id" type="hidden" />
+        <input id="edit-reel-title" type="text" required placeholder="Reel title..." class="w-full rounded-xl border border-white/10 bg-[#05070E] px-3.5 py-2 text-sm text-white focus:border-amber-400 focus:outline-none" />
+        <textarea id="edit-reel-caption" rows="3" required placeholder="Caption..." class="w-full rounded-xl border border-white/10 bg-[#05070E] p-3 text-sm text-white focus:border-amber-400 focus:outline-none"></textarea>
+        <select id="edit-reel-realm" class="w-full rounded-xl border border-white/10 bg-[#05070E] px-3 py-2 text-xs text-white">
+          <option value="Spirituality">Spirituality</option>
+          <option value="Science">Science</option>
+        </select>
+        <input id="edit-reel-credit" type="text" placeholder="Credit / Source attribution (optional)" class="w-full rounded-xl border border-white/10 bg-[#05070E] px-3.5 py-2 text-xs text-white" />
+        <button type="submit" class="w-full rounded-xl bg-gradient-to-r from-[#F5B041] to-[#22D3EE] py-2.5 text-sm font-bold text-slate-950">Save Reel Changes</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Reel Comments Modal -->
+  <div id="reel-comments-modal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 p-0 sm:p-4 backdrop-blur-sm">
+    <div class="surface w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-3 max-h-[82vh] flex flex-col">
+      <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
+        <h3 id="reel-comments-title" class="font-display text-sm font-bold text-white">Comments</h3>
+        <button type="button" data-close-modal="reel-comments-modal" class="rounded-lg p-1 text-slate-400 hover:text-white"><i data-lucide="x" class="h-4 w-4"></i></button>
+      </div>
+      <div id="reel-comments-list" class="flex-1 space-y-2.5 overflow-y-auto py-1 max-h-64"></div>
+      <form id="reel-comments-modal-form" class="reel-comment-form flex gap-2 border-t border-white/10 pt-2.5" data-reel-comment="">
+        <input id="reel-comments-modal-input" type="text" placeholder="Add a comment..." class="flex-1 rounded-full border border-white/10 bg-[#060913] px-3.5 py-2 text-xs text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none" />
+        <button type="submit" class="rounded-full bg-amber-400 px-4 py-1.5 text-xs font-bold text-slate-950">Post</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Followers / Following List Modal -->
+  <div id="follow-list-modal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 p-0 sm:p-4 backdrop-blur-sm">
+    <div class="surface w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-3 max-h-[82vh] flex flex-col">
+      <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
+        <h3 id="follow-list-title" class="font-display text-base font-bold text-white">Followers</h3>
+        <button type="button" data-close-modal="follow-list-modal" class="rounded-lg p-1 text-slate-400 hover:text-white"><i data-lucide="x" class="h-4 w-4"></i></button>
+      </div>
+      <div id="follow-list-tabs" class="grid grid-cols-2 gap-1.5 rounded-xl bg-[#05070E] p-1 border border-white/10"></div>
+      <input id="follow-list-search" type="search" placeholder="Search users..." class="w-full rounded-xl border border-white/10 bg-[#05070E] px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
+      <div id="follow-list-body" class="flex-1 space-y-2 overflow-y-auto max-h-72"></div>
     </div>
   </div>
 
@@ -877,7 +917,7 @@
         </button>
         <button type="button" data-create-action="reel" class="flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-[#05070E] px-4 py-3 text-left transition hover:border-cyan-400/50">
           <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-400/15 text-cyan-300"><i data-lucide="clapperboard" class="h-4 w-4"></i></span>
-          <div><p class="text-xs font-bold text-white">Reel</p><p class="text-[11px] text-slate-400">Short video or cosmic audio reflection</p></div>
+          <div><p class="text-xs font-bold text-white">Reel</p><p class="text-[11px] text-slate-400">Upload &amp; share a short video reel</p></div>
         </button>
         <button type="button" data-create-action="story" class="flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-[#05070E] px-4 py-3 text-left transition hover:border-violet-400/50">
           <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-400/15 text-violet-300"><i data-lucide="circle-plus" class="h-4 w-4"></i></span>
@@ -919,9 +959,6 @@
         </select>
         <select id="post-visual-input" class="rounded-xl border border-white/10 bg-[#05070E] px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none">
           <option value="none">No Image</option>
-          <option value="lotus">Lotus Art</option>
-          <option value="mandala">Mandala Art</option>
-          <option value="observatory">Observatory</option>
           <option value="upload">Upload Photo / Video...</option>
         </select>
       </div>
@@ -950,17 +987,10 @@
         <h3 class="font-display text-base font-bold text-white">Create Story</h3>
         <button type="button" data-close-modal="create-story-modal" class="rounded-lg p-1 text-slate-400 hover:text-white"><i data-lucide="x" class="h-4 w-4"></i></button>
       </div>
-      <div class="grid grid-cols-2 gap-2">
-        <select id="story-tag-input" class="rounded-xl border border-white/10 bg-[#05070E] px-2.5 py-2 text-xs text-slate-200 focus:outline-none">
-          <option value="Spirituality">Spirituality</option>
-          <option value="Science">Science</option>
-        </select>
-        <select id="story-visual-input" class="rounded-xl border border-white/10 bg-[#05070E] px-2.5 py-2 text-xs text-slate-200 focus:outline-none">
-          <option value="mandala">Mandala Art</option>
-          <option value="lotus">Lotus Art</option>
-          <option value="observatory">Observatory</option>
-        </select>
-      </div>
+      <select id="story-tag-input" class="w-full rounded-xl border border-white/10 bg-[#05070E] px-2.5 py-2 text-xs text-slate-200 focus:outline-none">
+        <option value="Spirituality">Spirituality</option>
+        <option value="Science">Science</option>
+      </select>
       <textarea id="story-text-input" rows="3" required placeholder="Share a mindful or scientific moment..." class="w-full rounded-2xl border border-white/10 bg-[#05070E] p-3 text-xs text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none"></textarea>
       <div class="flex justify-end gap-2">
         <button type="button" data-close-modal="create-story-modal" class="rounded-full border border-white/15 px-3.5 py-1.5 text-xs text-slate-300">Cancel</button>
@@ -977,11 +1007,6 @@
         <button type="button" data-close-modal="create-highlight-modal" class="rounded-lg p-1 text-slate-400 hover:text-white"><i data-lucide="x" class="h-4 w-4"></i></button>
       </div>
       <input id="highlight-title-input" type="text" maxlength="20" required placeholder="Highlight title (e.g. Meditation, Physics)..." class="w-full rounded-xl border border-white/10 bg-[#05070E] px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none" />
-      <select id="highlight-visual-input" class="w-full rounded-xl border border-white/10 bg-[#05070E] px-2.5 py-2 text-xs text-slate-200 focus:outline-none">
-        <option value="lotus">Lotus Art</option>
-        <option value="mandala">Mandala Art</option>
-        <option value="observatory">Observatory</option>
-      </select>
       <textarea id="highlight-note-input" rows="2" required placeholder="Key reflection for this Highlight..." class="w-full rounded-2xl border border-white/10 bg-[#05070E] p-3 text-xs text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none"></textarea>
       <div class="flex justify-end gap-2">
         <button type="button" data-close-modal="create-highlight-modal" class="rounded-full border border-white/15 px-3.5 py-1.5 text-xs text-slate-300">Cancel</button>

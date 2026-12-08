@@ -250,13 +250,15 @@ function createPgDb(connectionString) {
         id            TEXT PRIMARY KEY,
         author_id     TEXT NOT NULL,
         realm         TEXT DEFAULT 'Spirituality',
-        mode          TEXT DEFAULT 'visual',
+        mode          TEXT DEFAULT 'video',
         title         TEXT NOT NULL,
         caption       TEXT DEFAULT '',
         credit        TEXT DEFAULT '',
         image         TEXT DEFAULT '',
         video_url     TEXT DEFAULT '',
+        edited        INTEGER DEFAULT 0,
         likes_json    TEXT DEFAULT '[]',
+        saved_by_json TEXT DEFAULT '[]',
         comments_json TEXT DEFAULT '[]',
         created_ts    BIGINT DEFAULT 0
       );
@@ -518,6 +520,8 @@ function createPgDb(connectionString) {
         created_ts BIGINT DEFAULT 0
       );
       ALTER TABLE posts ADD COLUMN IF NOT EXISTS archived INTEGER DEFAULT 0;
+      ALTER TABLE reels ADD COLUMN IF NOT EXISTS edited INTEGER DEFAULT 0;
+      ALTER TABLE reels ADD COLUMN IF NOT EXISTS saved_by_json TEXT DEFAULT '[]';
     `);
   }
 
@@ -703,13 +707,17 @@ function createPgDb(connectionString) {
       const userRows = (await query('SELECT * FROM users WHERE is_active = 1 ORDER BY id ASC')).rows;
       const users = userRows.map((u) => formatUserForClient(u, u.uuid === currentUserUuid));
 
+      const stripLegacyVisual = (img) => {
+        const s = String(img || '').trim();
+        return (s === 'visual:lotus' || s === 'visual:mandala' || s === 'visual:observatory') ? '' : s;
+      };
       const posts = (await query('SELECT * FROM posts ORDER BY created_ts DESC')).rows.map((p) => ({
         id: p.id,
         authorId: p.author_id,
         category: p.category,
         mood: p.mood,
         text: p.text,
-        image: p.image || '',
+        image: stripLegacyVisual(p.image),
         sourceUrl: p.source_url || '',
         plainSummary: p.plain_summary || '',
         edited: Boolean(p.edited),
@@ -721,26 +729,30 @@ function createPgDb(connectionString) {
         comments: parseJson(p.comments_json, [])
       }));
 
-      const reels = (await query('SELECT * FROM reels ORDER BY created_ts DESC')).rows.map((r) => ({
-        id: r.id,
-        authorId: r.author_id,
-        realm: r.realm,
-        mode: r.mode,
-        title: r.title,
-        caption: r.caption,
-        credit: r.credit,
-        image: r.image,
-        videoUrl: r.video_url,
-        likes: parseJson(r.likes_json, []),
-        comments: parseJson(r.comments_json, [])
-      }));
+      const reels = (await query('SELECT * FROM reels ORDER BY created_ts DESC')).rows
+        .filter((r) => !((r.mode === 'audio' || r.mode === 'visual') && !r.video_url))
+        .map((r) => ({
+          id: r.id,
+          authorId: r.author_id,
+          realm: r.realm,
+          mode: r.mode,
+          title: r.title,
+          caption: r.caption,
+          credit: r.credit,
+          image: stripLegacyVisual(r.image),
+          videoUrl: r.video_url,
+          edited: Boolean(r.edited),
+          likes: parseJson(r.likes_json, []),
+          savedBy: parseJson(r.saved_by_json, []),
+          comments: parseJson(r.comments_json, [])
+        }));
 
       const stories = (await query('SELECT * FROM stories ORDER BY created_ts DESC')).rows.map((s) => ({
-        id: s.id, userId: s.user_id, tag: s.tag, text: s.text, image: s.image, time: s.time_label
+        id: s.id, userId: s.user_id, tag: s.tag, text: s.text, image: stripLegacyVisual(s.image), time: s.time_label
       }));
 
       const highlights = (await query('SELECT * FROM highlights ORDER BY created_ts DESC')).rows.map((h) => ({
-        id: h.id, userId: h.user_id || 'global', title: h.title, tag: h.tag, text: h.text, image: h.image
+        id: h.id, userId: h.user_id || 'global', title: h.title, tag: h.tag, text: h.text, image: stripLegacyVisual(h.image)
       }));
 
       const drafts = currentUserUuid
@@ -917,10 +929,30 @@ function createPgDb(connectionString) {
 
     async createReel(r) {
       await query(
-        `INSERT INTO reels (id, author_id, realm, mode, title, caption, credit, image, video_url, likes_json, comments_json, created_ts)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'[]','[]',$10)`,
-        [r.id, r.authorId, r.realm, r.mode, r.title, r.caption, r.credit || '', r.image || '', r.videoUrl || '', Date.now()]
+        `INSERT INTO reels (id, author_id, realm, mode, title, caption, credit, image, video_url, edited, likes_json, saved_by_json, comments_json, created_ts)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,'[]','[]','[]',$10)`,
+        [r.id, r.authorId, r.realm, r.mode || 'video', r.title, r.caption, r.credit || '', r.image || '', r.videoUrl || '', Date.now()]
       );
+    },
+
+    async updateReel(reelId, authorId, { title, caption, realm, credit }) {
+      const r = await query('SELECT * FROM reels WHERE id = $1', [reelId]);
+      const row = r.rows[0];
+      if (!row || row.author_id !== authorId) return false;
+      await query(
+        'UPDATE reels SET title = $1, caption = $2, realm = $3, credit = $4, edited = 1 WHERE id = $5',
+        [title, caption, realm || row.realm || 'Spirituality', credit || '', reelId]
+      );
+      return true;
+    },
+
+    async deleteReel(reelId, authorId, isAdmin = false) {
+      const r = await query('SELECT * FROM reels WHERE id = $1', [reelId]);
+      const row = r.rows[0];
+      if (!row) return false;
+      if (!isAdmin && row.author_id !== authorId) return false;
+      await query('DELETE FROM reels WHERE id = $1', [reelId]);
+      return true;
     },
 
     async likeReel(reelId, userId) {
@@ -931,6 +963,17 @@ function createPgDb(connectionString) {
       likes = likes.includes(userId) ? likes.filter((id) => id !== userId) : [...likes, userId];
       await query('UPDATE reels SET likes_json = $1 WHERE id = $2', [JSON.stringify(likes), reelId]);
       return likes;
+    },
+
+    async saveReel(reelId, userId) {
+      const r = await query('SELECT * FROM reels WHERE id = $1', [reelId]);
+      const row = r.rows[0];
+      if (!row) return null;
+      let savedBy = parseJson(row.saved_by_json, []);
+      const had = savedBy.includes(userId);
+      savedBy = had ? savedBy.filter((id) => id !== userId) : [...savedBy, userId];
+      await query('UPDATE reels SET saved_by_json = $1 WHERE id = $2', [JSON.stringify(savedBy), reelId]);
+      return !had;
     },
 
     async commentReel(reelId, comment) {
