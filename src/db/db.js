@@ -9,7 +9,7 @@ const path = require('path');
 
 const DB_PATH = process.env.DATABASE_PATH
   ? path.resolve(process.env.DATABASE_PATH)
-  : path.join(__dirname, 'spici_users.db');
+  : path.join(__dirname, '..', '..', 'data', 'spici_users.db');
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 const db = new Database(DB_PATH);
 
@@ -232,6 +232,117 @@ db.exec(`
     updated_ts   INTEGER DEFAULT 0
   );
   CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_memory_user_key ON agent_memory (user_id, memory_key);
+
+  CREATE TABLE IF NOT EXISTS agent_bots (
+    id            TEXT PRIMARY KEY,
+    user_id       TEXT NOT NULL,
+    slug          TEXT NOT NULL,
+    name          TEXT NOT NULL,
+    role_title    TEXT DEFAULT 'Specialist',
+    system_prompt TEXT DEFAULT '',
+    allowed_tools TEXT DEFAULT '[]',
+    is_default    INTEGER DEFAULT 0,
+    enabled       INTEGER DEFAULT 1,
+    created_ts    INTEGER DEFAULT 0,
+    updated_ts    INTEGER DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS agent_skills (
+    id               TEXT PRIMARY KEY,
+    user_id          TEXT NOT NULL,
+    slug             TEXT NOT NULL,
+    name             TEXT NOT NULL,
+    category         TEXT DEFAULT 'Personal',
+    trigger_cmd      TEXT DEFAULT '',
+    instructions     TEXT NOT NULL,
+    require_approval INTEGER DEFAULT 0,
+    built_in         INTEGER DEFAULT 0,
+    enabled          INTEGER DEFAULT 1,
+    created_ts       INTEGER DEFAULT 0,
+    updated_ts       INTEGER DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS agent_routines (
+    id               TEXT PRIMARY KEY,
+    user_id          TEXT NOT NULL,
+    title            TEXT NOT NULL,
+    category         TEXT DEFAULT 'Research',
+    schedule_type    TEXT DEFAULT 'daily',
+    schedule_expr    TEXT DEFAULT 'Daily 08:00',
+    interval_minutes INTEGER DEFAULT 1440,
+    prompt           TEXT NOT NULL,
+    bot_id           TEXT DEFAULT 'coordinator',
+    skill_slug       TEXT DEFAULT '',
+    enabled          INTEGER DEFAULT 1,
+    next_run_ts      INTEGER DEFAULT 0,
+    last_run_ts      INTEGER DEFAULT 0,
+    last_status      TEXT DEFAULT 'idle',
+    last_output      TEXT DEFAULT '',
+    created_ts       INTEGER DEFAULT 0,
+    updated_ts       INTEGER DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS agent_routine_runs (
+    id          TEXT PRIMARY KEY,
+    routine_id  TEXT NOT NULL,
+    user_id     TEXT NOT NULL,
+    status      TEXT DEFAULT 'running',
+    summary     TEXT DEFAULT '',
+    output_text TEXT DEFAULT '',
+    session_id  TEXT DEFAULT '',
+    started_ts  INTEGER DEFAULT 0,
+    finished_ts INTEGER DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS agent_workspace_files (
+    id             TEXT PRIMARY KEY,
+    user_id        TEXT NOT NULL,
+    project_id     TEXT DEFAULT '',
+    file_path      TEXT NOT NULL,
+    mime_type      TEXT DEFAULT 'text/markdown',
+    size_bytes     INTEGER DEFAULT 0,
+    summary        TEXT DEFAULT '',
+    updated_by_bot TEXT DEFAULT 'coordinator',
+    updated_ts     INTEGER DEFAULT 0
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_workspace_user_path ON agent_workspace_files (user_id, file_path);
+
+  CREATE TABLE IF NOT EXISTS agent_connectors (
+    id           TEXT PRIMARY KEY,
+    user_id      TEXT NOT NULL,
+    connector_id TEXT NOT NULL,
+    name         TEXT NOT NULL,
+    kind         TEXT DEFAULT 'app',
+    category     TEXT DEFAULT 'Productivity',
+    endpoint_url TEXT DEFAULT '',
+    auth_header  TEXT DEFAULT '',
+    config_json  TEXT DEFAULT '{}',
+    enabled      INTEGER DEFAULT 1,
+    updated_ts   INTEGER DEFAULT 0
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_connector_user_cid ON agent_connectors (user_id, connector_id);
+
+  CREATE TABLE IF NOT EXISTS agent_approvals (
+    id            TEXT PRIMARY KEY,
+    user_id       TEXT NOT NULL,
+    session_id    TEXT DEFAULT '',
+    bot_id        TEXT DEFAULT 'coordinator',
+    action_type   TEXT NOT NULL,
+    title         TEXT NOT NULL,
+    payload_json  TEXT DEFAULT '{}',
+    status        TEXT DEFAULT 'pending',
+    decision_note TEXT DEFAULT '',
+    created_ts    INTEGER DEFAULT 0,
+    decided_ts    INTEGER DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS media_blobs (
+    filename   TEXT PRIMARY KEY,
+    mime_type  TEXT NOT NULL,
+    data       BLOB NOT NULL,
+    size_bytes INTEGER DEFAULT 0,
+    created_ts INTEGER DEFAULT 0
+  );
 `);
 
 // Safely migrate older `users` or `login_history` tables if created by earlier run
@@ -1118,7 +1229,7 @@ const sqliteApi = {
   ensureDefaultKnowledgeVault() {
     const count = db.prepare('SELECT COUNT(*) AS c FROM knowledge_vault').get().c;
     if (count > 0) return;
-    const { DEFAULT_KNOWLEDGE_VAULT } = require('./spiciBot');
+    const { DEFAULT_KNOWLEDGE_VAULT } = require('../agent/spiciBot');
     const stmt = db.prepare(`
       INSERT OR IGNORE INTO knowledge_vault (id, owner_id, title, category, tags, content, content_te, content_hi, source, is_public, created_ts)
       VALUES (?, 'global', ?, ?, ?, ?, ?, ?, ?, 1, ?)
@@ -1232,6 +1343,266 @@ const sqliteApi = {
   deleteUserMemory(id, userId) {
     db.prepare('DELETE FROM agent_memory WHERE id = ? AND user_id = ?').run(id, userId);
     return true;
+  },
+
+  // ── Grok-Bot Multi-Agent Roster, Skills, Routines, Workspace, Connectors, Approvals ──
+  getAgentBots(userId) {
+    return db.prepare('SELECT * FROM agent_bots WHERE user_id = ? ORDER BY is_default DESC, created_ts ASC').all(userId).map((b) => ({
+      id: b.id,
+      userId: b.user_id,
+      slug: b.slug,
+      name: b.name,
+      roleTitle: b.role_title,
+      systemPrompt: b.system_prompt,
+      allowedTools: parseJson(b.allowed_tools, []),
+      isDefault: Boolean(b.is_default),
+      enabled: Boolean(b.enabled),
+      createdTs: b.created_ts,
+      updatedTs: b.updated_ts
+    }));
+  },
+  upsertAgentBot({ id, userId, slug, name, roleTitle = 'Specialist', systemPrompt = '', allowedTools = [], isDefault = false, enabled = true }) {
+    const now = Date.now();
+    const ex = db.prepare('SELECT created_ts FROM agent_bots WHERE id = ? AND user_id = ?').get(id, userId);
+    db.prepare(`
+      INSERT OR REPLACE INTO agent_bots (id, user_id, slug, name, role_title, system_prompt, allowed_tools, is_default, enabled, created_ts, updated_ts)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, userId, slug, name, roleTitle, systemPrompt, JSON.stringify(allowedTools || []), isDefault ? 1 : 0, enabled ? 1 : 0, ex ? ex.created_ts : now, now);
+    return this.getAgentBots(userId);
+  },
+  deleteAgentBot(id, userId) {
+    db.prepare('DELETE FROM agent_bots WHERE id = ? AND user_id = ? AND is_default = 0').run(id, userId);
+    return true;
+  },
+
+  getAgentSkills(userId) {
+    return db.prepare('SELECT * FROM agent_skills WHERE user_id = ? ORDER BY built_in DESC, created_ts ASC').all(userId).map((s) => ({
+      id: s.id,
+      userId: s.user_id,
+      slug: s.slug,
+      name: s.name,
+      category: s.category,
+      triggerCmd: s.trigger_cmd,
+      instructions: s.instructions,
+      requireApproval: Boolean(s.require_approval),
+      builtIn: Boolean(s.built_in),
+      enabled: Boolean(s.enabled),
+      createdTs: s.created_ts,
+      updatedTs: s.updated_ts
+    }));
+  },
+  upsertAgentSkill({ id, userId, slug, name, category = 'Personal', triggerCmd = '', instructions = '', requireApproval = false, builtIn = false, enabled = true }) {
+    const now = Date.now();
+    const ex = db.prepare('SELECT created_ts FROM agent_skills WHERE id = ? AND user_id = ?').get(id, userId);
+    db.prepare(`
+      INSERT OR REPLACE INTO agent_skills (id, user_id, slug, name, category, trigger_cmd, instructions, require_approval, built_in, enabled, created_ts, updated_ts)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, userId, slug, name, category, triggerCmd, instructions, requireApproval ? 1 : 0, builtIn ? 1 : 0, enabled ? 1 : 0, ex ? ex.created_ts : now, now);
+    return this.getAgentSkills(userId);
+  },
+  deleteAgentSkill(id, userId) {
+    db.prepare('DELETE FROM agent_skills WHERE id = ? AND user_id = ? AND built_in = 0').run(id, userId);
+    return true;
+  },
+
+  getAgentRoutines(userId) {
+    return db.prepare('SELECT * FROM agent_routines WHERE user_id = ? ORDER BY created_ts ASC').all(userId).map((r) => ({
+      id: r.id,
+      userId: r.user_id,
+      title: r.title,
+      category: r.category,
+      scheduleType: r.schedule_type,
+      scheduleExpr: r.schedule_expr,
+      intervalMinutes: Number(r.interval_minutes || 1440),
+      prompt: r.prompt,
+      botId: r.bot_id || 'coordinator',
+      skillSlug: r.skill_slug || '',
+      enabled: Boolean(r.enabled),
+      nextRunTs: Number(r.next_run_ts || 0),
+      lastRunTs: Number(r.last_run_ts || 0),
+      lastStatus: r.last_status || 'idle',
+      lastOutput: r.last_output || '',
+      createdTs: r.created_ts,
+      updatedTs: r.updated_ts
+    }));
+  },
+  getDueRoutines(nowTs = Date.now()) {
+    return db.prepare('SELECT * FROM agent_routines WHERE enabled = 1 AND next_run_ts > 0 AND next_run_ts <= ? ORDER BY next_run_ts ASC LIMIT 10').all(nowTs).map((r) => ({
+      id: r.id,
+      userId: r.user_id,
+      title: r.title,
+      category: r.category,
+      scheduleType: r.schedule_type,
+      scheduleExpr: r.schedule_expr,
+      intervalMinutes: Number(r.interval_minutes || 1440),
+      prompt: r.prompt,
+      botId: r.bot_id || 'coordinator',
+      skillSlug: r.skill_slug || '',
+      enabled: Boolean(r.enabled),
+      nextRunTs: Number(r.next_run_ts || 0),
+      lastRunTs: Number(r.last_run_ts || 0)
+    }));
+  },
+  upsertAgentRoutine({ id, userId, title, category = 'Research', scheduleType = 'daily', scheduleExpr = 'Daily 08:00', intervalMinutes = 1440, prompt, botId = 'coordinator', skillSlug = '', enabled = true, nextRunTs = 0, lastRunTs = 0, lastStatus = 'idle', lastOutput = '' }) {
+    const now = Date.now();
+    const ex = db.prepare('SELECT created_ts FROM agent_routines WHERE id = ? AND user_id = ?').get(id, userId);
+    db.prepare(`
+      INSERT OR REPLACE INTO agent_routines (id, user_id, title, category, schedule_type, schedule_expr, interval_minutes, prompt, bot_id, skill_slug, enabled, next_run_ts, last_run_ts, last_status, last_output, created_ts, updated_ts)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, userId, title, category, scheduleType, scheduleExpr, Number(intervalMinutes || 1440), prompt, botId, skillSlug, enabled ? 1 : 0, nextRunTs, lastRunTs, lastStatus, lastOutput, ex ? ex.created_ts : now, now);
+    return this.getAgentRoutines(userId);
+  },
+  updateRoutineRunState({ id, userId, nextRunTs, lastRunTs, lastStatus, lastOutput }) {
+    db.prepare('UPDATE agent_routines SET next_run_ts = ?, last_run_ts = ?, last_status = ?, last_output = ?, updated_ts = ? WHERE id = ? AND user_id = ?')
+      .run(nextRunTs, lastRunTs, lastStatus, String(lastOutput || '').slice(0, 4000), Date.now(), id, userId);
+    return true;
+  },
+  deleteAgentRoutine(id, userId) {
+    db.prepare('DELETE FROM agent_routines WHERE id = ? AND user_id = ?').run(id, userId);
+    db.prepare('DELETE FROM agent_routine_runs WHERE routine_id = ? AND user_id = ?').run(id, userId);
+    return true;
+  },
+  addRoutineRun({ id, routineId, userId, status = 'running', summary = '', outputText = '', sessionId = '', startedTs = Date.now(), finishedTs = 0 }) {
+    db.prepare(`
+      INSERT OR REPLACE INTO agent_routine_runs (id, routine_id, user_id, status, summary, output_text, session_id, started_ts, finished_ts)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, routineId, userId, status, summary, outputText, sessionId, startedTs, finishedTs);
+    return true;
+  },
+  getRoutineRuns(userId, routineId = null) {
+    const rows = routineId
+      ? db.prepare('SELECT * FROM agent_routine_runs WHERE user_id = ? AND routine_id = ? ORDER BY started_ts DESC LIMIT 25').all(userId, routineId)
+      : db.prepare('SELECT * FROM agent_routine_runs WHERE user_id = ? ORDER BY started_ts DESC LIMIT 30').all(userId);
+    return rows.map((r) => ({
+      id: r.id,
+      routineId: r.routine_id,
+      status: r.status,
+      summary: r.summary,
+      outputText: r.output_text,
+      sessionId: r.session_id,
+      startedTs: r.started_ts,
+      finishedTs: r.finished_ts
+    }));
+  },
+
+  getWorkspaceFiles(userId) {
+    return db.prepare('SELECT * FROM agent_workspace_files WHERE user_id = ? ORDER BY updated_ts DESC LIMIT 100').all(userId).map((f) => ({
+      id: f.id,
+      projectId: f.project_id || '',
+      filePath: f.file_path,
+      mimeType: f.mime_type || 'text/markdown',
+      sizeBytes: Number(f.size_bytes || 0),
+      summary: f.summary || '',
+      updatedByBot: f.updated_by_bot || 'coordinator',
+      updatedTs: f.updated_ts
+    }));
+  },
+  upsertWorkspaceFile({ id, userId, projectId = '', filePath, mimeType = 'text/markdown', sizeBytes = 0, summary = '', updatedByBot = 'coordinator' }) {
+    const now = Date.now();
+    db.prepare(`
+      INSERT INTO agent_workspace_files (id, user_id, project_id, file_path, mime_type, size_bytes, summary, updated_by_bot, updated_ts)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id, file_path) DO UPDATE SET project_id = excluded.project_id, mime_type = excluded.mime_type, size_bytes = excluded.size_bytes, summary = excluded.summary, updated_by_bot = excluded.updated_by_bot, updated_ts = excluded.updated_ts
+    `).run(id, userId, projectId, filePath, mimeType, sizeBytes, summary, updatedByBot, now);
+    return this.getWorkspaceFiles(userId);
+  },
+  deleteWorkspaceFile(userId, filePath) {
+    db.prepare('DELETE FROM agent_workspace_files WHERE user_id = ? AND file_path = ?').run(userId, filePath);
+    return true;
+  },
+
+  getAgentConnectors(userId) {
+    return db.prepare('SELECT * FROM agent_connectors WHERE user_id = ? ORDER BY updated_ts DESC').all(userId).map((c) => ({
+      id: c.id,
+      connectorId: c.connector_id,
+      name: c.name,
+      kind: c.kind || 'app',
+      category: c.category || 'Productivity',
+      endpointUrl: c.endpoint_url || '',
+      authHeader: c.auth_header || '',
+      config: parseJson(c.config_json, {}),
+      enabled: Boolean(c.enabled),
+      updatedTs: c.updated_ts
+    }));
+  },
+  upsertAgentConnector({ id, userId, connectorId, name, kind = 'app', category = 'Productivity', endpointUrl = '', authHeader = '', config = {}, enabled = true }) {
+    const now = Date.now();
+    db.prepare(`
+      INSERT INTO agent_connectors (id, user_id, connector_id, name, kind, category, endpoint_url, auth_header, config_json, enabled, updated_ts)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id, connector_id) DO UPDATE SET name = excluded.name, kind = excluded.kind, category = excluded.category, endpoint_url = excluded.endpoint_url, auth_header = excluded.auth_header, config_json = excluded.config_json, enabled = excluded.enabled, updated_ts = excluded.updated_ts
+    `).run(id, userId, connectorId, name, kind, category, endpointUrl, authHeader, JSON.stringify(config || {}), enabled ? 1 : 0, now);
+    return this.getAgentConnectors(userId);
+  },
+  deleteAgentConnector(userId, connectorId) {
+    db.prepare('DELETE FROM agent_connectors WHERE user_id = ? AND connector_id = ?').run(userId, connectorId);
+    return true;
+  },
+
+  getAgentApprovals(userId) {
+    return db.prepare('SELECT * FROM agent_approvals WHERE user_id = ? ORDER BY created_ts DESC LIMIT 40').all(userId).map((a) => ({
+      id: a.id,
+      sessionId: a.session_id || '',
+      botId: a.bot_id || 'coordinator',
+      actionType: a.action_type,
+      title: a.title,
+      payload: parseJson(a.payload_json, {}),
+      status: a.status,
+      decisionNote: a.decision_note || '',
+      createdTs: a.created_ts,
+      decidedTs: a.decided_ts
+    }));
+  },
+  getAgentApprovalById(id, userId) {
+    const a = db.prepare('SELECT * FROM agent_approvals WHERE id = ? AND user_id = ?').get(id, userId);
+    if (!a) return null;
+    return {
+      id: a.id,
+      sessionId: a.session_id || '',
+      botId: a.bot_id || 'coordinator',
+      actionType: a.action_type,
+      title: a.title,
+      payload: parseJson(a.payload_json, {}),
+      status: a.status,
+      decisionNote: a.decision_note || '',
+      createdTs: a.created_ts,
+      decidedTs: a.decided_ts
+    };
+  },
+  createAgentApproval({ id, userId, sessionId = '', botId = 'coordinator', actionType, title, payload = {} }) {
+    const now = Date.now();
+    db.prepare(`
+      INSERT INTO agent_approvals (id, user_id, session_id, bot_id, action_type, title, payload_json, status, created_ts, decided_ts)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, 0)
+    `).run(id, userId, sessionId, botId, actionType, title, JSON.stringify(payload || {}), now);
+    return this.getAgentApprovalById(id, userId);
+  },
+  updateAgentApprovalStatus({ id, userId, status, decisionNote = '' }) {
+    db.prepare('UPDATE agent_approvals SET status = ?, decision_note = ?, decided_ts = ? WHERE id = ? AND user_id = ?')
+      .run(status, decisionNote, Date.now(), id, userId);
+    return this.getAgentApprovalById(id, userId);
+  },
+
+  saveMediaBlob({ filename, mimeType, buffer }) {
+    const cleanName = path.basename(String(filename || ''));
+    if (!cleanName || !Buffer.isBuffer(buffer)) return false;
+    db.prepare(`
+      INSERT OR REPLACE INTO media_blobs (filename, mime_type, data, size_bytes, created_ts)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(cleanName, String(mimeType || 'application/octet-stream'), buffer, buffer.length, Date.now());
+    return true;
+  },
+  getMediaBlob(filename) {
+    const cleanName = path.basename(String(filename || ''));
+    if (!cleanName) return null;
+    const row = db.prepare('SELECT filename, mime_type, data, size_bytes FROM media_blobs WHERE filename = ?').get(cleanName);
+    if (!row || !row.data) return null;
+    return {
+      filename: row.filename,
+      mimeType: row.mime_type || 'application/octet-stream',
+      buffer: Buffer.isBuffer(row.data) ? row.data : Buffer.from(row.data),
+      sizeBytes: Number(row.size_bytes || row.data.length || 0)
+    };
   },
 
   // Registration Email OTP Persistence

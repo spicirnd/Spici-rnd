@@ -2,9 +2,9 @@ const crypto = require('crypto');
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const { v4: uuidv4 } = require('uuid');
-const db = require('../db');
-const realtime = require('../realtime');
-const mailer = require('../mailer');
+const db = require('../db/db');
+const realtime = require('../services/realtime');
+const mailer = require('../services/mailer');
 
 const router = express.Router();
 

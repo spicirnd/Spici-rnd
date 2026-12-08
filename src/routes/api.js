@@ -1,10 +1,16 @@
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
-const db = require('../db');
-const realtime = require('../realtime');
-const spiciBot = require('../spiciBot');
-const spiciAgent = require('../spiciAgent');
+const db = require('../db/db');
+const realtime = require('../services/realtime');
+const spiciBot = require('../agent/spiciBot');
+const spiciAgent = require('../agent/spiciAgent');
+const workspace = require('../agent/workspace');
+const roster = require('../agent/roster');
+const skillsMod = require('../agent/skills');
+const connectors = require('../agent/connectors');
+const approvals = require('../agent/approvals');
+const routines = require('../agent/routines');
 
 const router = express.Router();
 
@@ -133,30 +139,96 @@ router.get('/admin/backup', requireAdmin, async (req, res) => {
   }
 });
 
-// ── Media Upload (Images & Videos shared across all users) ──────────────────
+// ── Media Upload (Images & Videos shared across all users + DB persistent) ──
+const MEDIA_EXT_MAP = {
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
+  'video/x-m4v': 'm4v',
+  'video/x-matroska': 'mkv',
+  'video/ogg': 'ogg'
+};
+
+const EXT_TO_MIME = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  webm: 'video/webm',
+  mov: 'video/quicktime',
+  mkv: 'video/x-matroska',
+  ogg: 'video/ogg'
+};
+
+function resolveUploadKindAndExt(rawMime, rawFilename) {
+  const mimeBase = String(rawMime || '').split(';')[0].trim().toLowerCase();
+  const fileExt = path.extname(String(rawFilename || '')).replace(/^\./, '').toLowerCase();
+  const ext = MEDIA_EXT_MAP[mimeBase] || (EXT_TO_MIME[fileExt] ? fileExt : '');
+  if (!ext) return null;
+  const resolvedMime = mimeBase && mimeBase !== 'application/octet-stream'
+    ? mimeBase
+    : (EXT_TO_MIME[ext] || 'application/octet-stream');
+  const kind = resolvedMime.startsWith('video/') || ['mp4', 'm4v', 'webm', 'mov', 'mkv', 'ogg'].includes(ext)
+    ? 'video'
+    : 'image';
+  return { kind, ext, mimeType: resolvedMime };
+}
+
+async function persistUploadedMedia({ buf, kind, ext, mimeType }) {
+  if (!buf || !buf.length || buf.length > 35 * 1024 * 1024) {
+    throw new Error('File must be under 35 MB.');
+  }
+  const uploadsDir = path.join(__dirname, '..', '..', 'uploads');
+  fs.mkdirSync(uploadsDir, { recursive: true });
+  const filename = `${kind}-${Date.now()}-${Math.floor(Math.random() * 10000)}.${ext}`;
+  fs.writeFileSync(path.join(uploadsDir, filename), buf);
+  await db.saveMediaBlob({ filename, mimeType, buffer: buf });
+  return { url: `/uploads/${filename}`, kind, filename };
+}
+
+router.post('/upload/raw', requireAuth, express.raw({ type: () => true, limit: '45mb' }), async (req, res) => {
+  try {
+    const buf = Buffer.isBuffer(req.body) ? req.body : null;
+    if (!buf || !buf.length) {
+      return res.status(400).json({ success: false, error: 'Empty media payload.' });
+    }
+    const meta = resolveUploadKindAndExt(req.headers['content-type'], req.headers['x-filename']);
+    if (!meta) {
+      return res.status(400).json({ success: false, error: 'Unsupported image or video format.' });
+    }
+    const saved = await persistUploadedMedia({ buf, ...meta });
+    return res.status(201).json({ success: true, ...saved });
+  } catch (err) {
+    console.error('Raw upload media error:', err);
+    return res.status(400).json({ success: false, error: err.message || 'Failed to upload media.' });
+  }
+});
+
 router.post('/upload', requireAuth, async (req, res) => {
   try {
     const dataUrl = String(req.body.dataUrl || '').trim();
-    const match = dataUrl.match(/^data:(image|video)\/([a-zA-Z0-9+.-]+);base64,(.+)$/);
+    const match = dataUrl.match(/^data:([^;,]+)(?:;[^,]*)?;base64,(.+)$/i);
     if (!match) {
       return res.status(400).json({ success: false, error: 'Invalid image or video upload format.' });
     }
-    const kind = match[1].toLowerCase();
-    const rawExt = match[2].toLowerCase().replace(/[^a-z0-9]/g, '');
-    const extMap = { jpeg: 'jpg', png: 'png', webp: 'webp', gif: 'gif', mp4: 'mp4', webm: 'webm', quicktime: 'mov', ogg: 'ogg' };
-    const ext = extMap[rawExt] || (kind === 'video' ? 'mp4' : 'png');
-    const buf = Buffer.from(match[3], 'base64');
-    if (!buf.length || buf.length > 35 * 1024 * 1024) {
-      return res.status(400).json({ success: false, error: 'File must be under 35 MB.' });
+    const meta = resolveUploadKindAndExt(match[1], req.body.filename);
+    if (!meta) {
+      return res.status(400).json({ success: false, error: 'Unsupported image or video format.' });
     }
-    const uploadsDir = path.join(__dirname, '..', 'uploads');
-    fs.mkdirSync(uploadsDir, { recursive: true });
-    const filename = `${kind}-${Date.now()}-${Math.floor(Math.random() * 10000)}.${ext}`;
-    fs.writeFileSync(path.join(uploadsDir, filename), buf);
-    return res.status(201).json({ success: true, url: `/uploads/${filename}`, kind });
+    const buf = Buffer.from(match[2], 'base64');
+    const saved = await persistUploadedMedia({ buf, ...meta });
+    return res.status(201).json({ success: true, ...saved });
   } catch (err) {
     console.error('Upload media error:', err);
-    return res.status(500).json({ success: false, error: 'Failed to upload media.' });
+    return res.status(400).json({ success: false, error: err.message || 'Failed to upload media.' });
   }
 });
 
@@ -225,10 +297,18 @@ router.post('/spici/ask', async (req, res) => {
 // ── Spici LangGraph AI Agent Routes (Authenticated Post-Login Agent) ─────────
 router.get('/agent/bootstrap', requireAuth, async (req, res) => {
   try {
-    const [sessions, memory, vault] = await Promise.all([
-      db.getAgentSessions(req.currentUser.uuid),
-      db.getUserMemories(req.currentUser.uuid),
-      db.getKnowledgeVault(req.currentUser.uuid)
+    const uid = req.currentUser.uuid;
+    const [sessions, memory, vault, bots, skills, routineList, routineRuns, workspaceFiles, userConnectors, approvalList] = await Promise.all([
+      db.getAgentSessions(uid),
+      db.getUserMemories(uid),
+      db.getKnowledgeVault(uid),
+      roster.ensureBots(uid),
+      skillsMod.ensureSkills(uid),
+      routines.ensureRoutines(uid),
+      db.getRoutineRuns(uid),
+      workspace.listFiles(uid),
+      connectors.listConnectors(uid),
+      approvals.listApprovals(uid)
     ]);
     return res.json({
       success: true,
@@ -236,7 +316,15 @@ router.get('/agent/bootstrap', requireAuth, async (req, res) => {
       defaultModel: 'auto',
       sessions,
       memory,
-      vault
+      vault,
+      bots,
+      skills,
+      routines: routineList,
+      routineRuns,
+      workspaceFiles,
+      connectors: userConnectors,
+      connectorCatalog: connectors.CONNECTOR_CATALOG,
+      approvals: approvalList
     });
   } catch (err) {
     console.error('Agent bootstrap error:', err);
@@ -262,22 +350,31 @@ router.post('/agent/chat', requireAuth, async (req, res) => {
       tempMode: Boolean(req.body.tempMode),
       postContext: req.body.postContext || null,
       customApiKey: String(req.body.customApiKey || ''),
-      networkProfile: req.body.networkProfile || null
+      networkProfile: req.body.networkProfile || null,
+      botId: String(req.body.botId || 'coordinator'),
+      skillSlug: String(req.body.skillSlug || ''),
+      teamMode: Boolean(req.body.teamMode),
+      approvalMode: req.body.approvalMode !== false
     });
-    const [sessions, memory, vault] = await Promise.all([
-      db.getAgentSessions(req.currentUser.uuid),
-      db.getUserMemories(req.currentUser.uuid),
-      db.getKnowledgeVault(req.currentUser.uuid)
+    const uid = req.currentUser.uuid;
+    const [sessions, memory, vault, workspaceFiles, approvalList] = await Promise.all([
+      db.getAgentSessions(uid),
+      db.getUserMemories(uid),
+      db.getKnowledgeVault(uid),
+      workspace.listFiles(uid),
+      approvals.listApprovals(uid)
     ]);
     const payload = {
       success: true,
       ...result,
       sessions,
       memory,
-      vault
+      vault,
+      workspaceFiles,
+      approvals: approvalList
     };
     if (result.needsSync) {
-      payload.state = await db.getFullStateSnapshot(req.currentUser.uuid);
+      payload.state = await db.getFullStateSnapshot(uid);
     }
     return res.json(payload);
   } catch (err) {
@@ -331,19 +428,28 @@ router.post('/agent/chat/stream', requireAuth, async (req, res) => {
       postContext: req.body.postContext || null,
       customApiKey: String(req.body.customApiKey || ''),
       networkProfile: req.body.networkProfile || null,
+      botId: String(req.body.botId || 'coordinator'),
+      skillSlug: String(req.body.skillSlug || ''),
+      teamMode: Boolean(req.body.teamMode),
+      approvalMode: req.body.approvalMode !== false,
       onProgress: (ev) => sendEvent('progress', ev)
     });
-    const [sessions, memory, vault] = await Promise.all([
-      db.getAgentSessions(req.currentUser.uuid),
-      db.getUserMemories(req.currentUser.uuid),
-      db.getKnowledgeVault(req.currentUser.uuid)
+    const uid = req.currentUser.uuid;
+    const [sessions, memory, vault, workspaceFiles, approvalList] = await Promise.all([
+      db.getAgentSessions(uid),
+      db.getUserMemories(uid),
+      db.getKnowledgeVault(uid),
+      workspace.listFiles(uid),
+      approvals.listApprovals(uid)
     ]);
     const payload = {
       success: true,
       ...result,
       sessions,
       memory,
-      vault
+      vault,
+      workspaceFiles,
+      approvals: approvalList
     };
     if (result.needsSync) {
       payload.state = await db.getFullStateSnapshot(req.currentUser.uuid);
@@ -479,6 +585,235 @@ router.delete('/agent/memory/:id', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('Delete memory error:', err);
     return res.status(500).json({ success: false, error: 'Failed to delete memory.' });
+  }
+});
+
+// ── Grok-Bot Roster, Skills, Routines, Workspace, Connectors & Approvals ─────
+router.get('/agent/bots', requireAuth, async (req, res) => {
+  try {
+    const bots = await roster.ensureBots(req.currentUser.uuid);
+    return res.json({ success: true, bots });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/agent/bots', requireAuth, async (req, res) => {
+  try {
+    const bots = await roster.saveCustomBot(req.currentUser.uuid, req.body || {});
+    return res.status(201).json({ success: true, bots });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.delete('/agent/bots/:id', requireAuth, async (req, res) => {
+  try {
+    const bots = await roster.deleteCustomBot(req.currentUser.uuid, req.params.id);
+    return res.json({ success: true, bots });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/agent/skills', requireAuth, async (req, res) => {
+  try {
+    const skills = await skillsMod.ensureSkills(req.currentUser.uuid);
+    return res.json({ success: true, skills });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/agent/skills', requireAuth, async (req, res) => {
+  try {
+    const skills = await skillsMod.saveSkill(req.currentUser.uuid, req.body || {});
+    return res.status(201).json({ success: true, skills });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.patch('/agent/skills/:id/toggle', requireAuth, async (req, res) => {
+  try {
+    const skills = await skillsMod.toggleSkill(req.currentUser.uuid, req.params.id, req.body && req.body.enabled);
+    return res.json({ success: true, skills });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.delete('/agent/skills/:id', requireAuth, async (req, res) => {
+  try {
+    const skills = await skillsMod.deleteSkill(req.currentUser.uuid, req.params.id);
+    return res.json({ success: true, skills });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/agent/routines', requireAuth, async (req, res) => {
+  try {
+    const [routineList, runs] = await Promise.all([
+      routines.ensureRoutines(req.currentUser.uuid),
+      db.getRoutineRuns(req.currentUser.uuid)
+    ]);
+    return res.json({ success: true, routines: routineList, routineRuns: runs });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/agent/routines', requireAuth, async (req, res) => {
+  try {
+    const routineList = await routines.saveRoutine(req.currentUser.uuid, req.body || {});
+    return res.status(201).json({ success: true, routines: routineList });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.patch('/agent/routines/:id/toggle', requireAuth, async (req, res) => {
+  try {
+    const routineList = await routines.toggleRoutine(req.currentUser.uuid, req.params.id, req.body && req.body.enabled);
+    return res.json({ success: true, routines: routineList });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/agent/routines/:id/run', requireAuth, async (req, res) => {
+  try {
+    const runResult = await routines.runRoutineNow(req.currentUser.uuid, req.params.id);
+    const [routineList, routineRuns, workspaceFiles] = await Promise.all([
+      routines.ensureRoutines(req.currentUser.uuid),
+      db.getRoutineRuns(req.currentUser.uuid),
+      workspace.listFiles(req.currentUser.uuid)
+    ]);
+    return res.json({ success: true, runResult, routines: routineList, routineRuns, workspaceFiles });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.delete('/agent/routines/:id', requireAuth, async (req, res) => {
+  try {
+    await db.deleteAgentRoutine(req.params.id, req.currentUser.uuid);
+    const routineList = await routines.ensureRoutines(req.currentUser.uuid);
+    return res.json({ success: true, routines: routineList });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/agent/workspace', requireAuth, async (req, res) => {
+  try {
+    const workspaceFiles = await workspace.listFiles(req.currentUser.uuid);
+    return res.json({ success: true, workspaceFiles });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/agent/workspace/file', requireAuth, async (req, res) => {
+  try {
+    const file = await workspace.readFile(req.currentUser.uuid, String(req.query.path || ''));
+    return res.json({ success: true, ...file });
+  } catch (err) {
+    return res.status(404).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/agent/workspace', requireAuth, async (req, res) => {
+  try {
+    const resWrite = await workspace.writeFile(req.currentUser.uuid, {
+      filePath: req.body && req.body.filePath,
+      content: req.body && req.body.content,
+      projectId: (req.body && req.body.projectId) || '',
+      summary: (req.body && req.body.summary) || '',
+      updatedByBot: 'user'
+    });
+    return res.status(201).json({ success: true, ...resWrite, workspaceFiles: resWrite.files });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.delete('/agent/workspace/file', requireAuth, async (req, res) => {
+  try {
+    const workspaceFiles = await workspace.deleteFile(req.currentUser.uuid, String(req.query.path || (req.body && req.body.filePath) || ''));
+    return res.json({ success: true, workspaceFiles });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/agent/connectors', requireAuth, async (req, res) => {
+  try {
+    const list = await connectors.listConnectors(req.currentUser.uuid);
+    return res.json({ success: true, connectors: list, catalog: connectors.CONNECTOR_CATALOG });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/agent/connectors', requireAuth, async (req, res) => {
+  try {
+    const list = await connectors.saveConnector(req.currentUser.uuid, req.body || {});
+    return res.status(201).json({ success: true, connectors: list });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/agent/connectors/:connectorId/discover', requireAuth, async (req, res) => {
+  try {
+    const data = await connectors.discoverConnectorTools(req.currentUser.uuid, req.params.connectorId);
+    return res.json({ success: true, ...data });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.delete('/agent/connectors/:connectorId', requireAuth, async (req, res) => {
+  try {
+    const list = await connectors.removeConnector(req.currentUser.uuid, req.params.connectorId);
+    return res.json({ success: true, connectors: list });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/agent/approvals', requireAuth, async (req, res) => {
+  try {
+    const list = await approvals.listApprovals(req.currentUser.uuid);
+    return res.json({ success: true, approvals: list });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/agent/approvals/:id/approve', requireAuth, async (req, res) => {
+  try {
+    const out = await approvals.approveAndExecute(req.currentUser.uuid, req.params.id, (req.body && req.body.note) || '');
+    const list = await approvals.listApprovals(req.currentUser.uuid);
+    const payload = { success: true, ...out, approvals: list };
+    if (out.needsSync) {
+      payload.state = await db.getFullStateSnapshot(req.currentUser.uuid);
+    }
+    return res.json(payload);
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/agent/approvals/:id/reject', requireAuth, async (req, res) => {
+  try {
+    const item = await approvals.rejectApproval(req.currentUser.uuid, req.params.id, (req.body && req.body.note) || '');
+    const list = await approvals.listApprovals(req.currentUser.uuid);
+    return res.json({ success: true, approval: item, approvals: list });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
   }
 });
 

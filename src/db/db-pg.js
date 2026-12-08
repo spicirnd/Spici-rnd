@@ -406,6 +406,117 @@ function createPgDb(connectionString) {
         updated_ts   BIGINT DEFAULT 0
       );
       CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_memory_user_key ON agent_memory (user_id, memory_key);
+
+      CREATE TABLE IF NOT EXISTS agent_bots (
+        id            TEXT PRIMARY KEY,
+        user_id       TEXT NOT NULL,
+        slug          TEXT NOT NULL,
+        name          TEXT NOT NULL,
+        role_title    TEXT DEFAULT 'Specialist',
+        system_prompt TEXT DEFAULT '',
+        allowed_tools TEXT DEFAULT '[]',
+        is_default    INTEGER DEFAULT 0,
+        enabled       INTEGER DEFAULT 1,
+        created_ts    BIGINT DEFAULT 0,
+        updated_ts    BIGINT DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS agent_skills (
+        id               TEXT PRIMARY KEY,
+        user_id          TEXT NOT NULL,
+        slug             TEXT NOT NULL,
+        name             TEXT NOT NULL,
+        category         TEXT DEFAULT 'Personal',
+        trigger_cmd      TEXT DEFAULT '',
+        instructions     TEXT NOT NULL,
+        require_approval INTEGER DEFAULT 0,
+        built_in         INTEGER DEFAULT 0,
+        enabled          INTEGER DEFAULT 1,
+        created_ts       BIGINT DEFAULT 0,
+        updated_ts       BIGINT DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS agent_routines (
+        id               TEXT PRIMARY KEY,
+        user_id          TEXT NOT NULL,
+        title            TEXT NOT NULL,
+        category         TEXT DEFAULT 'Research',
+        schedule_type    TEXT DEFAULT 'daily',
+        schedule_expr    TEXT DEFAULT 'Daily 08:00',
+        interval_minutes INTEGER DEFAULT 1440,
+        prompt           TEXT NOT NULL,
+        bot_id           TEXT DEFAULT 'coordinator',
+        skill_slug       TEXT DEFAULT '',
+        enabled          INTEGER DEFAULT 1,
+        next_run_ts      BIGINT DEFAULT 0,
+        last_run_ts      BIGINT DEFAULT 0,
+        last_status      TEXT DEFAULT 'idle',
+        last_output      TEXT DEFAULT '',
+        created_ts       BIGINT DEFAULT 0,
+        updated_ts       BIGINT DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS agent_routine_runs (
+        id          TEXT PRIMARY KEY,
+        routine_id  TEXT NOT NULL,
+        user_id     TEXT NOT NULL,
+        status      TEXT DEFAULT 'running',
+        summary     TEXT DEFAULT '',
+        output_text TEXT DEFAULT '',
+        session_id  TEXT DEFAULT '',
+        started_ts  BIGINT DEFAULT 0,
+        finished_ts BIGINT DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS agent_workspace_files (
+        id             TEXT PRIMARY KEY,
+        user_id        TEXT NOT NULL,
+        project_id     TEXT DEFAULT '',
+        file_path      TEXT NOT NULL,
+        mime_type      TEXT DEFAULT 'text/markdown',
+        size_bytes     INTEGER DEFAULT 0,
+        summary        TEXT DEFAULT '',
+        updated_by_bot TEXT DEFAULT 'coordinator',
+        updated_ts     BIGINT DEFAULT 0
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_workspace_user_path ON agent_workspace_files (user_id, file_path);
+
+      CREATE TABLE IF NOT EXISTS agent_connectors (
+        id           TEXT PRIMARY KEY,
+        user_id      TEXT NOT NULL,
+        connector_id TEXT NOT NULL,
+        name         TEXT NOT NULL,
+        kind         TEXT DEFAULT 'app',
+        category     TEXT DEFAULT 'Productivity',
+        endpoint_url TEXT DEFAULT '',
+        auth_header  TEXT DEFAULT '',
+        config_json  TEXT DEFAULT '{}',
+        enabled      INTEGER DEFAULT 1,
+        updated_ts   BIGINT DEFAULT 0
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_connector_user_cid ON agent_connectors (user_id, connector_id);
+
+      CREATE TABLE IF NOT EXISTS agent_approvals (
+        id            TEXT PRIMARY KEY,
+        user_id       TEXT NOT NULL,
+        session_id    TEXT DEFAULT '',
+        bot_id        TEXT DEFAULT 'coordinator',
+        action_type   TEXT NOT NULL,
+        title         TEXT NOT NULL,
+        payload_json  TEXT DEFAULT '{}',
+        status        TEXT DEFAULT 'pending',
+        decision_note TEXT DEFAULT '',
+        created_ts    BIGINT DEFAULT 0,
+        decided_ts    BIGINT DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS media_blobs (
+        filename   TEXT PRIMARY KEY,
+        mime_type  TEXT NOT NULL,
+        data       BYTEA NOT NULL,
+        size_bytes INTEGER DEFAULT 0,
+        created_ts BIGINT DEFAULT 0
+      );
       ALTER TABLE posts ADD COLUMN IF NOT EXISTS archived INTEGER DEFAULT 0;
     `);
   }
@@ -943,7 +1054,7 @@ function createPgDb(connectionString) {
     async ensureDefaultKnowledgeVault() {
       const r = await query('SELECT COUNT(*)::int AS c FROM knowledge_vault');
       if ((r.rows[0]?.c || 0) > 0) return;
-      const { DEFAULT_KNOWLEDGE_VAULT } = require('./spiciBot');
+      const { DEFAULT_KNOWLEDGE_VAULT } = require('../agent/spiciBot');
       const now = Date.now();
       for (let i = 0; i < DEFAULT_KNOWLEDGE_VAULT.length; i++) {
         const k = DEFAULT_KNOWLEDGE_VAULT[i];
@@ -1069,6 +1180,312 @@ function createPgDb(connectionString) {
     async deleteUserMemory(id, userId) {
       await query('DELETE FROM agent_memory WHERE id = $1 AND user_id = $2', [id, userId]);
       return true;
+    },
+
+    async getAgentBots(userId) {
+      const r = await query('SELECT * FROM agent_bots WHERE user_id = $1 ORDER BY is_default DESC, created_ts ASC', [userId]);
+      return r.rows.map((b) => ({
+        id: b.id,
+        userId: b.user_id,
+        slug: b.slug,
+        name: b.name,
+        roleTitle: b.role_title,
+        systemPrompt: b.system_prompt,
+        allowedTools: parseJson(b.allowed_tools, []),
+        isDefault: Boolean(b.is_default),
+        enabled: Boolean(b.enabled),
+        createdTs: Number(b.created_ts || 0),
+        updatedTs: Number(b.updated_ts || 0)
+      }));
+    },
+
+    async upsertAgentBot({ id, userId, slug, name, roleTitle = 'Specialist', systemPrompt = '', allowedTools = [], isDefault = false, enabled = true }) {
+      const now = Date.now();
+      const ex = await query('SELECT created_ts FROM agent_bots WHERE id = $1 AND user_id = $2 LIMIT 1', [id, userId]);
+      const createdTs = ex.rows[0] ? Number(ex.rows[0].created_ts) : now;
+      await query(
+        `INSERT INTO agent_bots (id, user_id, slug, name, role_title, system_prompt, allowed_tools, is_default, enabled, created_ts, updated_ts)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+         ON CONFLICT (id) DO UPDATE SET slug = EXCLUDED.slug, name = EXCLUDED.name, role_title = EXCLUDED.role_title, system_prompt = EXCLUDED.system_prompt, allowed_tools = EXCLUDED.allowed_tools, enabled = EXCLUDED.enabled, updated_ts = EXCLUDED.updated_ts`,
+        [id, userId, slug, name, roleTitle, systemPrompt, JSON.stringify(allowedTools || []), isDefault ? 1 : 0, enabled ? 1 : 0, createdTs, now]
+      );
+      return this.getAgentBots(userId);
+    },
+
+    async deleteAgentBot(id, userId) {
+      await query('DELETE FROM agent_bots WHERE id = $1 AND user_id = $2 AND is_default = 0', [id, userId]);
+      return true;
+    },
+
+    async getAgentSkills(userId) {
+      const r = await query('SELECT * FROM agent_skills WHERE user_id = $1 ORDER BY built_in DESC, created_ts ASC', [userId]);
+      return r.rows.map((s) => ({
+        id: s.id,
+        userId: s.user_id,
+        slug: s.slug,
+        name: s.name,
+        category: s.category,
+        triggerCmd: s.trigger_cmd,
+        instructions: s.instructions,
+        requireApproval: Boolean(s.require_approval),
+        builtIn: Boolean(s.built_in),
+        enabled: Boolean(s.enabled),
+        createdTs: Number(s.created_ts || 0),
+        updatedTs: Number(s.updated_ts || 0)
+      }));
+    },
+
+    async upsertAgentSkill({ id, userId, slug, name, category = 'Personal', triggerCmd = '', instructions = '', requireApproval = false, builtIn = false, enabled = true }) {
+      const now = Date.now();
+      const ex = await query('SELECT created_ts FROM agent_skills WHERE id = $1 AND user_id = $2 LIMIT 1', [id, userId]);
+      const createdTs = ex.rows[0] ? Number(ex.rows[0].created_ts) : now;
+      await query(
+        `INSERT INTO agent_skills (id, user_id, slug, name, category, trigger_cmd, instructions, require_approval, built_in, enabled, created_ts, updated_ts)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+         ON CONFLICT (id) DO UPDATE SET slug = EXCLUDED.slug, name = EXCLUDED.name, category = EXCLUDED.category, trigger_cmd = EXCLUDED.trigger_cmd, instructions = EXCLUDED.instructions, require_approval = EXCLUDED.require_approval, enabled = EXCLUDED.enabled, updated_ts = EXCLUDED.updated_ts`,
+        [id, userId, slug, name, category, triggerCmd, instructions, requireApproval ? 1 : 0, builtIn ? 1 : 0, enabled ? 1 : 0, createdTs, now]
+      );
+      return this.getAgentSkills(userId);
+    },
+
+    async deleteAgentSkill(id, userId) {
+      await query('DELETE FROM agent_skills WHERE id = $1 AND user_id = $2 AND built_in = 0', [id, userId]);
+      return true;
+    },
+
+    async getAgentRoutines(userId) {
+      const r = await query('SELECT * FROM agent_routines WHERE user_id = $1 ORDER BY created_ts ASC', [userId]);
+      return r.rows.map((row) => ({
+        id: row.id,
+        userId: row.user_id,
+        title: row.title,
+        category: row.category,
+        scheduleType: row.schedule_type,
+        scheduleExpr: row.schedule_expr,
+        intervalMinutes: Number(row.interval_minutes || 1440),
+        prompt: row.prompt,
+        botId: row.bot_id || 'coordinator',
+        skillSlug: row.skill_slug || '',
+        enabled: Boolean(row.enabled),
+        nextRunTs: Number(row.next_run_ts || 0),
+        lastRunTs: Number(row.last_run_ts || 0),
+        lastStatus: row.last_status || 'idle',
+        lastOutput: row.last_output || '',
+        createdTs: Number(row.created_ts || 0),
+        updatedTs: Number(row.updated_ts || 0)
+      }));
+    },
+
+    async getDueRoutines(nowTs = Date.now()) {
+      const r = await query('SELECT * FROM agent_routines WHERE enabled = 1 AND next_run_ts > 0 AND next_run_ts <= $1 ORDER BY next_run_ts ASC LIMIT 10', [nowTs]);
+      return r.rows.map((row) => ({
+        id: row.id,
+        userId: row.user_id,
+        title: row.title,
+        category: row.category,
+        scheduleType: row.schedule_type,
+        scheduleExpr: row.schedule_expr,
+        intervalMinutes: Number(row.interval_minutes || 1440),
+        prompt: row.prompt,
+        botId: row.bot_id || 'coordinator',
+        skillSlug: row.skill_slug || '',
+        enabled: Boolean(row.enabled),
+        nextRunTs: Number(row.next_run_ts || 0),
+        lastRunTs: Number(row.last_run_ts || 0)
+      }));
+    },
+
+    async upsertAgentRoutine({ id, userId, title, category = 'Research', scheduleType = 'daily', scheduleExpr = 'Daily 08:00', intervalMinutes = 1440, prompt, botId = 'coordinator', skillSlug = '', enabled = true, nextRunTs = 0, lastRunTs = 0, lastStatus = 'idle', lastOutput = '' }) {
+      const now = Date.now();
+      const ex = await query('SELECT created_ts FROM agent_routines WHERE id = $1 AND user_id = $2 LIMIT 1', [id, userId]);
+      const createdTs = ex.rows[0] ? Number(ex.rows[0].created_ts) : now;
+      await query(
+        `INSERT INTO agent_routines (id, user_id, title, category, schedule_type, schedule_expr, interval_minutes, prompt, bot_id, skill_slug, enabled, next_run_ts, last_run_ts, last_status, last_output, created_ts, updated_ts)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+         ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, category = EXCLUDED.category, schedule_type = EXCLUDED.schedule_type, schedule_expr = EXCLUDED.schedule_expr, interval_minutes = EXCLUDED.interval_minutes, prompt = EXCLUDED.prompt, bot_id = EXCLUDED.bot_id, skill_slug = EXCLUDED.skill_slug, enabled = EXCLUDED.enabled, next_run_ts = EXCLUDED.next_run_ts, last_run_ts = EXCLUDED.last_run_ts, last_status = EXCLUDED.last_status, last_output = EXCLUDED.last_output, updated_ts = EXCLUDED.updated_ts`,
+        [id, userId, title, category, scheduleType, scheduleExpr, Number(intervalMinutes || 1440), prompt, botId, skillSlug, enabled ? 1 : 0, nextRunTs, lastRunTs, lastStatus, lastOutput, createdTs, now]
+      );
+      return this.getAgentRoutines(userId);
+    },
+
+    async updateRoutineRunState({ id, userId, nextRunTs, lastRunTs, lastStatus, lastOutput }) {
+      await query(
+        'UPDATE agent_routines SET next_run_ts = $1, last_run_ts = $2, last_status = $3, last_output = $4, updated_ts = $5 WHERE id = $6 AND user_id = $7',
+        [nextRunTs, lastRunTs, lastStatus, String(lastOutput || '').slice(0, 4000), Date.now(), id, userId]
+      );
+      return true;
+    },
+
+    async deleteAgentRoutine(id, userId) {
+      await query('DELETE FROM agent_routines WHERE id = $1 AND user_id = $2', [id, userId]);
+      await query('DELETE FROM agent_routine_runs WHERE routine_id = $1 AND user_id = $2', [id, userId]);
+      return true;
+    },
+
+    async addRoutineRun({ id, routineId, userId, status = 'running', summary = '', outputText = '', sessionId = '', startedTs = Date.now(), finishedTs = 0 }) {
+      await query(
+        `INSERT INTO agent_routine_runs (id, routine_id, user_id, status, summary, output_text, session_id, started_ts, finished_ts)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+         ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, summary = EXCLUDED.summary, output_text = EXCLUDED.output_text, session_id = EXCLUDED.session_id, finished_ts = EXCLUDED.finished_ts`,
+        [id, routineId, userId, status, summary, outputText, sessionId, startedTs, finishedTs]
+      );
+      return true;
+    },
+
+    async getRoutineRuns(userId, routineId = null) {
+      const r = routineId
+        ? await query('SELECT * FROM agent_routine_runs WHERE user_id = $1 AND routine_id = $2 ORDER BY started_ts DESC LIMIT 25', [userId, routineId])
+        : await query('SELECT * FROM agent_routine_runs WHERE user_id = $1 ORDER BY started_ts DESC LIMIT 30', [userId]);
+      return r.rows.map((row) => ({
+        id: row.id,
+        routineId: row.routine_id,
+        status: row.status,
+        summary: row.summary,
+        outputText: row.output_text,
+        sessionId: row.session_id,
+        startedTs: Number(row.started_ts || 0),
+        finishedTs: Number(row.finished_ts || 0)
+      }));
+    },
+
+    async getWorkspaceFiles(userId) {
+      const r = await query('SELECT * FROM agent_workspace_files WHERE user_id = $1 ORDER BY updated_ts DESC LIMIT 100', [userId]);
+      return r.rows.map((f) => ({
+        id: f.id,
+        projectId: f.project_id || '',
+        filePath: f.file_path,
+        mimeType: f.mime_type || 'text/markdown',
+        sizeBytes: Number(f.size_bytes || 0),
+        summary: f.summary || '',
+        updatedByBot: f.updated_by_bot || 'coordinator',
+        updatedTs: Number(f.updated_ts || 0)
+      }));
+    },
+
+    async upsertWorkspaceFile({ id, userId, projectId = '', filePath, mimeType = 'text/markdown', sizeBytes = 0, summary = '', updatedByBot = 'coordinator' }) {
+      const now = Date.now();
+      await query(
+        `INSERT INTO agent_workspace_files (id, user_id, project_id, file_path, mime_type, size_bytes, summary, updated_by_bot, updated_ts)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+         ON CONFLICT (user_id, file_path) DO UPDATE SET project_id = EXCLUDED.project_id, mime_type = EXCLUDED.mime_type, size_bytes = EXCLUDED.size_bytes, summary = EXCLUDED.summary, updated_by_bot = EXCLUDED.updated_by_bot, updated_ts = EXCLUDED.updated_ts`,
+        [id, userId, projectId, filePath, mimeType, sizeBytes, summary, updatedByBot, now]
+      );
+      return this.getWorkspaceFiles(userId);
+    },
+
+    async deleteWorkspaceFile(userId, filePath) {
+      await query('DELETE FROM agent_workspace_files WHERE user_id = $1 AND file_path = $2', [userId, filePath]);
+      return true;
+    },
+
+    async getAgentConnectors(userId) {
+      const r = await query('SELECT * FROM agent_connectors WHERE user_id = $1 ORDER BY updated_ts DESC', [userId]);
+      return r.rows.map((c) => ({
+        id: c.id,
+        connectorId: c.connector_id,
+        name: c.name,
+        kind: c.kind || 'app',
+        category: c.category || 'Productivity',
+        endpointUrl: c.endpoint_url || '',
+        authHeader: c.auth_header || '',
+        config: parseJson(c.config_json, {}),
+        enabled: Boolean(c.enabled),
+        updatedTs: Number(c.updated_ts || 0)
+      }));
+    },
+
+    async upsertAgentConnector({ id, userId, connectorId, name, kind = 'app', category = 'Productivity', endpointUrl = '', authHeader = '', config = {}, enabled = true }) {
+      const now = Date.now();
+      await query(
+        `INSERT INTO agent_connectors (id, user_id, connector_id, name, kind, category, endpoint_url, auth_header, config_json, enabled, updated_ts)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+         ON CONFLICT (user_id, connector_id) DO UPDATE SET name = EXCLUDED.name, kind = EXCLUDED.kind, category = EXCLUDED.category, endpoint_url = EXCLUDED.endpoint_url, auth_header = EXCLUDED.auth_header, config_json = EXCLUDED.config_json, enabled = EXCLUDED.enabled, updated_ts = EXCLUDED.updated_ts`,
+        [id, userId, connectorId, name, kind, category, endpointUrl, authHeader, JSON.stringify(config || {}), enabled ? 1 : 0, now]
+      );
+      return this.getAgentConnectors(userId);
+    },
+
+    async deleteAgentConnector(userId, connectorId) {
+      await query('DELETE FROM agent_connectors WHERE user_id = $1 AND connector_id = $2', [userId, connectorId]);
+      return true;
+    },
+
+    async getAgentApprovals(userId) {
+      const r = await query('SELECT * FROM agent_approvals WHERE user_id = $1 ORDER BY created_ts DESC LIMIT 40', [userId]);
+      return r.rows.map((a) => ({
+        id: a.id,
+        sessionId: a.session_id || '',
+        botId: a.bot_id || 'coordinator',
+        actionType: a.action_type,
+        title: a.title,
+        payload: parseJson(a.payload_json, {}),
+        status: a.status,
+        decisionNote: a.decision_note || '',
+        createdTs: Number(a.created_ts || 0),
+        decidedTs: Number(a.decided_ts || 0)
+      }));
+    },
+
+    async getAgentApprovalById(id, userId) {
+      const r = await query('SELECT * FROM agent_approvals WHERE id = $1 AND user_id = $2 LIMIT 1', [id, userId]);
+      const a = r.rows[0];
+      if (!a) return null;
+      return {
+        id: a.id,
+        sessionId: a.session_id || '',
+        botId: a.bot_id || 'coordinator',
+        actionType: a.action_type,
+        title: a.title,
+        payload: parseJson(a.payload_json, {}),
+        status: a.status,
+        decisionNote: a.decision_note || '',
+        createdTs: Number(a.created_ts || 0),
+        decidedTs: Number(a.decided_ts || 0)
+      };
+    },
+
+    async createAgentApproval({ id, userId, sessionId = '', botId = 'coordinator', actionType, title, payload = {} }) {
+      const now = Date.now();
+      await query(
+        `INSERT INTO agent_approvals (id, user_id, session_id, bot_id, action_type, title, payload_json, status, created_ts, decided_ts)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'pending',$8,0)`,
+        [id, userId, sessionId, botId, actionType, title, JSON.stringify(payload || {}), now]
+      );
+      return this.getAgentApprovalById(id, userId);
+    },
+
+    async updateAgentApprovalStatus({ id, userId, status, decisionNote = '' }) {
+      await query(
+        'UPDATE agent_approvals SET status = $1, decision_note = $2, decided_ts = $3 WHERE id = $4 AND user_id = $5',
+        [status, decisionNote, Date.now(), id, userId]
+      );
+      return this.getAgentApprovalById(id, userId);
+    },
+
+    async saveMediaBlob({ filename, mimeType, buffer }) {
+      const cleanName = String(filename || '').split(/[\\/]/).pop();
+      if (!cleanName || !Buffer.isBuffer(buffer)) return false;
+      await query(
+        `INSERT INTO media_blobs (filename, mime_type, data, size_bytes, created_ts)
+         VALUES ($1,$2,$3,$4,$5)
+         ON CONFLICT (filename) DO UPDATE SET mime_type = EXCLUDED.mime_type, data = EXCLUDED.data, size_bytes = EXCLUDED.size_bytes`,
+        [cleanName, String(mimeType || 'application/octet-stream'), buffer, buffer.length, Date.now()]
+      );
+      return true;
+    },
+
+    async getMediaBlob(filename) {
+      const cleanName = String(filename || '').split(/[\\/]/).pop();
+      if (!cleanName) return null;
+      const r = await query('SELECT filename, mime_type, data, size_bytes FROM media_blobs WHERE filename = $1 LIMIT 1', [cleanName]);
+      const row = r.rows[0];
+      if (!row || !row.data) return null;
+      return {
+        filename: row.filename,
+        mimeType: row.mime_type || 'application/octet-stream',
+        buffer: Buffer.isBuffer(row.data) ? row.data : Buffer.from(row.data),
+        sizeBytes: Number(row.size_bytes || row.data.length || 0)
+      };
     },
 
     async savePendingOtp({ email, username, otp_hash, payload_json, expires_ts }) {

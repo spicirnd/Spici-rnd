@@ -2,10 +2,10 @@
   "name": "spici-rnd",
   "version": "1.0.0",
   "description": "Spici R&D Platform with user authentication",
-  "main": "server.js",
+  "main": "src/server.js",
   "scripts": {
-    "start": "node server.js",
-    "dev": "node server.js"
+    "start": "node src/server.js",
+    "dev": "node src/server.js"
   },
   "dependencies": {
     "@langchain/core": "^1.5.2",

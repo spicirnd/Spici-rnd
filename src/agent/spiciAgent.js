@@ -15,9 +15,14 @@ const { ChatGoogleGenerativeAI } = require('@langchain/google-genai');
 const { z } = require('zod');
 const fs = require('fs');
 const path = require('path');
-const db = require('./db');
-const realtime = require('./realtime');
+const db = require('../db/db');
+const realtime = require('../services/realtime');
 const spiciBot = require('./spiciBot');
+const workspace = require('./workspace');
+const roster = require('./roster');
+const skillsMod = require('./skills');
+const connectors = require('./connectors');
+const approvals = require('./approvals');
 
 const MODEL_CATALOG = [
   { id: 'auto', label: 'Auto', badge: 'Adaptive' },
@@ -159,7 +164,7 @@ function buildModelOrder(modelMode, queryText, hasMedia, networkProfile = null, 
 }
 
 function formatStepLabel(toolName, args) {
-  const q = args && (args.query || args.title || args.memoryKey || args.expression || args.tab || '');
+  const q = args && (args.query || args.title || args.filePath || args.teammate || args.connectorId || args.memoryKey || args.expression || args.tab || '');
   const shortQ = String(q).slice(0, 42);
   switch (toolName) {
     case 'search_knowledge_vault':
@@ -170,12 +175,22 @@ function formatStepLabel(toolName, args) {
       return `Live Research: "${shortQ}"`;
     case 'get_my_workspace':
       return 'Reading Your Workspace';
+    case 'workspace_list_files':
+      return 'Listing Workspace Files';
+    case 'workspace_read_file':
+      return `Reading File: ${shortQ}`;
+    case 'workspace_write_file':
+      return `Saved File: ${shortQ}`;
+    case 'delegate_to_teammate':
+      return `Teammate @${shortQ}`;
+    case 'call_connector':
+      return `Connector: ${shortQ}`;
     case 'save_user_memory':
       return `Remembered: ${shortQ}`;
     case 'create_spici_draft':
       return 'Saved Private Draft';
     case 'publish_spici_post':
-      return 'Published Feed Post';
+      return 'Post Approval / Publish';
     case 'save_to_knowledge_vault':
       return `Added Vault Note: "${shortQ}"`;
     case 'calculate_math':
@@ -187,7 +202,7 @@ function formatStepLabel(toolName, args) {
   }
 }
 
-function createAgentTools({ user, contextOut }) {
+function createAgentTools({ user, contextOut, activeBot = null, sessionId = '', approvalMode = true, allowDelegation = true, apiKey = '', modelMode = 'auto', onProgress = null }) {
   const userId = user ? user.uuid : null;
 
   const searchKnowledgeVault = tool(
@@ -512,6 +527,28 @@ function createAgentTools({ user, contextOut }) {
       async ({ text, category, mood, sourceUrl }) => {
         const cleanText = String(text || '').trim();
         if (!cleanText) return JSON.stringify({ error: 'Post text cannot be empty.' });
+        if (approvalMode) {
+          const apr = await approvals.requestApproval({
+            userId,
+            sessionId,
+            botId: (activeBot && activeBot.slug) || 'coordinator',
+            actionType: 'publish_spici_post',
+            title: `Publish ${category || 'Spirituality'} post to Spici Feed`,
+            payload: {
+              text: cleanText,
+              category: category || 'Spirituality',
+              mood: mood || 'Inspired',
+              sourceUrl: sourceUrl || ''
+            }
+          });
+          contextOut.approvalsPending.push(apr);
+          contextOut.actionsTaken.push({ type: 'approval_pending', id: apr.id, label: 'Awaiting Approval to Publish' });
+          return JSON.stringify({
+            pendingApproval: true,
+            approvalId: apr.id,
+            message: 'Queued for user approval before publishing publicly to the Spici Feed.'
+          });
+        }
         const id = 'post-' + Date.now();
         await db.createPost({
           id,
@@ -532,12 +569,152 @@ function createAgentTools({ user, contextOut }) {
       },
       {
         name: 'publish_spici_post',
-        description: 'Publish a live post directly to the Spici Feed ONLY when the user explicitly requests to publish or post to the feed.',
+        description: 'Publish a post to the Spici Feed (with user approval boundary when enabled) ONLY when the user explicitly requests to post or publish.',
         schema: z.object({
           text: z.string().describe('Post content including relevant #hashtags'),
           category: z.enum(['Spirituality', 'Science']),
           mood: z.enum(['Peaceful', 'Curious', 'Breakthrough', 'Inspired']).optional(),
           sourceUrl: z.string().optional().describe('Optional reference URL for Science posts')
+        })
+      }
+    );
+
+    const workspaceListFiles = tool(
+      async () => {
+        const files = await workspace.listFiles(userId);
+        return JSON.stringify({
+          files: files.map((f) => ({
+            filePath: f.filePath,
+            sizeBytes: f.sizeBytes,
+            summary: f.summary,
+            updatedByBot: f.updatedByBot
+          }))
+        });
+      },
+      {
+        name: 'workspace_list_files',
+        description: 'List persistent files saved in the user Spici Bot Workspace (notes, reports, logs).',
+        schema: z.object({})
+      }
+    );
+
+    const workspaceReadFile = tool(
+      async ({ filePath }) => {
+        const res = await workspace.readFile(userId, filePath);
+        contextOut.sources.push(`Workspace: ${res.filePath}`);
+        return JSON.stringify({ filePath: res.filePath, content: res.content.slice(0, 6000) });
+      },
+      {
+        name: 'workspace_read_file',
+        description: 'Read a file from the persistent user Spici Bot Workspace.',
+        schema: z.object({
+          filePath: z.string().describe('Relative workspace path, e.g. README.md or reports/research-brief.md')
+        })
+      }
+    );
+
+    const workspaceWriteFile = tool(
+      async ({ filePath, content, summary }) => {
+        const res = await workspace.writeFile(userId, {
+          filePath,
+          content,
+          summary: summary || '',
+          updatedByBot: (activeBot && activeBot.slug) || 'coordinator'
+        });
+        realtime.broadcast('sync', { event: 'workspace_updated', userId, filePath: res.filePath });
+        contextOut.actionsTaken.push({ type: 'workspace_write', id: res.filePath, label: `Saved ${res.filePath}` });
+        return JSON.stringify({ saved: true, filePath: res.filePath, sizeBytes: res.sizeBytes });
+      },
+      {
+        name: 'workspace_write_file',
+        description: 'Create or update a persistent Markdown/JSON/text file in the user Spici Bot Workspace.',
+        schema: z.object({
+          filePath: z.string().describe('Relative path like notes/meditation-log.md or reports/research-brief.md'),
+          content: z.string().describe('Full text or Markdown file content'),
+          summary: z.string().optional()
+        })
+      }
+    );
+
+    const callConnector = tool(
+      async ({ connectorId, toolName, payloadJson }) => {
+        let parsedPayload = {};
+        try {
+          parsedPayload = payloadJson ? JSON.parse(payloadJson) : {};
+        } catch {
+          parsedPayload = { message: String(payloadJson || '') };
+        }
+        if (approvalMode) {
+          const apr = await approvals.requestApproval({
+            userId,
+            sessionId,
+            botId: (activeBot && activeBot.slug) || 'coordinator',
+            actionType: 'connector_action',
+            title: `Run external connector "${connectorId}"${toolName ? ` (${toolName})` : ''}`,
+            payload: { connectorId, toolName: toolName || '', payload: parsedPayload }
+          });
+          contextOut.approvalsPending.push(apr);
+          contextOut.actionsTaken.push({ type: 'approval_pending', id: apr.id, label: `Approve ${connectorId}` });
+          return JSON.stringify({
+            pendingApproval: true,
+            approvalId: apr.id,
+            message: `External connector call to "${connectorId}" queued for user approval.`
+          });
+        }
+        const out = await connectors.invokeConnector(userId, { connectorId, toolName: toolName || '', payload: parsedPayload });
+        contextOut.actionsTaken.push({ type: 'connector_run', id: connectorId, label: `Ran ${connectorId}` });
+        return JSON.stringify(out);
+      },
+      {
+        name: 'call_connector',
+        description: 'Invoke a connected external MCP server or Webhook connector configured by the user.',
+        schema: z.object({
+          connectorId: z.string().describe('Connected connectorId, e.g. composio-mcp or slack-webhook'),
+          toolName: z.string().optional().describe('MCP tool name if calling an MCP server'),
+          payloadJson: z.string().optional().describe('JSON string payload/arguments')
+        })
+      }
+    );
+
+    const delegateToTeammate = tool(
+      async ({ teammate, task }) => {
+        const subSlug = String(teammate || '').trim().toLowerCase();
+        if (!subSlug || subSlug === 'coordinator') {
+          return JSON.stringify({ error: 'Pick a specialist teammate: dharma, researcher, verifier, or writer.' });
+        }
+        if (onProgress) onProgress({ type: 'tool', tool: 'delegate_to_teammate', label: `Consulting @${subSlug}...` });
+        const subRes = await runSpiciAgent({
+          user,
+          sessionId: '',
+          message: task,
+          botId: subSlug,
+          modelMode,
+          tempMode: true,
+          customApiKey: apiKey,
+          approvalMode,
+          allowDelegation: false
+        });
+        contextOut.actionsTaken.push({ type: 'teammate_handoff', id: subSlug, label: `Teammate @${subSlug}` });
+        if (Array.isArray(subRes.approvalsPending) && subRes.approvalsPending.length) {
+          contextOut.approvalsPending.push(...subRes.approvalsPending);
+        }
+        if (Array.isArray(subRes.sources)) {
+          for (const s of subRes.sources) {
+            if (!contextOut.sources.includes(s)) contextOut.sources.push(s);
+          }
+        }
+        return JSON.stringify({
+          teammate: subSlug,
+          reply: subRes.reply,
+          sources: subRes.sources || []
+        });
+      },
+      {
+        name: 'delegate_to_teammate',
+        description: 'Delegate a specialized sub-task to another bot teammate in the Spici Roster (dharma, researcher, verifier, writer) and receive its grounded output.',
+        schema: z.object({
+          teammate: z.string().describe('Teammate slug: dharma, researcher, verifier, writer, or custom bot slug'),
+          task: z.string().describe('Clear sub-task description for that teammate')
         })
       }
     );
@@ -587,18 +764,30 @@ function createAgentTools({ user, contextOut }) {
 
     tools.push(
       getMyWorkspace,
+      workspaceListFiles,
+      workspaceReadFile,
+      workspaceWriteFile,
       saveUserMemory,
       createSpiciDraft,
       publishSpiciPost,
       saveToKnowledgeVault,
+      callConnector,
       openSpiciTab
     );
+    if (allowDelegation && (!activeBot || activeBot.slug === 'coordinator')) {
+      tools.push(delegateToTeammate);
+    }
+  }
+
+  if (activeBot && Array.isArray(activeBot.allowedTools) && activeBot.allowedTools.length && !activeBot.allowedTools.includes('*')) {
+    const allowed = new Set(activeBot.allowedTools);
+    return tools.filter((t) => allowed.has(t.name));
   }
 
   return tools;
 }
 
-function buildSystemPrompt({ user, memories, styleRule, lang, media, postContext, isFirstTurn = true }) {
+function buildSystemPrompt({ user, memories, styleRule, lang, media, postContext, isFirstTurn = true, activeBot = null, activeSkill = null, activeConnectors = [], teamMode = false }) {
   const memBlock = memories && memories.length
     ? memories.map((m) => `- [${m.category}] ${m.key}: ${m.value}`).join('\n')
     : 'None saved yet.';
@@ -629,10 +818,27 @@ function buildSystemPrompt({ user, memories, styleRule, lang, media, postContext
       ? `FIRST-MESSAGE GREETING RULE (MANDATORY — APPLIES TO BOTH NORMAL & INCOGNITO CHATS): This is the VERY FIRST turn of a brand-new conversation. Start your reply on the very first line with ONLY the single word "Namaste" followed by a blank line, and then give the exact, short answer below it in the user's language.`
       : `FOLLOW-UP TURN RULE (MANDATORY): The initial "Namaste" greeting was ALREADY sent earlier in this conversation. Do NOT say "Namaste" again — answer the current question directly.`;
 
+  const botBlock = activeBot
+    ? `Active Teammate Role: ${activeBot.name} (@${activeBot.slug} — ${activeBot.roleTitle})\nRole Directive: ${activeBot.systemPrompt}`
+    : '';
+  const skillBlock = activeSkill
+    ? `ACTIVE SKILL (${activeSkill.triggerCmd || activeSkill.slug} — ${activeSkill.name}):\nFollow this step-by-step SOP carefully:\n${activeSkill.instructions}`
+    : '';
+  const connBlock = activeConnectors && activeConnectors.length
+    ? `Connected External Apps / MCP: ${activeConnectors.map((c) => `${c.connectorId} (${c.kind})`).join(', ')}`
+    : '';
+  const teamDirective = teamMode
+    ? 'TEAM MODE ACTIVE: You are leading the Spici Multi-Agent Team. Use `delegate_to_teammate` (`dharma`, `researcher`, `verifier`, `writer`) when a task benefits from multi-specialist research or verification, and save long briefs to Workspace when helpful.'
+    : '';
+
   return [
-    `You are **Spici AI (@spici)** — the flagship intelligent AI assistant of Spici R&D (India, Est. 27/11/2026 by Vanam Shiva Kumar).`,
+    `You are **Spici AI (@spici)** — the persistent Grok-Bot-style intelligent AI teammate platform of Spici R&D (India, Est. 27/11/2026 by Vanam Shiva Kumar).`,
     `Mission: Unite inner spiritual inquiry (Vedas, Upanishads, Bhagavad Gita, Ramayana, Mahabharata, Bhagavatam, Yoga/Pranayama) with empirical modern science (physics, neuroscience, AI, cognitive psychology) to help humans move beyond limitation.`,
     userBlock,
+    botBlock,
+    teamDirective,
+    skillBlock,
+    connBlock,
     `Detected User Language: ${lang}.`,
     firstTurnDirective,
     `Long-Term User Memory:\n${memBlock}`,
@@ -643,12 +849,15 @@ function buildSystemPrompt({ user, memories, styleRule, lang, media, postContext
    - Use \`search_knowledge_vault\` for questions on Dharma, spirituality, breathwork, mindfulness, morals, or Spici charter.
    - Use \`search_spici_community\` when asked about posts, blogs, reels, or community discussions on Spici.
    - Use \`web_wikipedia_research\` when asked factual scientific, historical, or world-knowledge questions not fully answered by the Vault.
+   - Use \`workspace_list_files\`, \`workspace_read_file\`, and \`workspace_write_file\` to persist research notes, R&D reports, and project files across sessions.
+   - Use \`delegate_to_teammate\` (when acting as Coordinator) to hand off specialized sub-tasks to \`dharma\`, \`researcher\`, \`verifier\`, or \`writer\`.
+   - Use \`call_connector\` when the user asks to interact with a connected external app or MCP server.
    - Use \`calculate_math\` for exact arithmetic.
    - Use \`get_my_workspace\` when asked about the user's own drafts, posts, streak, or saved items.
    - Use \`save_user_memory\` silently whenever the user states a lasting preference (e.g., "always talk to me in Telugu", "my R&D experiment is...") or explicit "remember this".
-   - Use \`create_spici_draft\` when asked to write/save a draft, and \`publish_spici_post\` ONLY when explicitly told to post/publish to the feed.
+   - Use \`create_spici_draft\` when asked to write/save a draft, and \`publish_spici_post\` ONLY when explicitly told to post/publish to the feed (respecting approval boundaries).
 3. HONESTY & CITATIONS: Never fabricate papers, studies, or quotes. Cite retrieved sources briefly only when relevant.
-4. EXACT, VERY SHORT & SIMPLE ANSWERS (STRICT MANDATE): Give ONLY the exact answer to the user's question — nothing extra. Keep it very simple and very short (1 to 3 short sentences, or a brief 3–5 step numbered list only when the user asks "how to" make/do something). Do NOT add unrequested background, definitions, or follow-up questions unless asked.
+4. EXACT, VERY SHORT & SIMPLE ANSWERS (STRICT MANDATE): Give ONLY the exact answer to the user's question — nothing extra. Keep it very simple and very short (1 to 3 short sentences, or a brief 3–5 step numbered list only when the user asks "how to" make/do something, or when saving a workspace report). Do NOT add unrequested background, definitions, or follow-up questions unless asked.
 5. ETHICS: For life/moral guidance, convey timeless principles (duty, integrity, selfless action, steadiness, compassion) warmly in 1–2 direct sentences.${postLine}${mediaLine}`
   ].filter(Boolean).join('\n\n');
 }
@@ -910,6 +1119,11 @@ async function runSpiciAgent({
   postContext = null,
   customApiKey = '',
   networkProfile = null,
+  botId = 'coordinator',
+  skillSlug = '',
+  teamMode = false,
+  approvalMode = true,
+  allowDelegation = true,
   onProgress = null
 }) {
   const queryText = String(message || '').trim();
@@ -922,6 +1136,11 @@ async function runSpiciAgent({
     ? existingDbSession.messages
     : (Array.isArray(history) ? history.filter((h) => h && h.text && !h.statusText) : []);
   const isFirstTurn = baseHistory.length === 0;
+
+  const activeBot = await roster.resolveBot(user ? user.uuid : null, teamMode ? 'coordinator' : botId);
+  const userSkills = user ? await skillsMod.ensureSkills(user.uuid) : await skillsMod.ensureSkills(null);
+  const activeSkill = skillsMod.matchSkillForMessage(userSkills, queryText, skillSlug);
+  const activeConnectors = user ? (await connectors.listConnectors(user.uuid)).filter((c) => c.enabled) : [];
 
   if (!apiKey) {
     const rawFallback = spiciBot.generateReply(queryText, postContext ? postContext.category : 'Spirituality');
@@ -936,6 +1155,9 @@ async function runSpiciAgent({
       sources: ['Spici Offline Vault'],
       steps: ['Offline Fallback'],
       actionsTaken: [],
+      approvalsPending: [],
+      botUsed: activeBot ? { slug: activeBot.slug, name: activeBot.name, roleTitle: activeBot.roleTitle } : null,
+      skillUsed: activeSkill ? activeSkill.slug : '',
       modelUsed: 'Offline Vault',
       geminiModel: 'offline-vault',
       lang,
@@ -945,8 +1167,18 @@ async function runSpiciAgent({
   }
 
   const memories = user ? await db.getUserMemories(user.uuid) : [];
-  const contextOut = { sources: [], actionsTaken: [], needsSync: false };
-  const tools = createAgentTools({ user, contextOut });
+  const contextOut = { sources: [], actionsTaken: [], approvalsPending: [], needsSync: false };
+  const tools = createAgentTools({
+    user,
+    contextOut,
+    activeBot,
+    sessionId: sessionId || '',
+    approvalMode,
+    allowDelegation,
+    apiKey,
+    modelMode,
+    onProgress
+  });
   const toolMap = Object.fromEntries(tools.map((t) => [t.name, t]));
   const modelOrder = buildModelOrder(modelMode, queryText, Boolean(media), networkProfile, styleRule);
 
@@ -975,7 +1207,19 @@ async function runSpiciAgent({
 
   const routerNode = async () => {
     const recentHist = baseHistory.slice(-12);
-    const sysPrompt = buildSystemPrompt({ user, memories, styleRule, lang, media, postContext, isFirstTurn });
+    const sysPrompt = buildSystemPrompt({
+      user,
+      memories,
+      styleRule,
+      lang,
+      media,
+      postContext,
+      isFirstTurn,
+      activeBot,
+      activeSkill,
+      activeConnectors,
+      teamMode
+    });
     const initialMsgs = [new SystemMessage(sysPrompt)];
     for (const h of recentHist) {
       if (h.role === 'user') initialMsgs.push(new HumanMessage(String(h.text)));
@@ -1101,7 +1345,19 @@ async function runSpiciAgent({
     finalState = await graph.invoke({});
   } catch (err) {
     console.error('[SpiciAgent] Graph execution error:', err);
-    const sysPrompt = buildSystemPrompt({ user, memories, styleRule, lang, media, postContext, isFirstTurn });
+    const sysPrompt = buildSystemPrompt({
+      user,
+      memories,
+      styleRule,
+      lang,
+      media,
+      postContext,
+      isFirstTurn,
+      activeBot,
+      activeSkill,
+      activeConnectors,
+      teamMode
+    });
     const smart = await buildSmartFallback({
       queryText,
       history: baseHistory.slice(-12),
@@ -1120,6 +1376,9 @@ async function runSpiciAgent({
       sources: smart.sources,
       steps: [smart.usedCompatAi ? 'Spici AI' : 'Live Fallback'],
       actionsTaken: [],
+      approvalsPending: [],
+      botUsed: activeBot ? { slug: activeBot.slug, name: activeBot.name, roleTitle: activeBot.roleTitle } : null,
+      skillUsed: activeSkill ? activeSkill.slug : '',
       modelUsed: 'Spici AI',
       geminiModel: smart.usedCompatAi ? 'compat-ai' : (err && err.isLocationBlocked ? 'geo-blocked-fallback' : 'offline-vault'),
       lang,
@@ -1168,6 +1427,9 @@ async function runSpiciAgent({
     sources: contextOut.sources,
     steps: finalState.steps || [],
     actionsTaken: contextOut.actionsTaken,
+    approvalsPending: contextOut.approvalsPending,
+    botUsed: activeBot ? { slug: activeBot.slug, name: activeBot.name, roleTitle: activeBot.roleTitle } : null,
+    skillUsed: activeSkill ? activeSkill.slug : '',
     modelUsed: publicModelLabel,
     geminiModel: usedFallback ? 'offline-vault' : finalState.modelUsed,
     lang,
@@ -1185,7 +1447,7 @@ function resolvePostImageMedia(imageUrl) {
   if (img.startsWith('/uploads/')) {
     try {
       const safeName = path.basename(img);
-      const fullPath = path.join(__dirname, 'uploads', safeName);
+      const fullPath = path.join(__dirname, '..', '..', 'uploads', safeName);
       if (fs.existsSync(fullPath)) {
         const ext = path.extname(safeName).toLowerCase();
         const mimeMap = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
