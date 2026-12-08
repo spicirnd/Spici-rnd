@@ -720,6 +720,38 @@ router.put('/profile', async (req, res) => {
   }
 });
 
+// ── PUT /api/auth/change-password ───────────────────────────────────────────
+router.put('/change-password', async (req, res) => {
+  try {
+    if (!req.session || !req.session.userUuid) {
+      return res.status(401).json({ success: false, error: 'Please login first.' });
+    }
+    const currentPassword = String(req.body.currentPassword || '');
+    const newPassword = String(req.body.newPassword || '');
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ success: false, error: 'Current password and new password are required.' });
+    }
+    if (newPassword.length < 8) {
+      return res.status(400).json({ success: false, error: 'New password must be at least 8 characters.' });
+    }
+    const user = await db.findByUuid(req.session.userUuid);
+    if (!user) {
+      return res.status(404).json({ success: false, error: 'User not found.' });
+    }
+    const isMatch = await bcrypt.compare(currentPassword, user.password_hash);
+    if (!isMatch) {
+      return res.status(401).json({ success: false, error: 'Current password is incorrect.' });
+    }
+    const newHash = await bcrypt.hash(newPassword, 10);
+    await db.updatePassword(user.uuid, newHash);
+    await db.logLogin(user.id, 'change_password', req.ip, req.headers['user-agent'] || '');
+    return res.json({ success: true, message: 'Password updated successfully!' });
+  } catch (err) {
+    console.error('Change password error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to change password.' });
+  }
+});
+
 // ── DELETE /api/auth/account ────────────────────────────────────────────────
 router.delete('/account', async (req, res) => {
   try {

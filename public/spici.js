@@ -479,7 +479,35 @@
         botApprovals: [],
         spiciSettings: {
           account: { dob: '', appLanguage: 'en-IN', plan: 'Free' },
-          appearance: { theme: 'light', reduceMotion: false, showSuggestions: true, starterPrompts: true, followUps: true, wrapCodeBlocks: true },
+          appearance: { theme: 'light', accentColor: 'blue', reduceMotion: false, showSuggestions: true, starterPrompts: true, followUps: true, wrapCodeBlocks: true },
+          profilePrefs: {
+            twoFactor: false,
+            parentalControl: false,
+            audienceTagging: 'everyone',
+            postVisibility: 'public',
+            sensitiveFilter: true,
+            dataSharing: true,
+            discoverByEmail: true,
+            discoverByPhone: true,
+            notifLikes: true,
+            notifComments: true,
+            notifFollows: true,
+            notifQualityFilter: true,
+            chatNotifications: true,
+            chatMessageRequests: 'everyone',
+            chatCalls: true,
+            chatPasscode: '',
+            chatDataSaver: false,
+            chatHomeWidget: false,
+            showLocalContent: true,
+            useSystemLanguage: false,
+            appLanguage: 'English',
+            contentLanguages: ['English', 'Hindi', 'Telugu'],
+            dataSaver: false,
+            highQualityImages: 'wifi',
+            highQualityVideo: 'wifi',
+            videoAutoPlay: 'wifi'
+          },
           behavior: { voiceSpeed: 1.03, personality: 'Warm & Wise', dictationRefinement: true, autoScroll: true },
           notifications: { browser: true, email: true, productUpdates: true, futureTipsOffers: true },
           customize: { preset: 'default', customPrompt: '' },
@@ -619,6 +647,7 @@
           merged.spiciSettings = {
             account: Object.assign(defSet.account, pSet.account || {}),
             appearance: Object.assign(defSet.appearance, pSet.appearance || {}),
+            profilePrefs: Object.assign(defSet.profilePrefs, pSet.profilePrefs || {}),
             behavior: Object.assign(defSet.behavior, pSet.behavior || {}),
             notifications: Object.assign(defSet.notifications, pSet.notifications || {}),
             customize: Object.assign(defSet.customize, pSet.customize || {}),
@@ -627,6 +656,9 @@
             automations: Object.assign(defSet.automations, pSet.automations || {}),
             dataControls: Object.assign(defSet.dataControls, pSet.dataControls || {})
           };
+          if (!Array.isArray(merged.spiciSettings.profilePrefs.contentLanguages) || !merged.spiciSettings.profilePrefs.contentLanguages.length) {
+            merged.spiciSettings.profilePrefs.contentLanguages = ['English', 'Hindi', 'Telugu'];
+          }
           if (!Array.isArray(merged.sharedLinks)) merged.sharedLinks = [];
           if (!Array.isArray(merged.knowledgeVault) || !merged.knowledgeVault.length) {
             merged.knowledgeVault = structuredClone(INITIAL_STATE.knowledgeVault);
@@ -760,7 +792,7 @@
 
       function getOpenModalId() {
         const ids = [
-          'reel-comments-modal', 'follow-list-modal', 'edit-reel-modal', 'reel-create-modal',
+          'profile-settings-modal', 'reel-comments-modal', 'follow-list-modal', 'edit-reel-modal', 'reel-create-modal',
           'post-modal', 'edit-post-modal', 'create-post-modal', 'create-menu-modal',
           'create-story-modal', 'create-highlight-modal', 'go-live-modal',
           'story-modal', 'notifications-modal', 'dms-modal', 'edit-profile-modal',
@@ -774,7 +806,7 @@
 
       function closeAllAppModals() {
         [
-          'reel-comments-modal', 'follow-list-modal', 'edit-reel-modal', 'reel-create-modal',
+          'profile-settings-modal', 'reel-comments-modal', 'follow-list-modal', 'edit-reel-modal', 'reel-create-modal',
           'post-modal', 'edit-post-modal', 'create-post-modal', 'create-menu-modal',
           'create-story-modal', 'create-highlight-modal', 'go-live-modal',
           'story-modal', 'notifications-modal', 'dms-modal', 'edit-profile-modal',
@@ -922,9 +954,11 @@
         if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
           const cf = active.closest('.comment-form');
           const rf = active.closest('.reel-comment-form');
+          const sf = active.closest('.story-comment-form');
           const df = active.closest('#dm-send-form');
           if (cf) savedDraftFocus = { kind: 'comment', key: cf.dataset.commentPost, val: active.value, pos: active.selectionStart };
           else if (rf) savedDraftFocus = { kind: 'reel', key: rf.dataset.reelComment, val: active.value, pos: active.selectionStart };
+          else if (sf) savedDraftFocus = { kind: 'story', key: sf.dataset.storyId, val: active.value, pos: active.selectionStart };
           else if (df) savedDraftFocus = { kind: 'dm', key: df.dataset.dmKey, val: active.value, pos: active.selectionStart };
           else if (active.id) savedDraftFocus = { kind: 'id', id: active.id, val: active.value, pos: active.selectionStart };
         }
@@ -942,6 +976,10 @@
         if (reelCommentsModal && !reelCommentsModal.classList.contains('hidden') && activeReelCommentsId) {
           openReelCommentsModal(activeReelCommentsId, false);
         }
+        const storyModal = document.getElementById('story-modal');
+        if (storyModal && !storyModal.classList.contains('hidden') && activeStoryModalTarget) {
+          openStoryOrHighlightModal(activeStoryModalTarget.kind, activeStoryModalTarget.id, false);
+        }
         const followListModal = document.getElementById('follow-list-modal');
         if (followListModal && !followListModal.classList.contains('hidden') && activeFollowListState.userId) {
           renderFollowListModalBody();
@@ -950,6 +988,7 @@
           let el = null;
           if (savedDraftFocus.kind === 'comment') el = document.querySelector(`.comment-form[data-comment-post="${savedDraftFocus.key}"] input`);
           else if (savedDraftFocus.kind === 'reel') el = document.querySelector(`.reel-comment-form[data-reel-comment="${savedDraftFocus.key}"] input`);
+          else if (savedDraftFocus.kind === 'story') el = document.querySelector(`.story-comment-form[data-story-id="${savedDraftFocus.key}"] input`);
           else if (savedDraftFocus.kind === 'dm') el = document.getElementById('dm-input');
           else if (savedDraftFocus.kind === 'id') el = document.getElementById(savedDraftFocus.id);
           if (el) {
@@ -1390,6 +1429,9 @@
         state.theme = useDark ? 'dark' : 'light';
         document.documentElement.classList.toggle('dark', useDark);
         document.documentElement.classList.toggle('reduce-motion', Boolean(appSet.reduceMotion));
+        const accent = appSet.accentColor === 'black' ? 'black' : 'blue';
+        document.documentElement.classList.toggle('spici-accent-blue', accent === 'blue');
+        document.documentElement.classList.toggle('spici-accent-black', accent === 'black');
       }
 
       function renderHeader() {
@@ -1707,11 +1749,111 @@
           .join('') : '<p class="text-[11px] text-slate-400">Share Spici so other members can join and connect!</p>';
       }
 
+      let activeStoryModalTarget = null;
+
+      /** Renders a single comment row with three-dot options menu (Delete when authorized + Copy). */
+      function renderCommentItemHTML({ comment, targetType, targetId, ownerId, darkSurface = false, openUp = false }) {
+        const me = getCurrentUser();
+        const cu = getUserById(comment.authorId) || { id: '', username: 'member', name: 'Member' };
+        const isBot = comment.authorId === 'spici_ai';
+        const isAdmin = Boolean(me && (me.role === 'founder' || me.role === 'admin'));
+        const canDelete = Boolean(me && (isAdmin || me.id === comment.authorId || me.id === ownerId));
+        const rowTone = isBot
+          ? 'rounded-xl border border-cyan-400/25 bg-cyan-400/10 p-2 text-slate-200'
+          : (darkSurface ? 'text-slate-200' : 'text-slate-300');
+        const posCls = openUp ? 'bottom-full mb-1' : 'top-full mt-1';
+        return `
+          <div class="flex items-start justify-between gap-2 text-xs ${rowTone}">
+            <div class="min-w-0 flex-1 break-words leading-snug">
+              ${isBot
+                ? `<span class="font-bold text-cyan-300">✨ Spici AI</span>`
+                : `<button type="button" data-open-member="${esc(cu.id)}" class="font-bold text-white hover:text-amber-300">@${esc(cu.username)}</button>`}
+              <span class="ml-1">${esc(comment.text)}</span>
+              ${comment.time && darkSurface ? `<p class="mt-0.5 text-[10px] text-slate-400">${esc(comment.time)}</p>` : ''}
+            </div>
+            <details class="relative shrink-0 comment-options-menu">
+              <summary class="cursor-pointer list-none rounded-lg p-1 text-slate-400 transition hover:bg-white/10 hover:text-white" title="Comment options" aria-label="Comment options">
+                <i data-lucide="more-horizontal" class="h-3.5 w-3.5"></i>
+              </summary>
+              <div class="comment-options-dropdown absolute right-0 ${posCls} w-32 rounded-xl border border-white/15 bg-[#060913] p-1 shadow-2xl z-30 space-y-0.5 text-[11px]">
+                ${(canDelete && comment.id) ? `
+                  <button type="button" data-delete-comment="${esc(comment.id)}" data-comment-target-type="${esc(targetType)}" data-comment-target-id="${esc(targetId)}" class="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left font-semibold text-rose-400 hover:bg-white/10">
+                    <i data-lucide="trash-2" class="h-3 w-3 shrink-0"></i><span>Delete</span>
+                  </button>
+                ` : ''}
+                <button type="button" data-copy-comment-text="${esc(comment.text || '')}" class="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-slate-300 hover:bg-white/10">
+                  <i data-lucide="copy" class="h-3 w-3 shrink-0"></i><span>Copy</span>
+                </button>
+              </div>
+            </details>
+          </div>
+        `;
+      }
+
+      /** Populates and opens #story-modal for either a story or a highlight, including comments and delete menu. */
+      function openStoryOrHighlightModal(kind, id, pushHist = true) {
+        const list = kind === 'highlight' ? (state.highlights || []) : (state.stories || []);
+        const item = list.find((x) => x.id === id);
+        if (!item) { closeModal('story-modal'); activeStoryModalTarget = null; return; }
+        activeStoryModalTarget = { kind, id: item.id };
+        const ownerId = kind === 'highlight' ? (item.userId || 'global') : item.userId;
+        const owner = getUserById(ownerId) || getCurrentUser() || state.users[0] || { id: '', name: 'Member', username: 'member' };
+        const storyImg = document.getElementById('story-modal-img');
+        if (item.image) { storyImg.src = item.image; storyImg.classList.remove('hidden'); }
+        else { storyImg.removeAttribute('src'); storyImg.classList.add('hidden'); }
+        document.getElementById('story-modal-avatar').textContent = getInitials(owner.name);
+        document.getElementById('story-modal-author').textContent = kind === 'highlight' ? item.title : owner.name;
+        document.getElementById('story-modal-time').textContent = kind === 'highlight' ? `@${owner.username} • Highlight` : `@${owner.username} • ${item.time}`;
+        document.getElementById('story-modal-tag').textContent = item.tag || (kind === 'highlight' ? 'Highlight' : 'Story');
+        document.getElementById('story-modal-text').textContent = item.text;
+
+        const me = getCurrentUser();
+        const isAdmin = Boolean(me && (me.role === 'founder' || me.role === 'admin'));
+        const canDeleteItem = Boolean(me && (isAdmin || me.id === ownerId));
+        const optWrap = document.getElementById('story-modal-options-wrap');
+        if (optWrap) {
+          optWrap.innerHTML = canDeleteItem ? `
+            <details class="relative comment-options-menu">
+              <summary class="cursor-pointer list-none rounded-full border border-white/15 bg-black/50 p-1.5 text-white hover:bg-black/75" title="Options" aria-label="Options">
+                <i data-lucide="more-horizontal" class="h-4 w-4"></i>
+              </summary>
+              <div class="comment-options-dropdown absolute right-0 top-full mt-1 w-36 rounded-xl border border-white/15 bg-[#090E1B] p-1 shadow-2xl z-30 text-xs">
+                <button type="button" ${kind === 'highlight' ? `data-delete-highlight="${esc(item.id)}"` : `data-delete-story="${esc(item.id)}"`} class="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-left font-semibold text-rose-400 hover:bg-white/10">
+                  <i data-lucide="trash-2" class="h-3.5 w-3.5 shrink-0"></i><span>Delete ${kind === 'highlight' ? 'Highlight' : 'Story'}</span>
+                </button>
+              </div>
+            </details>
+          ` : '';
+        }
+
+        const comments = Array.isArray(item.comments) ? item.comments : [];
+        const titleEl = document.getElementById('story-comments-title');
+        const listEl = document.getElementById('story-comments-list');
+        const formEl = document.getElementById('story-comments-modal-form');
+        if (titleEl) titleEl.textContent = `Comments (${comments.length})`;
+        if (formEl) { formEl.dataset.storyKind = kind; formEl.dataset.storyId = item.id; }
+        if (listEl) {
+          listEl.innerHTML = comments.length
+            ? comments.map((c, idx) => renderCommentItemHTML({
+                comment: c,
+                targetType: kind,
+                targetId: item.id,
+                ownerId,
+                darkSurface: true,
+                openUp: comments.length > 1 && idx === comments.length - 1
+              })).join('')
+            : '<p class="py-3 text-center text-xs text-slate-400">No comments yet. Start the conversation!</p>';
+        }
+        document.getElementById('story-modal').classList.remove('hidden');
+        if (pushHist) pushNavHistory();
+        if (window.lucide) window.lucide.createIcons();
+      }
+
       function renderStories() {
         const strip = document.getElementById('stories-strip');
         const stories = Array.isArray(state.stories) ? state.stories : [];
         if (!stories.length) {
-          strip.innerHTML = '<p class="py-2 text-xs text-slate-400">No stories yet — share the first live story from your Profile (+ Create)!</p>';
+          strip.innerHTML = '<p class="py-2 text-xs text-slate-400">No stories yet — tap + Create to share the first live story!</p>';
           strip._storiesData = [];
           return;
         }
@@ -1814,14 +1956,17 @@
             </div>
 
             <div class="border-t border-white/[0.05] bg-black/20 px-4 py-2.5 space-y-2">
-              ${post.comments.map((c) => {
-                const cu = getUserById(c.authorId) || { id: '', username: 'member' };
-                const isBot = c.authorId === 'spici_ai';
-                return `<div class="text-xs ${isBot ? 'rounded-xl border border-cyan-400/25 bg-cyan-400/10 p-2 text-slate-200' : 'text-slate-300'}">${isBot ? `<span class="font-bold text-cyan-300">✨ Spici AI</span>` : `<button type="button" data-open-member="${esc(cu.id)}" class="font-bold text-white hover:text-amber-300">@${esc(cu.username)}</button>`} ${esc(c.text)}</div>`;
-              }).join('')}
+              ${(post.comments || []).map((c, idx) => renderCommentItemHTML({
+                comment: c,
+                targetType: 'post',
+                targetId: post.id,
+                ownerId: post.authorId,
+                darkSurface: false,
+                openUp: (post.comments || []).length > 1 && idx === post.comments.length - 1
+              })).join('')}
               <form class="comment-form flex gap-2" data-comment-post="${esc(post.id)}">
-                <input type="text" placeholder="Add a comment..." class="flex-1 rounded-full border border-white/10 bg-[#05070E] px-3 py-1 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
-                <button type="submit" class="rounded-full bg-white/10 px-3 py-1 text-[11px] font-bold text-white hover:bg-cyan-400 hover:text-slate-950">Post</button>
+                <input type="text" placeholder="Add a comment..." class="min-w-0 flex-1 rounded-full border border-white/10 bg-[#05070E] px-3 py-1 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
+                <button type="submit" class="shrink-0 rounded-full bg-white/10 px-3 py-1 text-[11px] font-bold text-white hover:bg-cyan-400 hover:text-slate-950">Post</button>
               </form>
             </div>
           </article>
@@ -1834,107 +1979,105 @@
         const titleEl = document.getElementById('feed-live-date-title');
         if (titleEl) titleEl.textContent = `Today's Live Feed (${todayKey})`;
         document.getElementById('composer-user-badge').textContent = me ? `@${me.username}` : 'Login to post';
-        document.querySelectorAll('.feed-filter-btn').forEach((btn) => {
-          const active = btn.dataset.feedFilter === state.feedFilter;
-          btn.className = active ? 'feed-filter-btn rounded-full bg-white/10 px-3 py-1 text-xs font-bold text-white' : 'feed-filter-btn rounded-full px-3 py-1 text-xs font-medium text-slate-400';
-        });
         // STRICT SPICI RULE: Feed shows ONLY today's live posts by default. Previous days are viewed on user profiles.
-        let posts = state.posts.filter((p) => !p.archived && (p.dateKey || todayKey) === todayKey && matchesRealm(p.category) && isPostVisible(p));
-        if (state.feedFilter === 'following' && me) posts = posts.filter((p) => p.authorId === me.id || me.following.includes(p.authorId));
-        if (state.feedFilter === 'digest') posts = posts.slice(0, 3);
+        const posts = state.posts.filter((p) => !p.archived && (p.dateKey || todayKey) === todayKey && matchesRealm(p.category) && isPostVisible(p));
         document.getElementById('feed-post-count').textContent = `${posts.length} today`;
         document.getElementById('feed-posts-list').innerHTML = posts.length
           ? posts.map(buildPostCardHTML).join('')
-          : `<div class="surface-subtle rounded-3xl p-7 text-center text-xs text-slate-400">No live posts shared today yet. Use + Create in your Profile to share today's first reflection!</div>`;
-      }
-
-      function renderExplore() {
-        document.querySelectorAll('.explore-cat-btn').forEach((btn) => {
-          const active = btn.dataset.exploreCat === state.exploreFilter;
-          btn.className = active ? 'explore-cat-btn rounded-full bg-amber-400 px-3 py-1 text-xs font-bold text-slate-950' : 'explore-cat-btn rounded-full border border-white/10 px-3 py-1 text-xs font-medium text-slate-300';
-        });
-        const list = state.posts.filter((p) => !p.archived && isPostVisible(p) && (state.exploreFilter === 'All' || String(p.category).includes(state.exploreFilter)));
-        document.getElementById('explore-grid').innerHTML = list.length ? list
-          .map((p) => {
-            const a = getUserById(p.authorId) || state.users[0] || { name: 'Member', username: 'member' };
-            const totalR = p.reactions ? p.reactions.resonates.length + p.reactions.insightful.length + p.reactions.curious.length : 0;
-            return `
-              <button type="button" data-open-post="${esc(p.id)}" class="surface overflow-hidden rounded-3xl text-left transition hover:border-amber-300/40">
-                ${p.image
-                  ? (isVideoMediaUrl(p.image)
-                      ? `<video src="${esc(p.image)}" muted playsinline preload="metadata" class="h-36 w-full bg-black object-cover"></video>`
-                      : `<img src="${esc(p.image)}" loading="lazy" alt="Explore" class="h-36 w-full object-cover" />`)
-                  : `<div class="flex h-36 items-center justify-center bg-[#080D1C] p-4 text-xs italic text-slate-300">"${esc(p.text.slice(0, 90))}"</div>`}
-                <div class="p-3 space-y-1">
-                  <div class="flex justify-between text-[10px]"><span class="font-bold text-amber-300">${esc(p.category)}</span><span class="text-slate-400">✨ ${totalR}</span></div>
-                  <p class="truncate text-xs text-slate-200">${esc(p.text)}</p>
-                  <p class="text-[10px] text-slate-500">@${esc(a.username)}</p>
-                </div>
-              </button>
-            `;
-          })
-          .join('') : '<p class="col-span-full py-6 text-center text-xs text-slate-400">No explore posts yet.</p>';
-
-        const me = getCurrentUser();
-        const directoryUsers = state.users.filter((u) => (!me || u.id !== me.id) && !state.blockedUsers.includes(u.id));
-        document.getElementById('explore-people-list').innerHTML = directoryUsers.length ? directoryUsers
-          .map((u) => `
-            <div class="flex items-center justify-between gap-2 rounded-2xl bg-[#05070E] p-3 border border-white/[0.06]">
-              <button type="button" data-open-member="${esc(u.id)}" class="flex min-w-0 items-center gap-2.5 text-left">
-                ${renderAvatarHTML(u, 'h-8 w-8 text-[10px]')}
-                <div class="min-w-0">
-                  <p class="flex items-center gap-1 truncate text-xs font-bold text-white hover:text-amber-300">${esc(u.name)} ${renderUserBadgeHTML(u, true)}</p>
-                  <p class="truncate text-[11px] text-slate-400">@${esc(u.username)}${u.bio ? ` • ${esc(u.bio)}` : ''}</p>
-                </div>
-              </button>
-              ${renderFollowButton(u.id, true)}
-            </div>
-          `)
-          .join('') : '<p class="col-span-full py-3 text-center text-xs text-slate-400">Invite others to join Spici so you can follow and connect!</p>';
+          : `<div class="surface-subtle rounded-3xl p-7 text-center text-xs text-slate-400">No live posts shared today yet. Tap + Create to share today's first reflection!</div>`;
       }
 
       function renderSearch() {
-        document.querySelectorAll('.search-tab-btn').forEach((btn) => {
-          const active = btn.dataset.searchTab === state.searchTab;
-          btn.className = active ? 'search-tab-btn rounded-full bg-white/10 px-3 py-1 text-[11px] font-bold text-white' : 'search-tab-btn rounded-full px-3 py-1 text-[11px] font-medium text-slate-400';
-        });
-        document.querySelectorAll('.search-mood-btn').forEach((btn) => {
-          const active = btn.dataset.searchMood === state.searchMood;
-          btn.className = active ? 'search-mood-btn rounded-full bg-amber-400 px-2.5 py-0.5 font-bold text-slate-950' : 'search-mood-btn rounded-full px-2.5 py-0.5 text-slate-400 hover:text-white';
-        });
-        const exploreBox = document.getElementById('explore-inside-search');
         const box = document.getElementById('search-results-container');
-        if (state.searchTab === 'explore') {
-          if (exploreBox) exploreBox.classList.remove('hidden');
-          if (box) box.classList.add('hidden');
-          renderExplore();
+        const countEl = document.getElementById('search-results-count');
+        const inpEl = document.getElementById('app-search-input');
+        if (inpEl && inpEl.value !== (state.searchQuery || '')) {
+          inpEl.value = state.searchQuery || '';
+        }
+        if (!box) return;
+        const q = (state.searchQuery || '').trim().toLowerCase().replace(/^#/, '');
+
+        const extractOrderScore = (item, fallbackIdx) => {
+          const m = String(item.id || '').match(/(\d{10,})$/);
+          if (m) return Number(m[1]);
+          return Math.max(0, 100000 - fallbackIdx);
+        };
+
+        const postItems = (state.posts || [])
+          .filter((p) => !p.archived && isPostVisible(p))
+          .filter((p) => {
+            if (!q) return true;
+            const author = getUserById(p.authorId);
+            const hay = [p.text, p.category, p.mood, author && author.username, author && author.name].filter(Boolean).join(' ').toLowerCase();
+            return hay.includes(q);
+          })
+          .map((p, idx) => ({ kind: 'post', item: p, score: extractOrderScore(p, idx) }));
+
+        const reelItems = (state.reels || [])
+          .filter((r) => !state.blockedUsers.includes(r.authorId) && !state.mutedUsers.includes(r.authorId) && r.videoUrl)
+          .filter((r) => {
+            if (!q) return true;
+            const author = getUserById(r.authorId);
+            const hay = [r.title, r.caption, r.realm, r.credit, author && author.username, author && author.name].filter(Boolean).join(' ').toLowerCase();
+            return hay.includes(q);
+          })
+          .map((r, idx) => ({ kind: 'reel', item: r, score: extractOrderScore(r, idx) }));
+
+        const combined = [...postItems, ...reelItems].sort((a, b) => b.score - a.score);
+        if (countEl) {
+          countEl.textContent = `${postItems.length} posts • ${reelItems.length} reels`;
+        }
+
+        if (!combined.length) {
+          box.innerHTML = `<p class="col-span-full py-10 text-center text-xs text-slate-400">No posts or reels found${q ? ` for "${esc(state.searchQuery)}"` : ''}.</p>`;
           return;
         }
-        if (exploreBox) exploreBox.classList.add('hidden');
-        if (box) box.classList.remove('hidden');
-        const q = state.searchQuery.trim().toLowerCase().replace(/^#/, '');
-        if (state.searchTab === 'people') {
-          const matches = state.users.filter((u) => !state.blockedUsers.includes(u.id) && (!q || u.name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q) || u.focus.toLowerCase().includes(q)));
-          box.innerHTML = matches.length
-            ? matches.map((u) => `
-                <div class="surface flex items-center justify-between gap-3 rounded-2xl p-3.5">
-                  <button type="button" data-open-member="${esc(u.id)}" class="min-w-0 text-left">
-                    <p class="truncate text-xs font-bold text-white hover:text-amber-300">${esc(u.name)}</p>
-                    <p class="truncate text-[11px] text-slate-400">@${esc(u.username)} • ${u.followers.length} followers</p>
-                  </button>
-                  ${renderFollowButton(u.id, true)}
+
+        box.innerHTML = combined.map(({ kind, item }) => {
+          const author = getUserById(item.authorId) || state.users[0] || { name: 'Member', username: 'member' };
+          if (kind === 'reel') {
+            const likesCount = Array.isArray(item.likes) ? item.likes.length : 0;
+            return `
+              <button type="button" data-open-reel="${esc(item.id)}" class="surface group relative flex flex-col overflow-hidden rounded-2xl text-left transition hover:border-amber-300/50">
+                <div class="relative aspect-[4/5] w-full bg-black overflow-hidden">
+                  <video src="${esc(item.videoUrl)}" muted playsinline preload="metadata" class="h-full w-full object-cover transition duration-300 group-hover:scale-105"></video>
+                  <span class="spici-media-badge absolute right-2 top-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold backdrop-blur">
+                    <i data-lucide="play" class="h-2.5 w-2.5 fill-current"></i> Reel
+                  </span>
                 </div>
-              `).join('')
-            : `<p class="text-center text-xs text-slate-500 py-4">No accounts found.</p>`;
-        } else {
-          const matches = state.posts.filter((p) =>
-            !p.archived &&
-            isPostVisible(p) &&
-            (state.searchMood === 'All' || p.mood === state.searchMood) &&
-            (!q || p.text.toLowerCase().includes(q) || p.category.toLowerCase().includes(q))
-          );
-          box.innerHTML = matches.length ? matches.map(buildPostCardHTML).join('') : `<p class="text-center text-xs text-slate-500 py-4">No matching reflections found.</p>`;
-        }
+                <div class="p-2.5 space-y-1">
+                  <div class="flex items-center justify-between gap-1 text-[10px]">
+                    <span class="truncate font-bold text-amber-300">${esc(item.realm || 'Spirituality')}</span>
+                    <span class="shrink-0 text-slate-400">♥ ${likesCount}</span>
+                  </div>
+                  <p class="truncate text-xs font-semibold text-white">${esc(item.title || item.caption || 'Reel')}</p>
+                  <p class="truncate text-[10px] text-slate-400">@${esc(author.username)}</p>
+                </div>
+              </button>
+            `;
+          }
+          const totalLikes = item.reactions && Array.isArray(item.reactions.resonates) ? item.reactions.resonates.length : 0;
+          return `
+            <button type="button" data-open-post="${esc(item.id)}" class="surface group flex flex-col overflow-hidden rounded-2xl text-left transition hover:border-cyan-300/50">
+              <div class="relative aspect-[4/5] w-full overflow-hidden">
+                ${item.image
+                  ? (isVideoMediaUrl(item.image)
+                      ? `<video src="${esc(item.image)}" muted playsinline preload="metadata" class="h-full w-full bg-black object-cover transition duration-300 group-hover:scale-105"></video>`
+                      : `<img src="${esc(item.image)}" loading="lazy" alt="Post visual" class="h-full w-full object-cover transition duration-300 group-hover:scale-105" />`)
+                  : `<div class="flex h-full w-full items-center justify-center bg-[#080D1C] p-3 text-center text-[11px] leading-relaxed italic text-slate-200">"${esc((item.text || '').slice(0, 110))}${(item.text || '').length > 110 ? '…' : ''}"</div>`}
+                <span class="spici-media-badge absolute right-2 top-2 rounded-full px-2 py-0.5 text-[10px] font-bold backdrop-blur">Post</span>
+              </div>
+              <div class="p-2.5 space-y-1">
+                <div class="flex items-center justify-between gap-1 text-[10px]">
+                  <span class="truncate font-bold text-cyan-300">${esc(item.category || 'Spirituality')}</span>
+                  <span class="shrink-0 text-slate-400">♥ ${totalLikes}</span>
+                </div>
+                <p class="truncate text-xs text-slate-200">${esc(item.text || '')}</p>
+                <p class="truncate text-[10px] text-slate-400">@${esc(author.username)}</p>
+              </div>
+            </button>
+          `;
+        }).join('');
       }
 
       function openReelCommentsModal(reelId, pushHist = true) {
@@ -1949,19 +2092,14 @@
         if (formEl) formEl.dataset.reelComment = reel.id;
         if (listEl) {
           listEl.innerHTML = reel.comments.length
-            ? reel.comments.map((c) => {
-                const cu = getUserById(c.authorId) || { id: '', username: 'member', name: 'Member' };
-                return `
-                  <div class="flex items-start gap-2.5 text-xs">
-                    ${renderAvatarHTML(cu, 'h-7 w-7 text-[10px]')}
-                    <div class="min-w-0 flex-1">
-                      <button type="button" data-open-member="${esc(cu.id)}" class="font-bold text-white hover:text-amber-300">@${esc(cu.username)}</button>
-                      <span class="ml-1.5 text-slate-200">${esc(c.text)}</span>
-                      ${c.time ? `<p class="text-[10px] text-slate-500 mt-0.5">${esc(c.time)}</p>` : ''}
-                    </div>
-                  </div>
-                `;
-              }).join('')
+            ? reel.comments.map((c, idx) => renderCommentItemHTML({
+                comment: c,
+                targetType: 'reel',
+                targetId: reel.id,
+                ownerId: reel.authorId,
+                darkSurface: true,
+                openUp: reel.comments.length > 1 && idx === reel.comments.length - 1
+              })).join('')
             : '<p class="py-6 text-center text-xs text-slate-400">No comments yet. Be the first to comment!</p>';
         }
         const modal = document.getElementById('reel-comments-modal');
@@ -2224,11 +2362,13 @@
               </div>
               <div class="flex items-center gap-2 shrink-0">
                 ${isOwnProfile ? `
-                  <button type="button" id="open-create-menu-btn" title="Create Post, Reel, Story, Highlights, Go Live" class="inline-flex h-8 items-center gap-1 rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-3 text-xs font-bold text-slate-950 hover:brightness-110">
+                  <button type="button" id="open-create-menu-btn" data-open-create-menu="true" title="Create Post, Reel, Story, Highlights, Go Live" class="inline-flex h-8 items-center gap-1 rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-3 text-xs font-bold text-slate-950 hover:brightness-110">
                     <i data-lucide="plus" class="h-4 w-4"></i>
                     <span>Create</span>
                   </button>
-                  <button type="button" id="dashboard-logout-btn" class="rounded-full border border-rose-500/35 bg-rose-500/10 px-3 py-1.5 text-[11px] font-semibold text-rose-300">Log Out</button>
+                  <button type="button" id="open-profile-settings-btn" title="Settings &amp; Resources" aria-label="Settings Menu" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-[#05070E] text-slate-200 transition hover:border-cyan-400 hover:text-white">
+                    <i data-lucide="menu" class="h-4 w-4"></i>
+                  </button>
                 ` : `
                   <button type="button" data-open-member="${esc(me.id)}" class="rounded-full border border-white/15 bg-[#05070E] px-3 py-1.5 text-[11px] font-semibold text-slate-200 hover:border-amber-400">My Profile</button>
                 `}
@@ -3267,10 +3407,11 @@
         }
         try {
           const baseDraft = autoSendOnEnd ? '' : String(botPromptDraft || '').trim();
+          let latestCombined = baseDraft;
           speechRec = new SR();
           speechRec.lang = (state.aiConfig && state.aiConfig.voiceLang) || 'en-IN';
           speechRec.interimResults = true;
-          speechRec.continuous = !autoSendOnEnd;
+          speechRec.continuous = false;
           isBotListening = true;
           renderBotView();
           if (window.lucide) window.lucide.createIcons();
@@ -3287,11 +3428,12 @@
             if (spoken && state.spiciSettings && state.spiciSettings.behavior && state.spiciSettings.behavior.dictationRefinement) {
               spoken = spoken.charAt(0).toUpperCase() + spoken.slice(1);
             }
-            const combined = (!autoSendOnEnd && baseDraft)
+            const combined = baseDraft
               ? (spoken ? `${baseDraft} ${spoken}` : baseDraft)
               : spoken;
+            latestCombined = combined;
             voiceLiveTranscript = spoken;
-            if (!autoSendOnEnd) botPromptDraft = combined;
+            botPromptDraft = combined;
             const liveSub = document.getElementById('spici-voice-live-subtitle');
             if (liveSub) liveSub.textContent = spoken || 'Listening...';
             const inp = document.getElementById('bot-prompt-input');
@@ -3314,16 +3456,19 @@
           speechRec.onend = () => {
             isBotListening = false;
             const inp = document.getElementById('bot-prompt-input');
-            const val = (inp ? inp.value : botPromptDraft).trim();
+            const val = (latestCombined || (inp ? inp.value : botPromptDraft) || '').trim();
             if (autoSendOnEnd && val) {
               botPromptDraft = '';
+              if (!inp) renderBotView();
+              const targetInp = document.getElementById('bot-prompt-input');
+              if (targetInp) targetInp.value = val;
               const form = document.getElementById('bot-chat-form');
-              if (form) form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-              return;
+              if (form) {
+                form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+                return;
+              }
             }
-            if (!autoSendOnEnd && val) {
-              botPromptDraft = val;
-            }
+            if (val) botPromptDraft = val;
             renderBotView();
             if (window.lucide) window.lucide.createIcons();
             const refreshedInp = document.getElementById('bot-prompt-input');
@@ -4018,9 +4163,24 @@
         const inp = document.getElementById('bot-prompt-input');
         const sendBtn = document.getElementById('bot-send-btn');
         const voiceBtn = document.getElementById('bot-live-voice-btn');
+        const hasText = Boolean((inp && inp.value.trim().length > 0) || (!inp && (botPromptDraft || '').trim().length > 0) || pendingBotMedia);
+
+        // Swap top-right Incognito -> New chat when typing or inside an active conversation
+        const incognitoBtn = document.getElementById('bot-temp-toggle-btn');
+        const topNewChatBtn = document.getElementById('bot-top-new-chat-btn');
+        const msgsCount = Array.isArray(state.botMessages) ? state.botMessages.length : 0;
+        const showNewChat = msgsCount > 0 || hasText;
+        if (incognitoBtn) {
+          incognitoBtn.classList.toggle('hidden', showNewChat);
+          incognitoBtn.classList.toggle('inline-flex', !showNewChat);
+        }
+        if (topNewChatBtn) {
+          topNewChatBtn.classList.toggle('hidden', !showNewChat);
+          topNewChatBtn.classList.toggle('inline-flex', showNewChat);
+        }
+
         if (!sendBtn || !voiceBtn) return;
-        const hasContent = Boolean((inp && inp.value.trim().length > 0) || pendingBotMedia);
-        if (hasContent) {
+        if (hasText) {
           sendBtn.classList.remove('hidden');
           sendBtn.classList.add('inline-flex');
           voiceBtn.classList.add('hidden');
@@ -4300,7 +4460,7 @@
                   <span class="text-sm sm:text-base font-extrabold tracking-tight text-slate-900">Spici <span class="text-sky-600">AI</span></span>
                 </div>
                 <div class="flex items-center gap-2 shrink-0 z-10">
-                  <button type="button" id="bot-temp-toggle-btn" class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${state.botTempMode ? 'border-slate-900 bg-slate-900 text-white shadow-sm' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'}" title="Private / Incognito Chat" aria-label="Incognito Chat">
+                  <button type="button" id="bot-temp-toggle-btn" class="${!isFresh || (botPromptDraft || '').trim().length > 0 || pendingBotMedia ? 'hidden' : 'inline-flex'} items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${state.botTempMode ? 'border-slate-900 bg-slate-900 text-white shadow-sm' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'}" title="Private / Incognito Chat" aria-label="Incognito Chat">
                     <svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <path d="M3 11h18"/>
                       <path d="M5 11l1.8-5.4A2 2 0 0 1 8.7 4h6.6a2 2 0 0 1 1.9 1.6L19 11"/>
@@ -4309,6 +4469,10 @@
                       <path d="M11 16h2"/>
                     </svg>
                     <span>${state.botTempMode ? 'Incognito ON' : 'Incognito'}</span>
+                  </button>
+                  <button type="button" id="bot-top-new-chat-btn" class="${!isFresh || (botPromptDraft || '').trim().length > 0 || pendingBotMedia ? 'inline-flex' : 'hidden'} items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 shadow-xs transition hover:border-slate-300 hover:bg-slate-50" title="Start New Chat" aria-label="New Chat">
+                    <span class="flex h-4 w-4 items-center justify-center rounded-full bg-sky-500 text-white"><i data-lucide="plus" class="h-3 w-3"></i></span>
+                    <span>New chat</span>
                   </button>
                 </div>
               </div>
@@ -4551,26 +4715,6 @@
                   <h2 class="mb-1.5 text-center text-3xl sm:text-4xl font-bold tracking-tight"><span class="dual-text">${state.botTempMode ? 'Incognito Chat' : 'Namaste'}</span></h2>
                   <p class="mb-6 text-center text-sm font-medium text-slate-500">${state.botTempMode ? 'Chats are temporary and stay private to this session.' : 'You name it, we have it.'}</p>
                   ${composerHTML}
-                  ${(state.spiciSettings && state.spiciSettings.appearance && state.spiciSettings.appearance.showSuggestions && state.spiciSettings.appearance.starterPrompts) ? `
-                    <div class="mt-5 w-full max-w-[630px] space-y-1.5 pl-1">
-                      <button type="button" data-bot-sample="Explore the latest news in Science, Spirituality, Technology & India" class="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-900">
-                        <i data-lucide="newspaper" class="h-4 w-4 text-slate-400 shrink-0"></i>
-                        <span>Explore Latest News</span>
-                      </button>
-                      <button type="button" data-bot-sample="Draft a short video script connecting Spirituality and Modern Science" class="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-900">
-                        <i data-lucide="video" class="h-4 w-4 text-slate-400 shrink-0"></i>
-                        <span>Draft a Video</span>
-                      </button>
-                      <button type="button" data-bot-sample="తెలుగులో ఆధ్యాత్మికత మరియు సైన్స్ గురించి వివరించండి" class="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-900">
-                        <i data-lucide="languages" class="h-4 w-4 text-slate-400 shrink-0"></i>
-                        <span>Ask in Telugu</span>
-                      </button>
-                      <button type="button" data-bot-sample="Ask me anything about Science, Spirituality, or coding" class="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-900">
-                        <i data-lucide="sparkles" class="h-4 w-4 text-slate-400 shrink-0"></i>
-                        <span>Anything?</span>
-                      </button>
-                    </div>
-                  ` : ''}
                 </div>
               ` : `
                 <div id="bot-messages-list" class="mx-auto w-full max-w-[740px] flex-1 space-y-4 overflow-y-auto px-4 py-4 max-h-[460px]">
@@ -4864,17 +5008,517 @@
             <p><strong>Essential Session Cookies:</strong> Used strictly for secure login authentication and keeping your preferences intact.</p>
             <p><strong>No Third-Party Ad Trackers:</strong> Spici never runs cross-site ad tracking cookies.</p>
           `;
+        } else if (kind === 'terms') {
+          title.textContent = 'Terms and Services';
+          body.innerHTML = `
+            <p><strong>Welcome to Spici R&amp;D:</strong> By using Spici, you agree to share mindful spiritual reflections and evidence-based scientific discussions responsibly.</p>
+            <p><strong>Your Content:</strong> You retain ownership of everything you publish and can edit, archive, export, or delete it at any time.</p>
+            <p><strong>Disclaimer:</strong> Platform insights are educational and reflective, not clinical or legal advice.</p>
+          `;
+        } else if (kind === 'legal') {
+          title.textContent = 'Legal Notice';
+          body.innerHTML = `
+            <p><strong>Publisher:</strong> Spici R&amp;D India (Founded by Vanam Shiva Kumar, Est. 27/11/2026).</p>
+            <p><strong>Jurisdiction &amp; Compliance:</strong> Aligned with India's Digital Personal Data Protection (DPDP) Act principles.</p>
+            <p><strong>Copyright:</strong> &copy; 2026 spicirnd company. All rights reserved.</p>
+          `;
+        } else if (kind === 'help') {
+          title.textContent = 'Spici Help Center';
+          body.innerHTML = `
+            <p><strong>Support Email:</strong> Contact <a href="mailto:spicirnd@gmail.com" class="font-semibold text-cyan-300 underline">spicirnd@gmail.com</a> for account recovery, privacy requests, or feedback.</p>
+            <p><strong>Quick Tips:</strong> Use Settings &rarr; Account to update your password or export your data archive anytime.</p>
+          `;
         } else {
           title.textContent = 'Privacy Policy & Terms (India DPDP Aligned)';
           body.innerHTML = `
             <p><strong>Minimal Data Collection:</strong> Spici collects only the profile details you explicitly enter. We never sell user data or run invasive ad trackers.</p>
             <p><strong>Right to Erasure:</strong> You can permanently delete your account, posts, drafts, and messages at any time from your Dashboard.</p>
-            <p><strong>Security:</strong> Passwords are never stored in plain text — client-side salted SHA-256 hashing is active now, ready for managed cloud authentication on launch.</p>
+            <p><strong>Security:</strong> Passwords are never stored in plain text — hashed securely via bcrypt on the server.</p>
             <p><strong>Health Disclaimer:</strong> Nothing published on Spici constitutes medical, clinical, or psychological advice.</p>
           `;
         }
         document.getElementById('policy-modal').classList.remove('hidden');
         pushNavHistory();
+      }
+
+      const WORLD_LANG_CODES = [
+        'en','hi','te','ta','kn','ml','mr','gu','bn','pa','or','as','ur','sa','ks','sd','ne','si',
+        'af','ak','sq','am','ar','hy','ay','az','bm','eu','be','bho','bs','bg','my','ca','ceb','ny',
+        'zh','co','hr','cs','da','dv','doi','nl','eo','et','ee','tl','fi','fr','fy','gl','ka','de',
+        'el','gn','ht','ha','haw','he','hmn','hu','is','ig','ilo','id','ga','it','ja','jv','kk','km',
+        'rw','gom','ko','kri','ku','ckb','ky','lo','la','lv','ln','lt','lg','lb','mk','mai','mg','ms',
+        'mt','mi','mni','lus','mn','no','om','ps','fa','pl','pt','qu','ro','ru','sm','gd','nso','sr',
+        'st','sn','sk','sl','so','es','su','sw','sv','tg','tt','th','ti','ts','tr','tk','tw','uk','ug',
+        'uz','vi','cy','xh','yi','yo','zu','bo','dz','fo','kl','iu','oc','rm','sc','ty','wo'
+      ];
+      let cachedWorldLanguages = null;
+      function getAllWorldLanguages() {
+        if (cachedWorldLanguages) return cachedWorldLanguages;
+        const set = new Set(['English', 'Hindi', 'Telugu']);
+        try {
+          if (typeof Intl !== 'undefined' && typeof Intl.DisplayNames === 'function') {
+            const dn = new Intl.DisplayNames(['en'], { type: 'language' });
+            WORLD_LANG_CODES.forEach((code) => {
+              try {
+                const label = dn.of(code);
+                if (label && label.toLowerCase() !== code.toLowerCase()) set.add(label);
+              } catch (_) {}
+            });
+          }
+        } catch (_) {}
+        const fallbackNames = [
+          'Afrikaans','Albanian','Amharic','Arabic','Armenian','Assamese','Azerbaijani','Basque','Belarusian',
+          'Bengali','Bhojpuri','Bosnian','Bulgarian','Burmese','Catalan','Cebuano','Chinese','Croatian','Czech',
+          'Danish','Dutch','English','Esperanto','Estonian','Filipino','Finnish','French','Galician','Georgian',
+          'German','Greek','Guarani','Gujarati','Haitian Creole','Hausa','Hawaiian','Hebrew','Hindi','Hungarian',
+          'Icelandic','Igbo','Indonesian','Irish','Italian','Japanese','Javanese','Kannada','Kazakh','Khmer',
+          'Korean','Kurdish','Kyrgyz','Lao','Latin','Latvian','Lithuanian','Luxembourgish','Macedonian','Malagasy',
+          'Malay','Malayalam','Maltese','Maori','Marathi','Mongolian','Nepali','Norwegian','Odia','Pashto',
+          'Persian','Polish','Portuguese','Punjabi','Quechua','Romanian','Russian','Samoan','Sanskrit','Serbian',
+          'Sindhi','Sinhala','Slovak','Slovenian','Somali','Spanish','Sundanese','Swahili','Swedish','Tajik',
+          'Tamil','Tatar','Telugu','Thai','Tibetan','Turkish','Turkmen','Ukrainian','Urdu','Uyghur','Uzbek',
+          'Vietnamese','Welsh','Xhosa','Yiddish','Yoruba','Zulu'
+        ];
+        fallbackNames.forEach((n) => set.add(n));
+        cachedWorldLanguages = Array.from(set).sort((a, b) => a.localeCompare(b));
+        return cachedWorldLanguages;
+      }
+
+      const profileSettingsState = {
+        section: 'account',
+        mobileSectionOpen: false,
+        appLangQuery: '',
+        contentLangQuery: ''
+      };
+
+      function getProfilePrefs() {
+        if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
+        if (!state.spiciSettings.profilePrefs) {
+          state.spiciSettings.profilePrefs = structuredClone(INITIAL_STATE.spiciSettings.profilePrefs);
+        }
+        return state.spiciSettings.profilePrefs;
+      }
+
+      function computeLocalStorageStats() {
+        let webBytes = 0;
+        let mediaBytes = 0;
+        let cacheBytes = 0;
+        try {
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            const v = localStorage.getItem(k) || '';
+            const bytes = (k.length + v.length) * 2;
+            webBytes += bytes;
+            if (k && k.includes('cache')) cacheBytes += bytes;
+          }
+        } catch (_) {}
+        (state.posts || []).forEach((p) => { if (p && p.image) mediaBytes += String(p.image).length * 2; });
+        (state.reels || []).forEach((r) => { if (r && r.videoUrl) mediaBytes += 128 * 1024; });
+        const fmt = (b) => b >= 1024 * 1024 ? `${(b / (1024 * 1024)).toFixed(2)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
+        return { media: fmt(mediaBytes), cache: fmt(cacheBytes + 24576), web: fmt(webBytes), total: fmt(mediaBytes + cacheBytes + webBytes) };
+      }
+
+      function renderToggleSwitch(prefKey, checked, label, desc = '') {
+        return `
+          <div class="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#05070E] px-3.5 py-2.5">
+            <div class="min-w-0">
+              <p class="text-xs font-semibold text-white">${esc(label)}</p>
+              ${desc ? `<p class="text-[11px] text-slate-400 mt-0.5 leading-snug">${esc(desc)}</p>` : ''}
+            </div>
+            <button type="button" data-pref-toggle="${esc(prefKey)}" role="switch" aria-checked="${checked ? 'true' : 'false'}" class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition ${checked ? 'bg-cyan-400' : 'bg-slate-600'}">
+              <span class="inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${checked ? 'translate-x-6' : 'translate-x-1'}"></span>
+            </button>
+          </div>
+        `;
+      }
+
+      function renderProfileSettingsModal() {
+        const bodyEl = document.getElementById('profile-settings-modal-body');
+        const titleEl = document.getElementById('profile-settings-modal-title');
+        const backBtn = document.getElementById('profile-settings-mobile-back');
+        if (!bodyEl) return;
+        const me = getCurrentUser();
+        if (!me) return;
+        const prefs = getProfilePrefs();
+        const appSet = (state.spiciSettings && state.spiciSettings.appearance) || { theme: 'light', accentColor: 'blue' };
+
+        const sections = [
+          { id: 'account', num: '1', label: 'Account', icon: 'user-cog', sub: 'Info, password, deactivate, archive' },
+          { id: 'security', num: '2', label: 'Security and Access', icon: 'shield-check', sub: 'Security, sessions, parental control' },
+          { id: 'privacy', num: '3', label: 'Privacy and Safety', icon: 'lock', sub: 'Tagging, posts, mute & block, data' },
+          { id: 'notifications', num: '4', label: 'Notifications', icon: 'bell', sub: 'Filters and preferences' },
+          { id: 'chat', num: '5', label: 'Chat', icon: 'message-square', sub: 'Requests, calls, passcode, history' },
+          { id: 'explore', num: '6', label: 'Explore', icon: 'compass', sub: 'Local content preferences' },
+          { id: 'appearance', num: '7', label: 'Appearance', icon: 'palette', sub: 'Theme & app color' },
+          { id: 'language', num: '8', label: 'Language', icon: 'languages', sub: 'App & content languages' },
+          { id: 'storage', num: '9', label: 'Storage and Data', icon: 'hard-drive', sub: 'Storage cache & data saver' },
+          { id: 'resources', num: '10', label: 'Additional Resources', icon: 'file-text', sub: 'Terms, privacy, legal, help' }
+        ];
+
+        const activeMeta = sections.find((s) => s.id === profileSettingsState.section) || sections[0];
+        if (titleEl) {
+          titleEl.textContent = profileSettingsState.mobileSectionOpen ? `${activeMeta.num}. ${activeMeta.label}` : 'Settings & Activity';
+        }
+        if (backBtn) {
+          backBtn.classList.toggle('hidden', !profileSettingsState.mobileSectionOpen);
+        }
+
+        const worldLangs = getAllWorldLanguages();
+        const appQ = (profileSettingsState.appLangQuery || '').trim().toLowerCase();
+        const contentQ = (profileSettingsState.contentLangQuery || '').trim().toLowerCase();
+        const filteredAppLangs = worldLangs.filter((l) => !appQ || l.toLowerCase().includes(appQ));
+        const filteredContentLangs = worldLangs.filter((l) => !contentQ || l.toLowerCase().includes(contentQ));
+        const stats = computeLocalStorageStats();
+
+        let detailHTML = '';
+        if (activeMeta.id === 'account') {
+          detailHTML = `
+            <div class="space-y-4">
+              <div class="rounded-2xl border border-white/10 bg-[#05070E] p-4 space-y-2 text-xs">
+                <div class="flex items-center justify-between gap-2">
+                  <h4 class="font-bold text-white">Account information</h4>
+                  <button type="button" id="ps-open-edit-profile-btn" class="rounded-full border border-white/15 px-3 py-1 text-[11px] font-semibold text-cyan-300 hover:border-cyan-400">Edit</button>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-[11px]">
+                  <p><span class="text-slate-400">Name:</span> <strong class="text-white">${esc(me.name)}</strong></p>
+                  <p><span class="text-slate-400">Username:</span> <strong class="text-white">@${esc(me.username)}</strong></p>
+                  <p><span class="text-slate-400">Email:</span> <strong class="text-white">${esc(me.email || 'Not set')}</strong></p>
+                  <p><span class="text-slate-400">Phone:</span> <strong class="text-white">${esc(me.phone || 'Not set')}</strong></p>
+                  <p><span class="text-slate-400">Location:</span> <strong class="text-white">${esc([me.city, me.country || 'India'].filter(Boolean).join(', '))}</strong></p>
+                  <p><span class="text-slate-400">Role:</span> <strong class="text-white capitalize">${esc(me.role || 'member')}</strong></p>
+                </div>
+              </div>
+
+              <form id="ps-change-password-form" class="rounded-2xl border border-white/10 bg-[#05070E] p-4 space-y-2.5 text-xs">
+                <h4 class="font-bold text-white">Change password</h4>
+                <input id="ps-cur-pw" type="password" required placeholder="Current password" class="w-full rounded-xl border border-white/10 bg-[#060913] px-3 py-2 text-xs text-white" />
+                <input id="ps-new-pw" type="password" required minlength="8" placeholder="New password (min 8 characters)" class="w-full rounded-xl border border-white/10 bg-[#060913] px-3 py-2 text-xs text-white" />
+                <input id="ps-confirm-pw" type="password" required minlength="8" placeholder="Confirm new password" class="w-full rounded-xl border border-white/10 bg-[#060913] px-3 py-2 text-xs text-white" />
+                <button type="submit" class="rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-4 py-1.5 text-xs font-bold text-slate-950">Update Password</button>
+              </form>
+
+              <div class="rounded-2xl border border-white/10 bg-[#05070E] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div>
+                  <h4 class="font-bold text-white">Download an archive of your data</h4>
+                  <p class="text-[11px] text-slate-400 mt-0.5">Export your profile, posts, reels, stories, highlights, and settings as JSON.</p>
+                </div>
+                <button type="button" id="ps-download-archive-btn" class="rounded-full border border-cyan-400/40 bg-cyan-400/10 px-3.5 py-1.5 font-semibold text-cyan-300 hover:bg-cyan-400/20">Download Archive</button>
+              </div>
+
+              <div class="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div>
+                  <h4 class="font-bold text-rose-300">Deactivate your account</h4>
+                  <p class="text-[11px] text-slate-400 mt-0.5">Permanently deactivate and erase your account and personal records.</p>
+                </div>
+                <button type="button" id="ps-deactivate-account-btn" class="rounded-full border border-rose-500/40 bg-rose-500/20 px-3.5 py-1.5 font-bold text-rose-300 hover:bg-rose-500/30">Deactivate</button>
+              </div>
+            </div>
+          `;
+        } else if (activeMeta.id === 'security') {
+          detailHTML = `
+            <div class="space-y-3 text-xs">
+              ${renderToggleSwitch('twoFactor', Boolean(prefs.twoFactor), 'Security · Two-factor authentication', 'Add an extra layer of protection when logging in from new devices.')}
+              <div class="rounded-2xl border border-white/10 bg-[#05070E] p-3.5 space-y-1.5">
+                <p class="font-semibold text-white">Apps and sessions</p>
+                <p class="text-[11px] text-slate-400">Active web session: <strong class="text-emerald-300">Current Browser • Verified</strong></p>
+              </div>
+              <div class="rounded-2xl border border-white/10 bg-[#05070E] p-3.5 space-y-1.5">
+                <p class="font-semibold text-white">Connected account</p>
+                <p class="text-[11px] text-slate-400">Primary email: <strong class="text-white">${esc(me.email || 'Not linked')}</strong></p>
+              </div>
+              ${renderToggleSwitch('parentalControl', Boolean(prefs.parentalControl), 'Parental control', 'Filter mature themes and restrict DM/video settings for younger learners.')}
+            </div>
+          `;
+        } else if (activeMeta.id === 'privacy') {
+          detailHTML = `
+            <div class="space-y-3 text-xs">
+              <div class="rounded-2xl border border-white/10 bg-[#05070E] p-3.5 flex items-center justify-between gap-3">
+                <div>
+                  <p class="font-semibold text-white">Audience and tagging</p>
+                  <p class="text-[11px] text-slate-400">Control who can tag or mention @${esc(me.username)}</p>
+                </div>
+                <select data-pref-select="audienceTagging" class="rounded-xl border border-white/15 bg-[#060913] px-2.5 py-1.5 text-xs text-white">
+                  <option value="everyone" ${prefs.audienceTagging === 'everyone' ? 'selected' : ''}>Everyone</option>
+                  <option value="following" ${prefs.audienceTagging === 'following' ? 'selected' : ''}>People you follow</option>
+                  <option value="off" ${prefs.audienceTagging === 'off' ? 'selected' : ''}>Off</option>
+                </select>
+              </div>
+              <div class="rounded-2xl border border-white/10 bg-[#05070E] p-3.5 flex items-center justify-between gap-3">
+                <div>
+                  <p class="font-semibold text-white">Your posts</p>
+                  <p class="text-[11px] text-slate-400">Default audience for new reflections</p>
+                </div>
+                <select data-pref-select="postVisibility" class="rounded-xl border border-white/15 bg-[#060913] px-2.5 py-1.5 text-xs text-white">
+                  <option value="public" ${prefs.postVisibility === 'public' ? 'selected' : ''}>Public</option>
+                  <option value="followers" ${prefs.postVisibility === 'followers' ? 'selected' : ''}>Followers only</option>
+                </select>
+              </div>
+              ${renderToggleSwitch('sensitiveFilter', prefs.sensitiveFilter !== false, 'Content you see', 'Hide sensitive or flagged discussions automatically.')}
+              <div class="rounded-2xl border border-white/10 bg-[#05070E] p-3.5 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p class="font-semibold text-white">Mute and block</p>
+                  <p class="text-[11px] text-slate-400">${(state.mutedUsers || []).length} muted · ${(state.blockedUsers || []).length} blocked accounts</p>
+                </div>
+                <button type="button" id="clear-safety-lists-btn" class="rounded-full border border-white/15 px-3 py-1 text-[11px] font-semibold text-slate-200 hover:border-cyan-400">Reset Lists</button>
+              </div>
+              <div class="rounded-2xl border border-white/10 bg-[#05070E] p-3.5 space-y-1">
+                <p class="font-semibold text-white">About your account</p>
+                <p class="text-[11px] text-slate-400">Verified Member • Joined ${esc(me.createdAt || '2026')} • Country: ${esc(me.country || 'India')}</p>
+              </div>
+              ${renderToggleSwitch('dataSharing', prefs.dataSharing !== false, 'Data sharing and personalize', 'Use your topic balance (Spirituality & Science) to improve recommendations.')}
+              <div class="rounded-2xl border border-white/10 bg-[#05070E] p-3.5 space-y-2.5">
+                <p class="font-semibold text-white">Discoverability and contacts</p>
+                ${renderToggleSwitch('discoverByEmail', prefs.discoverByEmail !== false, 'Let others find you by email')}
+                ${renderToggleSwitch('discoverByPhone', prefs.discoverByPhone !== false, 'Let others find you by mobile number')}
+              </div>
+            </div>
+          `;
+        } else if (activeMeta.id === 'notifications') {
+          detailHTML = `
+            <div class="space-y-3 text-xs">
+              <div class="rounded-2xl border border-white/10 bg-[#05070E] p-3.5 space-y-1">
+                <p class="font-bold text-white">Filters and preferences</p>
+                <p class="text-[11px] text-slate-400">Choose which notifications alert you across the platform.</p>
+              </div>
+              ${renderToggleSwitch('notifQualityFilter', prefs.notifQualityFilter !== false, 'Quality filter', 'Hide duplicate or automated alerts from your notification list.')}
+              ${renderToggleSwitch('notifLikes', prefs.notifLikes !== false, 'Likes & resonates', 'Notify when members like your posts or reels.')}
+              ${renderToggleSwitch('notifComments', prefs.notifComments !== false, 'Comments & replies', 'Notify on comments on your posts, reels, stories, and highlights.')}
+              ${renderToggleSwitch('notifFollows', prefs.notifFollows !== false, 'New followers & follow-backs', 'Notify when someone follows your profile.')}
+            </div>
+          `;
+        } else if (activeMeta.id === 'chat') {
+          detailHTML = `
+            <div class="space-y-3 text-xs">
+              ${renderToggleSwitch('chatNotifications', prefs.chatNotifications !== false, 'Notifications', 'Show alerts for incoming direct messages.')}
+              <div class="rounded-2xl border border-white/10 bg-[#05070E] p-3.5 flex items-center justify-between gap-3">
+                <div>
+                  <p class="font-semibold text-white">Message request</p>
+                  <p class="text-[11px] text-slate-400">Choose who can send direct message requests</p>
+                </div>
+                <select data-pref-select="chatMessageRequests" class="rounded-xl border border-white/15 bg-[#060913] px-2.5 py-1.5 text-xs text-white">
+                  <option value="everyone" ${prefs.chatMessageRequests === 'everyone' ? 'selected' : ''}>Everyone</option>
+                  <option value="followers" ${prefs.chatMessageRequests === 'followers' ? 'selected' : ''}>Mutual followers</option>
+                  <option value="none" ${prefs.chatMessageRequests === 'none' ? 'selected' : ''}>Nobody</option>
+                </select>
+              </div>
+              ${renderToggleSwitch('chatCalls', prefs.chatCalls !== false, 'Audio and video call', 'Allow voice & video calls in Mutual Messages.')}
+              <form id="ps-chat-passcode-form" class="rounded-2xl border border-white/10 bg-[#05070E] p-3.5 space-y-2">
+                <div class="flex items-center justify-between">
+                  <p class="font-semibold text-white">Change passcode</p>
+                  <span class="text-[10px] ${prefs.chatPasscode ? 'text-emerald-300' : 'text-slate-400'}">${prefs.chatPasscode ? 'Passcode Active' : 'Not set'}</span>
+                </div>
+                <div class="flex gap-2">
+                  <input id="ps-chat-passcode-input" type="password" inputmode="numeric" maxlength="6" minlength="4" placeholder="Enter 4-6 digit passcode" class="flex-1 rounded-xl border border-white/10 bg-[#060913] px-3 py-1.5 text-xs text-white" />
+                  <button type="submit" class="rounded-full bg-cyan-400 px-3.5 py-1.5 text-xs font-bold text-slate-950">Save</button>
+                </div>
+              </form>
+              ${renderToggleSwitch('chatDataSaver', Boolean(prefs.chatDataSaver), 'Data usage', 'Compress media attachments inside chat threads.')}
+              <div class="rounded-2xl border border-white/10 bg-[#05070E] p-3.5 flex items-center justify-between gap-2">
+                <div>
+                  <p class="font-semibold text-white">Storage</p>
+                  <p class="text-[11px] text-slate-400">Chat &amp; AI cache: ${esc(stats.cache)}</p>
+                </div>
+                <button type="button" id="ps-clear-chat-storage-btn" class="rounded-full border border-white/15 px-3 py-1 text-[11px] font-semibold text-slate-200 hover:border-cyan-400">Clear Cache</button>
+              </div>
+              <div class="rounded-2xl border border-white/10 bg-[#05070E] p-3.5 flex items-center justify-between gap-2">
+                <div>
+                  <p class="font-semibold text-white">Chat history</p>
+                  <p class="text-[11px] text-slate-400">${(state.botSessions || []).length} saved AI sessions</p>
+                </div>
+                <button type="button" id="ps-clear-chat-history-btn" class="rounded-full border border-rose-500/35 bg-rose-500/10 px-3 py-1 text-[11px] font-semibold text-rose-300">Clear History</button>
+              </div>
+              ${renderToggleSwitch('chatHomeWidget', Boolean(prefs.chatHomeWidget), 'Home screen widget', 'Pin quick Spici AI & chat launcher shortcut.')}
+              <div class="rounded-2xl border border-white/10 bg-[#05070E] p-3.5 flex items-center justify-between gap-2">
+                <div>
+                  <p class="font-semibold text-white">Troubleshooting</p>
+                  <p class="text-[11px] text-slate-400">Refresh live sync &amp; chat connection</p>
+                </div>
+                <button type="button" id="ps-troubleshoot-btn" class="rounded-full border border-white/15 px-3 py-1 text-[11px] font-semibold text-cyan-300 hover:border-cyan-400">Reconnect</button>
+              </div>
+            </div>
+          `;
+        } else if (activeMeta.id === 'explore') {
+          detailHTML = `
+            <div class="space-y-3 text-xs">
+              ${renderToggleSwitch(
+                'showLocalContent',
+                prefs.showLocalContent !== false,
+                'Show me local content',
+                'When this is on, you will see what is happening around you right now.'
+              )}
+            </div>
+          `;
+        } else if (activeMeta.id === 'appearance') {
+          const curTheme = appSet.theme || 'light';
+          const curAccent = appSet.accentColor === 'black' ? 'black' : 'blue';
+          detailHTML = `
+            <div class="space-y-4 text-xs">
+              <div class="rounded-2xl border border-white/10 bg-[#05070E] p-4 space-y-2.5">
+                <p class="font-bold text-white">Theme</p>
+                <div class="grid grid-cols-3 gap-2">
+                  ${[
+                    { k: 'system', label: 'System' },
+                    { k: 'light', label: 'Day' },
+                    { k: 'dark', label: 'Night' }
+                  ].map((opt) => `
+                    <button type="button" data-setting-theme="${opt.k}" class="rounded-xl border py-2.5 text-xs font-bold transition ${curTheme === opt.k ? 'border-cyan-400 bg-cyan-400 text-slate-950' : 'border-white/15 bg-[#060913] text-slate-300 hover:border-white/30'}">${opt.label}</button>
+                  `).join('')}
+                </div>
+              </div>
+              <div class="rounded-2xl border border-white/10 bg-[#05070E] p-4 space-y-2.5">
+                <div>
+                  <p class="font-bold text-white">Color · Customize your color app</p>
+                  <p class="text-[11px] text-slate-400 mt-0.5">Choose Blue or Black accent styling across buttons and highlights.</p>
+                </div>
+                <div class="grid grid-cols-2 gap-2.5">
+                  <button type="button" data-setting-accent="blue" class="flex items-center justify-center gap-2 rounded-xl border py-2.5 font-bold transition ${curAccent === 'blue' ? 'border-sky-400 bg-sky-500/20 text-white' : 'border-white/15 bg-[#060913] text-slate-300'}">
+                    <span class="h-3.5 w-3.5 rounded-full bg-sky-500"></span><span>Blue</span>
+                  </button>
+                  <button type="button" data-setting-accent="black" class="flex items-center justify-center gap-2 rounded-xl border py-2.5 font-bold transition ${curAccent === 'black' ? 'border-white bg-white/10 text-white' : 'border-white/15 bg-[#060913] text-slate-300'}">
+                    <span class="h-3.5 w-3.5 rounded-full bg-slate-950 border border-white/40"></span><span>Black</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          `;
+        } else if (activeMeta.id === 'language') {
+          const selectedContent = Array.isArray(prefs.contentLanguages) ? prefs.contentLanguages : ['English', 'Hindi', 'Telugu'];
+          detailHTML = `
+            <div class="space-y-4 text-xs">
+              <div class="rounded-2xl border border-white/10 bg-[#05070E] p-4 space-y-3">
+                <div>
+                  <h4 class="font-bold text-white">App language</h4>
+                  <p class="text-[11px] text-slate-400 mt-0.5">Default: English · All world languages supported (${worldLangs.length} languages)</p>
+                </div>
+                ${renderToggleSwitch('useSystemLanguage', Boolean(prefs.useSystemLanguage), 'Use system language', `Device language: ${esc(navigator.language || 'en-US')}`)}
+                <input id="ps-app-lang-search" type="search" value="${esc(profileSettingsState.appLangQuery)}" placeholder="Search all world languages..." class="w-full rounded-xl border border-white/10 bg-[#060913] px-3 py-1.5 text-xs text-white" />
+                <div class="max-h-40 overflow-y-auto rounded-xl border border-white/10 bg-[#060913] p-1.5 space-y-1">
+                  ${filteredAppLangs.map((lang) => {
+                    const active = (prefs.appLanguage || 'English') === lang;
+                    return `<button type="button" data-set-app-language="${esc(lang)}" class="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs ${active ? 'bg-cyan-400/20 font-bold text-cyan-300' : 'text-slate-300 hover:bg-white/5'}"><span>${esc(lang)}</span>${active ? '<span>✓</span>' : ''}</button>`;
+                  }).join('')}
+                </div>
+              </div>
+
+              <div class="rounded-2xl border border-white/10 bg-[#05070E] p-4 space-y-3">
+                <div>
+                  <h4 class="font-bold text-white">Content language</h4>
+                  <p class="text-[11px] text-slate-400 mt-0.5">You will be able to see posts, people, and trends in any language you choose.</p>
+                </div>
+                <p class="text-[11px] font-semibold text-amber-300">Selected: ${esc(selectedContent.join(', '))}</p>
+                <input id="ps-content-lang-search" type="search" value="${esc(profileSettingsState.contentLangQuery)}" placeholder="Search all world content languages..." class="w-full rounded-xl border border-white/10 bg-[#060913] px-3 py-1.5 text-xs text-white" />
+                <div class="max-h-48 overflow-y-auto rounded-xl border border-white/10 bg-[#060913] p-1.5 grid grid-cols-1 sm:grid-cols-2 gap-1">
+                  ${filteredContentLangs.map((lang) => {
+                    const active = selectedContent.includes(lang);
+                    return `
+                      <button type="button" data-toggle-content-lang="${esc(lang)}" class="flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-left text-xs transition ${active ? 'border-amber-400/50 bg-amber-400/15 font-bold text-amber-300' : 'border-transparent text-slate-300 hover:bg-white/5'}">
+                        <span class="truncate">${esc(lang)}</span>
+                        <span class="ml-1 shrink-0">${active ? '✓' : '+'}</span>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            </div>
+          `;
+        } else if (activeMeta.id === 'storage') {
+          const networkChoices = (key, title) => `
+            <div class="rounded-2xl border border-white/10 bg-[#05070E] p-3.5 flex flex-wrap items-center justify-between gap-2">
+              <span class="font-semibold text-white">${esc(title)}</span>
+              <select data-pref-select="${esc(key)}" class="rounded-xl border border-white/15 bg-[#060913] px-2.5 py-1.5 text-xs text-white">
+                <option value="wifi" ${prefs[key] === 'wifi' ? 'selected' : ''}>Wi-Fi only</option>
+                <option value="both" ${prefs[key] === 'both' ? 'selected' : ''}>Mobile data and Wi-Fi</option>
+                <option value="never" ${prefs[key] === 'never' ? 'selected' : ''}>Never</option>
+              </select>
+            </div>
+          `;
+          detailHTML = `
+            <div class="space-y-4 text-xs">
+              <div class="rounded-2xl border border-white/10 bg-[#05070E] p-4 space-y-2.5">
+                <h4 class="font-bold text-white">Manage storage</h4>
+                <div class="flex justify-between text-[11px]"><span class="text-slate-400">Media storage</span><strong class="text-white">${esc(stats.media)}</strong></div>
+                <div class="flex justify-between text-[11px]"><span class="text-slate-400">Network cache</span><strong class="text-white">${esc(stats.cache)}</strong></div>
+                <div class="flex justify-between text-[11px]"><span class="text-slate-400">Web storage</span><strong class="text-white">${esc(stats.web)}</strong></div>
+                <div class="pt-1 border-t border-white/10 flex items-center justify-between">
+                  <span class="text-[11px] font-semibold text-slate-300">Total used: ${esc(stats.total)}</span>
+                  <button type="button" id="ps-clear-all-storage-btn" class="rounded-full border border-rose-500/40 bg-rose-500/15 px-3.5 py-1.5 text-[11px] font-bold text-rose-300 hover:bg-rose-500/25">Clear all storage</button>
+                </div>
+              </div>
+              <div class="space-y-2.5">
+                <h4 class="px-1 font-bold text-white">Data usage</h4>
+                ${renderToggleSwitch('dataSaver', Boolean(prefs.dataSaver), 'Data saver', 'Reduce image quality and pause background preloading on cellular networks.')}
+                ${networkChoices('highQualityImages', 'High quality images')}
+                ${networkChoices('highQualityVideo', 'High quality video')}
+                ${networkChoices('videoAutoPlay', 'Video auto-play')}
+              </div>
+            </div>
+          `;
+        } else if (activeMeta.id === 'resources') {
+          detailHTML = `
+            <div class="space-y-2.5 text-xs">
+              ${[
+                { k: 'terms', label: 'Terms and Services' },
+                { k: 'privacy', label: 'Privacy Policy' },
+                { k: 'cookies', label: 'Cookie Issues' },
+                { k: 'legal', label: 'Legal Notice' },
+                { k: 'help', label: 'Help Center' }
+              ].map((item) => `
+                <button type="button" data-open-policy="${item.k}" class="flex w-full items-center justify-between rounded-2xl border border-white/10 bg-[#05070E] px-4 py-3 text-left font-semibold text-white transition hover:border-cyan-400/50">
+                  <span>${esc(item.label)}</span>
+                  <i data-lucide="chevron-right" class="h-4 w-4 text-slate-400"></i>
+                </button>
+              `).join('')}
+              <div class="rounded-2xl border border-white/10 bg-[#05070E] px-4 py-3.5 text-center text-[11px] text-slate-400">
+                <p class="font-bold text-white">Copyright</p>
+                <p class="mt-0.5">@2026 spicirnd company.</p>
+              </div>
+            </div>
+          `;
+        }
+
+        const sidebarListCls = profileSettingsState.mobileSectionOpen ? 'hidden md:block' : 'block';
+        const detailPaneCls = profileSettingsState.mobileSectionOpen ? 'block' : 'hidden md:block';
+
+        bodyEl.innerHTML = `
+          <div class="flex h-full flex-col md:flex-row overflow-hidden">
+            <nav class="${sidebarListCls} w-full md:w-72 shrink-0 overflow-y-auto border-b md:border-b-0 md:border-r border-white/10 p-3 space-y-1">
+              ${sections.map((s) => {
+                const active = s.id === activeMeta.id;
+                return `
+                  <button type="button" data-settings-section="${s.id}" class="flex w-full items-center justify-between gap-2.5 rounded-2xl px-3 py-2.5 text-left transition ${active ? 'bg-white/10 text-white' : 'text-slate-300 hover:bg-white/5'}">
+                    <div class="flex min-w-0 items-center gap-2.5">
+                      <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#05070E] text-cyan-300"><i data-lucide="${s.icon}" class="h-4 w-4"></i></span>
+                      <div class="min-w-0">
+                        <p class="truncate text-xs font-bold">${s.num}. ${esc(s.label)}</p>
+                        <p class="truncate text-[10px] text-slate-400">${esc(s.sub)}</p>
+                      </div>
+                    </div>
+                    <i data-lucide="chevron-right" class="h-4 w-4 shrink-0 text-slate-500"></i>
+                  </button>
+                `;
+              }).join('')}
+              <div class="pt-2 border-t border-white/10">
+                <button type="button" id="ps-logout-btn" class="flex w-full items-center gap-2.5 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-left text-xs font-bold text-rose-300 hover:bg-rose-500/20">
+                  <i data-lucide="log-out" class="h-4 w-4"></i><span>Log Out</span>
+                </button>
+              </div>
+            </nav>
+            <div class="${detailPaneCls} flex-1 min-w-0 overflow-y-auto p-4 sm:p-5">
+              ${detailHTML}
+            </div>
+          </div>
+        `;
+        if (window.lucide) window.lucide.createIcons();
+      }
+
+      function openProfileSettingsModal(section = 'account', pushHist = true) {
+        if (!requireAuth('open settings')) return;
+        profileSettingsState.section = section || 'account';
+        profileSettingsState.mobileSectionOpen = false;
+        renderProfileSettingsModal();
+        const modal = document.getElementById('profile-settings-modal');
+        if (modal) modal.classList.remove('hidden');
+        if (pushHist) pushNavHistory();
       }
 
       async function logoutCurrentUser() {
@@ -4900,6 +5544,10 @@
       // ---------- GLOBAL CLICK DELEGATION ----------
       document.addEventListener('click', async (e) => {
         const t = e.target;
+
+        document.querySelectorAll('details.comment-options-menu[open]').forEach((d) => {
+          if (!d.contains(t)) d.removeAttribute('open');
+        });
 
         const togglePwBtn = t.closest('[data-toggle-pw]');
         if (togglePwBtn) {
@@ -4944,7 +5592,6 @@
           state.appViewState = 'workspace';
           state.appTab = appTabBtn.dataset.appTab;
           if (state.appTab === 'dashboard') { state.viewingProfileId = null; state.dashboardTab = 'posts'; }
-          if (state.appTab === 'search' && !state.searchQuery.trim()) state.searchTab = 'explore';
           saveState(); pushNavHistory(); renderAll(); return;
         }
 
@@ -4966,20 +5613,13 @@
         const followBtn = t.closest('[data-follow-user]');
         if (followBtn) { toggleFollow(followBtn.dataset.followUser); return; }
 
-        const feedFilterBtn = t.closest('[data-feed-filter]');
-        if (feedFilterBtn) { state.feedFilter = feedFilterBtn.dataset.feedFilter; renderFeed(); if (window.lucide) window.lucide.createIcons(); return; }
-
-        const expCatBtn = t.closest('[data-explore-cat]');
-        if (expCatBtn) { state.exploreFilter = expCatBtn.dataset.exploreCat; renderExplore(); return; }
-
-        // Shelf Tag & Clickable #Hashtag Jump
-        const jumpTagBtn = t.closest('[data-jump-tag]') || t.closest('[data-shelf-tag]') || t.closest('[data-search-tag]');
+        // Clickable #Hashtag Jump
+        const jumpTagBtn = t.closest('[data-jump-tag]') || t.closest('[data-search-tag]');
         if (jumpTagBtn) {
-          const tag = jumpTagBtn.dataset.jumpTag || jumpTagBtn.dataset.shelfTag || jumpTagBtn.dataset.searchTag;
+          const tag = jumpTagBtn.dataset.jumpTag || jumpTagBtn.dataset.searchTag;
           state.mode = 'app';
           state.appViewState = 'workspace';
           state.appTab = 'search';
-          state.searchTab = 'posts';
           state.searchQuery = '#' + tag;
           const inp = document.getElementById('app-search-input');
           if (inp) inp.value = state.searchQuery;
@@ -4989,12 +5629,6 @@
           renderAll();
           return;
         }
-
-        const searchTabBtn = t.closest('[data-search-tab]');
-        if (searchTabBtn) { state.searchTab = searchTabBtn.dataset.searchTab; renderSearch(); if (window.lucide) window.lucide.createIcons(); return; }
-
-        const searchMoodBtn = t.closest('[data-search-mood]');
-        if (searchMoodBtn) { state.searchMood = searchMoodBtn.dataset.searchMood; renderSearch(); if (window.lucide) window.lucide.createIcons(); return; }
 
         const dashTabBtn = t.closest('[data-dash-tab]');
         if (dashTabBtn) { state.dashboardTab = dashTabBtn.dataset.dashTab; pushNavHistory(); renderDashboard(); if (window.lucide) window.lucide.createIcons(); return; }
@@ -5112,7 +5746,7 @@
           return;
         }
 
-        if (t.closest('#clear-safety-lists-btn')) { state.mutedUsers = []; state.blockedUsers = []; saveState(); showToast('Muted & blocked lists cleared.'); renderAll(); return; }
+        if (t.closest('#clear-safety-lists-btn')) { state.mutedUsers = []; state.blockedUsers = []; saveState(); showToast('Muted & blocked lists cleared.'); renderAll(); const ps = document.getElementById('profile-settings-modal'); if (ps && !ps.classList.contains('hidden')) renderProfileSettingsModal(); return; }
         if (t.closest('#open-delete-account-btn')) { document.getElementById('delete-account-modal').classList.remove('hidden'); return; }
 
         const savePostBtn = t.closest('[data-save-post]');
@@ -5166,17 +5800,75 @@
         if (storyBtn) {
           const s = document.getElementById('stories-strip')._storiesData[Number(storyBtn.dataset.storyIndex)];
           if (!s) return;
-          const u = getUserById(s.userId) || state.users[0];
-          const storyImg = document.getElementById('story-modal-img');
-          if (s.image) { storyImg.src = s.image; storyImg.classList.remove('hidden'); }
-          else { storyImg.removeAttribute('src'); storyImg.classList.add('hidden'); }
-          document.getElementById('story-modal-avatar').textContent = getInitials(u.name);
-          document.getElementById('story-modal-author').textContent = u.name;
-          document.getElementById('story-modal-time').textContent = `@${u.username} • ${s.time}`;
-          document.getElementById('story-modal-tag').textContent = s.tag;
-          document.getElementById('story-modal-text').textContent = s.text;
-          document.getElementById('story-modal').classList.remove('hidden');
-          pushNavHistory();
+          openStoryOrHighlightModal('story', s.id, true);
+          return;
+        }
+        const delCommentBtn = t.closest('[data-delete-comment]');
+        if (delCommentBtn) {
+          const me = requireAuth('delete comments'); if (!me) return;
+          const cid = delCommentBtn.dataset.deleteComment;
+          const targetType = delCommentBtn.dataset.commentTargetType;
+          const targetId = delCommentBtn.dataset.commentTargetId;
+          const routeMap = {
+            post: `/api/posts/${encodeURIComponent(targetId)}/comments/${encodeURIComponent(cid)}`,
+            reel: `/api/reels/${encodeURIComponent(targetId)}/comments/${encodeURIComponent(cid)}`,
+            story: `/api/stories/${encodeURIComponent(targetId)}/comments/${encodeURIComponent(cid)}`,
+            highlight: `/api/highlights/${encodeURIComponent(targetId)}/comments/${encodeURIComponent(cid)}`
+          };
+          const url = routeMap[targetType];
+          if (!url) return;
+          try {
+            const data = await spiciApi(url, { method: 'DELETE' });
+            applyServerSnapshot(data.state);
+            saveState();
+            showToast('Comment deleted');
+            renderAll();
+            if (targetType === 'post' && !document.getElementById('post-modal').classList.contains('hidden')) {
+              openPostModal(targetId, false);
+            } else if (targetType === 'reel' && !document.getElementById('reel-comments-modal').classList.contains('hidden')) {
+              openReelCommentsModal(targetId, false);
+            } else if ((targetType === 'story' || targetType === 'highlight') && !document.getElementById('story-modal').classList.contains('hidden')) {
+              openStoryOrHighlightModal(targetType, targetId, false);
+            }
+          } catch (err) {
+            showToast(err.message || 'Could not delete comment.', 'error');
+          }
+          return;
+        }
+        const copyCommentBtn = t.closest('[data-copy-comment-text]');
+        if (copyCommentBtn) {
+          copyTextSafe(copyCommentBtn.dataset.copyCommentText || '');
+          const det = copyCommentBtn.closest('details.comment-options-menu');
+          if (det) det.removeAttribute('open');
+          showToast('Comment copied!');
+          return;
+        }
+        const delStoryBtn = t.closest('[data-delete-story]');
+        if (delStoryBtn) {
+          const sid = delStoryBtn.dataset.deleteStory;
+          try {
+            const data = await spiciApi(`/api/stories/${encodeURIComponent(sid)}`, { method: 'DELETE' });
+            applyServerSnapshot(data.state);
+            saveState();
+            closeModal('story-modal');
+            activeStoryModalTarget = null;
+            showToast('Story deleted');
+            renderAll();
+          } catch (err) { showToast(err.message || 'Could not delete story.', 'error'); }
+          return;
+        }
+        const delHighlightBtn = t.closest('[data-delete-highlight]');
+        if (delHighlightBtn) {
+          const hid = delHighlightBtn.dataset.deleteHighlight;
+          try {
+            const data = await spiciApi(`/api/highlights/${encodeURIComponent(hid)}`, { method: 'DELETE' });
+            applyServerSnapshot(data.state);
+            saveState();
+            closeModal('story-modal');
+            activeStoryModalTarget = null;
+            showToast('Highlight deleted');
+            renderAll();
+          } catch (err) { showToast(err.message || 'Could not delete highlight.', 'error'); }
           return;
         }
 
@@ -5262,7 +5954,7 @@
           return;
         }
 
-        if (t.closest('#sidebar-logout-btn') || t.closest('#dashboard-logout-btn') || t.closest('#signin-page-logout-btn')) { logoutCurrentUser(); return; }
+        if (t.closest('#sidebar-logout-btn') || t.closest('#signin-page-logout-btn')) { logoutCurrentUser(); return; }
         if (t.closest('#open-edit-profile-btn')) {
           const me = getCurrentUser(); if (!me) return;
           document.getElementById('edit-name').value = me.name || '';
@@ -5296,7 +5988,7 @@
           if (window.lucide) window.lucide.createIcons();
           return;
         }
-        if (t.closest('#open-create-menu-btn')) {
+        if (t.closest('#open-create-menu-btn') || t.closest('[data-open-create-menu]')) {
           if (!requireAuth('create content')) return;
           document.getElementById('create-menu-modal').classList.remove('hidden');
           pushNavHistory();
@@ -5347,18 +6039,8 @@
           const h = hlId
             ? (state.highlights || []).find((item) => item.id === hlId)
             : (state.highlights || [])[Number(hlBtn.dataset.highlightIndex)];
-          const owner = getUserById(hlBtn.dataset.highlightOwner) || getUserById(h && h.userId) || getCurrentUser() || state.users[0] || { name: 'Member', username: 'member' };
           if (!h) return;
-          const storyImg = document.getElementById('story-modal-img');
-          if (h.image) { storyImg.src = h.image; storyImg.classList.remove('hidden'); }
-          else { storyImg.removeAttribute('src'); storyImg.classList.add('hidden'); }
-          document.getElementById('story-modal-avatar').textContent = getInitials(owner.name);
-          document.getElementById('story-modal-author').textContent = h.title;
-          document.getElementById('story-modal-time').textContent = `@${owner.username} • Highlight`;
-          document.getElementById('story-modal-tag').textContent = h.tag || 'Highlight';
-          document.getElementById('story-modal-text').textContent = h.text;
-          document.getElementById('story-modal').classList.remove('hidden');
-          pushNavHistory();
+          openStoryOrHighlightModal('highlight', h.id, true);
           return;
         }
         const openReelBtn = t.closest('[data-open-reel]');
@@ -5590,7 +6272,149 @@
         if (sThemeBtn) {
           if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
           state.spiciSettings.appearance.theme = sThemeBtn.dataset.settingTheme || 'light';
-          saveState(); applyTheme(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+          saveState(); applyTheme(); renderBotView();
+          const psModal = document.getElementById('profile-settings-modal');
+          if (psModal && !psModal.classList.contains('hidden')) renderProfileSettingsModal();
+          if (window.lucide) window.lucide.createIcons();
+          return;
+        }
+        if (t.closest('#open-profile-settings-btn')) {
+          openProfileSettingsModal('account', true);
+          return;
+        }
+        if (t.closest('#profile-settings-mobile-back')) {
+          profileSettingsState.mobileSectionOpen = false;
+          renderProfileSettingsModal();
+          return;
+        }
+        const psSectionBtn = t.closest('[data-settings-section]');
+        if (psSectionBtn) {
+          profileSettingsState.section = psSectionBtn.dataset.settingsSection || 'account';
+          profileSettingsState.mobileSectionOpen = true;
+          renderProfileSettingsModal();
+          return;
+        }
+        const psToggleBtn = t.closest('[data-pref-toggle]');
+        if (psToggleBtn) {
+          const prefs = getProfilePrefs();
+          const key = psToggleBtn.dataset.prefToggle;
+          prefs[key] = !prefs[key];
+          saveState();
+          renderProfileSettingsModal();
+          return;
+        }
+        const psAccentBtn = t.closest('[data-setting-accent]');
+        if (psAccentBtn) {
+          if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
+          state.spiciSettings.appearance.accentColor = psAccentBtn.dataset.settingAccent === 'black' ? 'black' : 'blue';
+          saveState(); applyTheme(); renderProfileSettingsModal();
+          showToast(`Accent color: ${state.spiciSettings.appearance.accentColor === 'black' ? 'Black' : 'Blue'}`);
+          return;
+        }
+        const psAppLangBtn = t.closest('[data-set-app-language]');
+        if (psAppLangBtn) {
+          const prefs = getProfilePrefs();
+          prefs.appLanguage = psAppLangBtn.dataset.setAppLanguage || 'English';
+          prefs.useSystemLanguage = false;
+          saveState(); renderProfileSettingsModal();
+          showToast(`App language set to ${prefs.appLanguage}`);
+          return;
+        }
+        const psContentLangBtn = t.closest('[data-toggle-content-lang]');
+        if (psContentLangBtn) {
+          const prefs = getProfilePrefs();
+          const lang = psContentLangBtn.dataset.toggleContentLang;
+          if (!Array.isArray(prefs.contentLanguages)) prefs.contentLanguages = ['English', 'Hindi', 'Telugu'];
+          if (prefs.contentLanguages.includes(lang)) {
+            if (prefs.contentLanguages.length <= 1) {
+              showToast('Keep at least one content language selected.', 'error');
+              return;
+            }
+            prefs.contentLanguages = prefs.contentLanguages.filter((x) => x !== lang);
+          } else {
+            prefs.contentLanguages = [...prefs.contentLanguages, lang];
+          }
+          saveState(); renderProfileSettingsModal();
+          return;
+        }
+        if (t.closest('#ps-open-edit-profile-btn')) {
+          closeModal('profile-settings-modal');
+          const editBtn = document.getElementById('open-edit-profile-btn');
+          if (editBtn) editBtn.click();
+          return;
+        }
+        if (t.closest('#ps-deactivate-account-btn')) {
+          closeModal('profile-settings-modal');
+          const delModal = document.getElementById('delete-account-modal');
+          if (delModal) delModal.classList.remove('hidden');
+          pushNavHistory();
+          return;
+        }
+        if (t.closest('#ps-download-archive-btn')) {
+          const meObj = getCurrentUser();
+          const archivePayload = {
+            exportedAt: new Date().toISOString(),
+            company: 'spicirnd company',
+            user: meObj || null,
+            posts: (state.posts || []).filter((p) => meObj && p.authorId === meObj.id),
+            reels: (state.reels || []).filter((r) => meObj && r.authorId === meObj.id),
+            stories: (state.stories || []).filter((s) => meObj && s.userId === meObj.id),
+            highlights: (state.highlights || []).filter((h) => meObj && h.userId === meObj.id),
+            settings: state.spiciSettings
+          };
+          const blob = new Blob([JSON.stringify(archivePayload, null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `spici-archive-${(meObj && meObj.username) || 'user'}.json`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          showToast('Your data archive is downloading!');
+          return;
+        }
+        if (t.closest('#ps-clear-chat-storage-btn')) {
+          pendingBotMedia = null;
+          saveState();
+          showToast('Chat cache cleared!');
+          renderProfileSettingsModal();
+          return;
+        }
+        if (t.closest('#ps-clear-chat-history-btn')) {
+          const oldIds = (state.botSessions || []).map((s) => s.id);
+          state.botMessages = [];
+          state.botSessions = [];
+          state.activeBotSessionId = null;
+          saveState();
+          if (getCurrentUser()) oldIds.forEach((id) => spiciApi(`/api/agent/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {}));
+          showToast('Chat history cleared');
+          renderProfileSettingsModal();
+          return;
+        }
+        if (t.closest('#ps-clear-all-storage-btn')) {
+          pendingBotMedia = null;
+          state.botHistorySearch = '';
+          state.botSettingsSearch = '';
+          try {
+            Object.keys(localStorage).forEach((k) => {
+              if (k !== STORAGE_KEY) localStorage.removeItem(k);
+            });
+          } catch (_) {}
+          saveState();
+          showToast('All local cache & web storage cleared!');
+          renderProfileSettingsModal();
+          return;
+        }
+        if (t.closest('#ps-troubleshoot-btn')) {
+          showToast('Refreshing live connection...');
+          syncFromBackend({ fromRealtime: true });
+          return;
+        }
+        if (t.closest('#ps-logout-btn')) {
+          closeModal('profile-settings-modal');
+          logoutCurrentUser();
+          return;
         }
         const sToggleBtn = t.closest('[data-setting-toggle]');
         if (sToggleBtn) {
@@ -5889,7 +6713,7 @@
         if (t.closest('#bot-auto-speak-btn')) { state.aiConfig.autoSpeak = !state.aiConfig.autoSpeak; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
         const botLangBtn = t.closest('[data-bot-lang]');
         if (botLangBtn) { state.aiConfig.voiceLang = botLangBtn.dataset.botLang; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
-        if (t.closest('#bot-voice-btn')) { toggleBotVoice(false); return; }
+        if (t.closest('#bot-voice-btn')) { toggleBotVoice(true); return; }
         if (t.closest('#bot-live-voice-btn')) { if (spiciVoiceMode) stopSpiciVoiceMode(); else startSpiciVoiceMode(); return; }
         if (t.closest('#bot-voice-mode-mic-btn')) { toggleBotVoice(true); return; }
         if (t.closest('#bot-voice-mode-test-btn') || t.closest('#bot-settings-voice-test-btn')) {
@@ -6105,6 +6929,22 @@
           saveState();
           return;
         }
+        if (e.target.id === 'ps-app-lang-search') {
+          profileSettingsState.appLangQuery = e.target.value || '';
+          const cur = e.target.selectionStart || profileSettingsState.appLangQuery.length;
+          renderProfileSettingsModal();
+          const el = document.getElementById('ps-app-lang-search');
+          if (el) { el.focus(); try { el.setSelectionRange(cur, cur); } catch (_) {} }
+          return;
+        }
+        if (e.target.id === 'ps-content-lang-search') {
+          profileSettingsState.contentLangQuery = e.target.value || '';
+          const cur = e.target.selectionStart || profileSettingsState.contentLangQuery.length;
+          renderProfileSettingsModal();
+          const el = document.getElementById('ps-content-lang-search');
+          if (el) { el.focus(); try { el.setSelectionRange(cur, cur); } catch (_) {} }
+          return;
+        }
         if (e.target.id === 'bot-set-voice-speed') {
           if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
           state.spiciSettings.behavior.voiceSpeed = Number(e.target.value) || 1.03;
@@ -6116,6 +6956,14 @@
 
       document.addEventListener('change', (e) => {
         if (!e.target) return;
+        const prefKey = e.target.dataset && e.target.dataset.prefSelect;
+        if (prefKey) {
+          const prefs = getProfilePrefs();
+          prefs[prefKey] = e.target.value;
+          saveState();
+          showToast('Preference saved');
+          return;
+        }
         if (e.target.id === 'bot-model-select') {
           state.aiConfig.modelMode = e.target.value || 'auto';
           saveState();
@@ -6694,6 +7542,58 @@
               saveState(); showToast('Answer published to Community Archive!'); renderAll();
             })
             .catch((err) => showToast(err.message || 'Failed to publish answer.', 'error'));
+          return;
+        }
+
+        const pwChangeForm = e.target.closest('#ps-change-password-form');
+        if (pwChangeForm) {
+          e.preventDefault();
+          const curPw = (document.getElementById('ps-cur-pw')?.value || '');
+          const newPw = (document.getElementById('ps-new-pw')?.value || '');
+          const confPw = (document.getElementById('ps-confirm-pw')?.value || '');
+          if (newPw.length < 8) { showToast('New password must be at least 8 characters.', 'error'); return; }
+          if (newPw !== confPw) { showToast('New passwords do not match.', 'error'); return; }
+          spiciApi('/api/auth/change-password', { method: 'PUT', body: { currentPassword: curPw, newPassword: newPw } })
+            .then((d) => {
+              pwChangeForm.reset();
+              showToast(d.message || 'Password updated!');
+            })
+            .catch((err) => showToast(err.message || 'Could not change password.', 'error'));
+          return;
+        }
+        const chatPassForm = e.target.closest('#ps-chat-passcode-form');
+        if (chatPassForm) {
+          e.preventDefault();
+          const code = (document.getElementById('ps-chat-passcode-input')?.value || '').trim();
+          if (!/^\d{4,6}$/.test(code)) { showToast('Enter a 4 to 6 digit passcode.', 'error'); return; }
+          const prefs = getProfilePrefs();
+          prefs.chatPasscode = code;
+          saveState();
+          chatPassForm.reset();
+          showToast('Chat passcode saved!');
+          renderProfileSettingsModal();
+          return;
+        }
+        const storyForm = e.target.closest('.story-comment-form');
+        if (storyForm) {
+          e.preventDefault();
+          const me = requireAuth('comment'); if (!me) return;
+          const inp = storyForm.querySelector('input');
+          const txt = inp.value.trim(); if (!txt) return;
+          const flag = checkContentSafety(txt); if (flag) { showToast(flag, 'error'); return; }
+          const kind = storyForm.dataset.storyKind === 'highlight' ? 'highlight' : 'story';
+          const sid = storyForm.dataset.storyId;
+          const endpoint = kind === 'highlight'
+            ? `/api/highlights/${encodeURIComponent(sid)}/comment`
+            : `/api/stories/${encodeURIComponent(sid)}/comment`;
+          spiciApi(endpoint, { method: 'POST', body: { text: txt } })
+            .then((data) => {
+              applyServerSnapshot(data.state);
+              inp.value = '';
+              saveState();
+              openStoryOrHighlightModal(kind, sid, false);
+            })
+            .catch((err) => showToast(err.message || 'Failed to add comment.', 'error'));
           return;
         }
 
@@ -8033,8 +8933,6 @@
       });
       on('app-search-input', 'input', (e) => {
         state.searchQuery = e.target.value;
-        if (state.searchQuery.trim() && state.searchTab === 'explore') state.searchTab = 'posts';
-        else if (!state.searchQuery.trim() && state.searchTab === 'posts') state.searchTab = 'explore';
         renderSearch();
         if (window.lucide) window.lucide.createIcons();
       });

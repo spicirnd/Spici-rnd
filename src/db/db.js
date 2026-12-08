@@ -90,23 +90,25 @@ db.exec(`
   );
 
   CREATE TABLE IF NOT EXISTS stories (
-    id         TEXT PRIMARY KEY,
-    user_id    TEXT NOT NULL,
-    tag        TEXT DEFAULT 'Spirituality',
-    text       TEXT NOT NULL,
-    image      TEXT DEFAULT '',
-    time_label TEXT DEFAULT 'Just now',
-    created_ts INTEGER DEFAULT 0
+    id            TEXT PRIMARY KEY,
+    user_id       TEXT NOT NULL,
+    tag           TEXT DEFAULT 'Spirituality',
+    text          TEXT NOT NULL,
+    image         TEXT DEFAULT '',
+    time_label    TEXT DEFAULT 'Just now',
+    comments_json TEXT DEFAULT '[]',
+    created_ts    INTEGER DEFAULT 0
   );
 
   CREATE TABLE IF NOT EXISTS highlights (
-    id         TEXT PRIMARY KEY,
-    user_id    TEXT DEFAULT 'global',
-    title      TEXT NOT NULL,
-    tag        TEXT DEFAULT 'Highlight',
-    text       TEXT NOT NULL,
-    image      TEXT DEFAULT '',
-    created_ts INTEGER DEFAULT 0
+    id            TEXT PRIMARY KEY,
+    user_id       TEXT DEFAULT 'global',
+    title         TEXT NOT NULL,
+    tag           TEXT DEFAULT 'Highlight',
+    text          TEXT NOT NULL,
+    image         TEXT DEFAULT '',
+    comments_json TEXT DEFAULT '[]',
+    created_ts    INTEGER DEFAULT 0
   );
 
   CREATE TABLE IF NOT EXISTS drafts (
@@ -369,10 +371,26 @@ ensureColumn('users', 'followers_json', "TEXT DEFAULT '[]'");
 ensureColumn('posts', 'archived', 'INTEGER DEFAULT 0');
 ensureColumn('reels', 'edited', 'INTEGER DEFAULT 0');
 ensureColumn('reels', 'saved_by_json', "TEXT DEFAULT '[]'");
+ensureColumn('stories', 'comments_json', "TEXT DEFAULT '[]'");
+ensureColumn('highlights', 'comments_json', "TEXT DEFAULT '[]'");
 ensureColumn('login_history', 'action', "TEXT DEFAULT 'login'");
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 const REMOVED_VISUAL_KEYS = new Set(['visual:lotus', 'visual:mandala', 'visual:observatory']);
+
+/** Removes a comment from a JSON-backed comments column if actor owns the comment, item, or is admin. */
+function removeJsonComment(table, ownerCol, itemId, commentId, actorId, isAdmin = false) {
+  const row = db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(itemId);
+  if (!row) return { status: 'not_found' };
+  const comments = parseJson(row.comments_json, []);
+  const target = comments.find((c) => c && c.id === commentId);
+  if (!target) return { status: 'not_found' };
+  const canDelete = isAdmin || row[ownerCol] === actorId || target.authorId === actorId;
+  if (!canDelete) return { status: 'forbidden' };
+  const next = comments.filter((c) => c && c.id !== commentId);
+  db.prepare(`UPDATE ${table} SET comments_json = ? WHERE id = ?`).run(JSON.stringify(next), itemId);
+  return { status: 'ok', comments: next };
+}
 function cleanLegacyVisual(img) {
   const s = String(img || '').trim();
   return REMOVED_VISUAL_KEYS.has(s) ? '' : s;
@@ -913,7 +931,8 @@ const sqliteApi = {
       tag: s.tag,
       text: s.text,
       image: cleanLegacyVisual(s.image),
-      time: s.time_label
+      time: s.time_label,
+      comments: parseJson(s.comments_json, [])
     }));
 
     const highlights = db.prepare('SELECT * FROM highlights ORDER BY created_ts DESC')
@@ -924,7 +943,8 @@ const sqliteApi = {
         title: h.title,
         tag: h.tag,
         text: h.text,
-        image: cleanLegacyVisual(h.image)
+        image: cleanLegacyVisual(h.image),
+        comments: parseJson(h.comments_json, [])
       }));
 
     const drafts = currentUserUuid
@@ -1110,6 +1130,9 @@ const sqliteApi = {
     }
     return comments;
   },
+  deletePostComment(postId, commentId, actorId, isAdmin = false) {
+    return removeJsonComment('posts', 'author_id', postId, commentId, actorId, isAdmin);
+  },
 
   // Drafts
   createDraft(d) {
@@ -1182,15 +1205,54 @@ const sqliteApi = {
     db.prepare('UPDATE reels SET comments_json = ? WHERE id = ?').run(JSON.stringify(comments), reelId);
     return comments;
   },
+  deleteReelComment(reelId, commentId, actorId, isAdmin = false) {
+    return removeJsonComment('reels', 'author_id', reelId, commentId, actorId, isAdmin);
+  },
 
   // Stories & Highlights
   createStory(s) {
-    db.prepare('INSERT INTO stories (id, user_id, tag, text, image, time_label, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(s.id || 'st-' + Date.now(), s.userId, s.tag, s.text, s.image || '', s.time || 'Just now', Date.now());
+    db.prepare('INSERT INTO stories (id, user_id, tag, text, image, time_label, comments_json, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(s.id || 'st-' + Date.now(), s.userId, s.tag, s.text, s.image || '', s.time || 'Just now', '[]', Date.now());
+  },
+  deleteStory(storyId, actorId, isAdmin = false) {
+    const row = db.prepare('SELECT * FROM stories WHERE id = ?').get(storyId);
+    if (!row) return false;
+    if (!isAdmin && row.user_id !== actorId) return false;
+    db.prepare('DELETE FROM stories WHERE id = ?').run(storyId);
+    return true;
+  },
+  commentStory(storyId, comment) {
+    const row = db.prepare('SELECT * FROM stories WHERE id = ?').get(storyId);
+    if (!row) return null;
+    const comments = parseJson(row.comments_json, []);
+    comments.push(comment);
+    db.prepare('UPDATE stories SET comments_json = ? WHERE id = ?').run(JSON.stringify(comments), storyId);
+    return comments;
+  },
+  deleteStoryComment(storyId, commentId, actorId, isAdmin = false) {
+    return removeJsonComment('stories', 'user_id', storyId, commentId, actorId, isAdmin);
   },
   createHighlight(h) {
-    db.prepare('INSERT INTO highlights (id, user_id, title, tag, text, image, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(h.id || 'hl-' + Date.now(), h.userId || 'global', h.title, h.tag, h.text, h.image || '', Date.now());
+    db.prepare('INSERT INTO highlights (id, user_id, title, tag, text, image, comments_json, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(h.id || 'hl-' + Date.now(), h.userId || 'global', h.title, h.tag, h.text, h.image || '', '[]', Date.now());
+  },
+  deleteHighlight(highlightId, actorId, isAdmin = false) {
+    const row = db.prepare('SELECT * FROM highlights WHERE id = ?').get(highlightId);
+    if (!row) return false;
+    if (!isAdmin && row.user_id !== actorId) return false;
+    db.prepare('DELETE FROM highlights WHERE id = ?').run(highlightId);
+    return true;
+  },
+  commentHighlight(highlightId, comment) {
+    const row = db.prepare('SELECT * FROM highlights WHERE id = ?').get(highlightId);
+    if (!row) return null;
+    const comments = parseJson(row.comments_json, []);
+    comments.push(comment);
+    db.prepare('UPDATE highlights SET comments_json = ? WHERE id = ?').run(JSON.stringify(comments), highlightId);
+    return comments;
+  },
+  deleteHighlightComment(highlightId, commentId, actorId, isAdmin = false) {
+    return removeJsonComment('highlights', 'user_id', highlightId, commentId, actorId, isAdmin);
   },
 
   // Notifications & DMs

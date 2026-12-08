@@ -947,6 +947,20 @@ router.post('/posts/:id/comment', requireAuth, async (req, res) => {
   }
 });
 
+router.delete('/posts/:id/comments/:commentId', requireAuth, async (req, res) => {
+  try {
+    const isAdmin = req.currentUser.role === 'founder' || req.currentUser.role === 'admin';
+    const result = await db.deletePostComment(req.params.id, req.params.commentId, req.currentUser.uuid, isAdmin);
+    if (result.status === 'not_found') return res.status(404).json({ success: false, error: 'Comment not found.' });
+    if (result.status === 'forbidden') return res.status(403).json({ success: false, error: 'You can only delete your own comments.' });
+    realtime.broadcast('sync', { event: 'post_comment_deleted', postId: req.params.id });
+    return await sendSnapshot(res, req.currentUser.uuid, { comments: result.comments });
+  } catch (err) {
+    console.error('Delete post comment error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to delete comment.' });
+  }
+});
+
 router.post('/posts/:id/report', requireAuth, async (req, res) => {
   try {
     await db.reportPost(req.params.id, req.currentUser.uuid);
@@ -1107,6 +1121,20 @@ router.post('/reels/:id/comment', requireAuth, async (req, res) => {
   }
 });
 
+router.delete('/reels/:id/comments/:commentId', requireAuth, async (req, res) => {
+  try {
+    const isAdmin = req.currentUser.role === 'founder' || req.currentUser.role === 'admin';
+    const result = await db.deleteReelComment(req.params.id, req.params.commentId, req.currentUser.uuid, isAdmin);
+    if (result.status === 'not_found') return res.status(404).json({ success: false, error: 'Comment not found.' });
+    if (result.status === 'forbidden') return res.status(403).json({ success: false, error: 'You can only delete your own comments.' });
+    realtime.broadcast('sync', { event: 'reel_comment_deleted', reelId: req.params.id });
+    return await sendSnapshot(res, req.currentUser.uuid, { comments: result.comments });
+  } catch (err) {
+    console.error('Delete reel comment error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to delete reel comment.' });
+  }
+});
+
 // ── Stories & Highlights ────────────────────────────────────────────────────
 router.post('/stories', requireAuth, async (req, res) => {
   try {
@@ -1129,6 +1157,52 @@ router.post('/stories', requireAuth, async (req, res) => {
   }
 });
 
+router.delete('/stories/:id', requireAuth, async (req, res) => {
+  try {
+    const isAdmin = req.currentUser.role === 'founder' || req.currentUser.role === 'admin';
+    const ok = await db.deleteStory(req.params.id, req.currentUser.uuid, isAdmin);
+    if (!ok) return res.status(403).json({ success: false, error: 'You can only delete your own story.' });
+    realtime.broadcast('sync', { event: 'story_deleted', storyId: req.params.id });
+    return await sendSnapshot(res, req.currentUser.uuid);
+  } catch (err) {
+    console.error('Delete story error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to delete story.' });
+  }
+});
+
+router.post('/stories/:id/comment', requireAuth, async (req, res) => {
+  try {
+    const text = String(req.body.text || '').trim();
+    if (!text) return res.status(400).json({ success: false, error: 'Comment text is required.' });
+    const comments = await db.commentStory(req.params.id, {
+      id: 'sc-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+      authorId: req.currentUser.uuid,
+      text,
+      time: 'Just now'
+    });
+    if (!comments) return res.status(404).json({ success: false, error: 'Story not found.' });
+    realtime.broadcast('sync', { event: 'story_commented', storyId: req.params.id });
+    return await sendSnapshot(res, req.currentUser.uuid, { comments }, 201);
+  } catch (err) {
+    console.error('Comment story error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to add story comment.' });
+  }
+});
+
+router.delete('/stories/:id/comments/:commentId', requireAuth, async (req, res) => {
+  try {
+    const isAdmin = req.currentUser.role === 'founder' || req.currentUser.role === 'admin';
+    const result = await db.deleteStoryComment(req.params.id, req.params.commentId, req.currentUser.uuid, isAdmin);
+    if (result.status === 'not_found') return res.status(404).json({ success: false, error: 'Comment not found.' });
+    if (result.status === 'forbidden') return res.status(403).json({ success: false, error: 'You can only delete your own comments.' });
+    realtime.broadcast('sync', { event: 'story_comment_deleted', storyId: req.params.id });
+    return await sendSnapshot(res, req.currentUser.uuid, { comments: result.comments });
+  } catch (err) {
+    console.error('Delete story comment error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to delete story comment.' });
+  }
+});
+
 router.post('/highlights', requireAuth, async (req, res) => {
   try {
     const title = String(req.body.title || '').trim();
@@ -1148,6 +1222,52 @@ router.post('/highlights', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('Create highlight error:', err);
     return res.status(500).json({ success: false, error: 'Failed to create highlight.' });
+  }
+});
+
+router.delete('/highlights/:id', requireAuth, async (req, res) => {
+  try {
+    const isAdmin = req.currentUser.role === 'founder' || req.currentUser.role === 'admin';
+    const ok = await db.deleteHighlight(req.params.id, req.currentUser.uuid, isAdmin);
+    if (!ok) return res.status(403).json({ success: false, error: 'You can only delete your own highlight.' });
+    realtime.broadcast('sync', { event: 'highlight_deleted', highlightId: req.params.id });
+    return await sendSnapshot(res, req.currentUser.uuid);
+  } catch (err) {
+    console.error('Delete highlight error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to delete highlight.' });
+  }
+});
+
+router.post('/highlights/:id/comment', requireAuth, async (req, res) => {
+  try {
+    const text = String(req.body.text || '').trim();
+    if (!text) return res.status(400).json({ success: false, error: 'Comment text is required.' });
+    const comments = await db.commentHighlight(req.params.id, {
+      id: 'hc-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+      authorId: req.currentUser.uuid,
+      text,
+      time: 'Just now'
+    });
+    if (!comments) return res.status(404).json({ success: false, error: 'Highlight not found.' });
+    realtime.broadcast('sync', { event: 'highlight_commented', highlightId: req.params.id });
+    return await sendSnapshot(res, req.currentUser.uuid, { comments }, 201);
+  } catch (err) {
+    console.error('Comment highlight error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to add highlight comment.' });
+  }
+});
+
+router.delete('/highlights/:id/comments/:commentId', requireAuth, async (req, res) => {
+  try {
+    const isAdmin = req.currentUser.role === 'founder' || req.currentUser.role === 'admin';
+    const result = await db.deleteHighlightComment(req.params.id, req.params.commentId, req.currentUser.uuid, isAdmin);
+    if (result.status === 'not_found') return res.status(404).json({ success: false, error: 'Comment not found.' });
+    if (result.status === 'forbidden') return res.status(403).json({ success: false, error: 'You can only delete your own comments.' });
+    realtime.broadcast('sync', { event: 'highlight_comment_deleted', highlightId: req.params.id });
+    return await sendSnapshot(res, req.currentUser.uuid, { comments: result.comments });
+  } catch (err) {
+    console.error('Delete highlight comment error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to delete highlight comment.' });
   }
 });
 

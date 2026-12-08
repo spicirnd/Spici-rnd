@@ -225,6 +225,7 @@
     :root:not(.dark) textarea::placeholder { color: #64748b !important; }
 
     :root:not(.dark) #reel-stage .text-white,
+    :root:not(.dark) #app-view-reels .text-white,
     :root:not(.dark) #story-modal .text-white,
     :root:not(.dark) .photo-overlay-dark .text-white,
     :root:not(.dark) .photo-overlay-dark h1,
@@ -245,6 +246,57 @@
     }
     #reel-stage .text-amber-300,
     #story-modal .text-amber-300 { color: #F5B041 !important; }
+    :root:not(.dark) #story-modal .comment-options-dropdown,
+    :root:not(.dark) #reel-comments-modal .comment-options-dropdown {
+      background-color: #0f172a !important;
+      border-color: rgba(255, 255, 255, 0.16) !important;
+    }
+    :root:not(.dark) #story-modal .comment-options-dropdown .text-rose-400,
+    :root:not(.dark) #reel-comments-modal .comment-options-dropdown .text-rose-400 {
+      color: #fb7185 !important;
+    }
+    .spici-media-badge {
+      background: rgba(15, 23, 42, 0.75) !important;
+      color: #ffffff !important;
+    }
+    .reels-header-feed-btn {
+      background: rgba(15, 23, 42, 0.82) !important;
+      color: #ffffff !important;
+      border-color: rgba(255, 255, 255, 0.38) !important;
+    }
+    .reels-header-feed-btn:hover {
+      background: rgba(15, 23, 42, 0.96) !important;
+      color: #ffffff !important;
+    }
+    html.spici-accent-blue {
+      --spici-accent: #0284c7;
+      --spici-accent-soft: rgba(2, 132, 199, 0.14);
+    }
+    html.spici-accent-black {
+      --spici-accent: #0f172a;
+      --spici-accent-soft: rgba(15, 23, 42, 0.14);
+    }
+    html.spici-accent-blue button[data-open-create-menu],
+    html.spici-accent-blue #open-create-menu-btn,
+    html.spici-accent-blue #feed-open-create-menu-btn {
+      background: #0284c7 !important;
+      color: #ffffff !important;
+      border-color: #0284c7 !important;
+    }
+    html.spici-accent-black button[data-open-create-menu],
+    html.spici-accent-black #open-create-menu-btn,
+    html.spici-accent-black #feed-open-create-menu-btn {
+      background: #0f172a !important;
+      color: #ffffff !important;
+      border-color: #334155 !important;
+    }
+    html.dark.spici-accent-black button[data-open-create-menu],
+    html.dark.spici-accent-black #open-create-menu-btn,
+    html.dark.spici-accent-black #feed-open-create-menu-btn {
+      background: #18181b !important;
+      color: #ffffff !important;
+      border-color: rgba(255, 255, 255, 0.25) !important;
+    }
 
     #header-user-btn,
     #mobile-open-app-btn {

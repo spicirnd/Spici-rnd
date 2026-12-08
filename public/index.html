@@ -434,12 +434,30 @@
 
           <!-- APP VIEW 1: FEED -->
           <div id="app-view-feed" class="app-view fade-in space-y-4">
-            <!-- Logged-in Only Home Quick Icons (New Post + Notifications + Messages) -->
+            <!-- Logged-in Only Home Quick Bar (Spici Avatar Logo + Create + Notifications + Messages) -->
             <div id="feed-auth-quick-actions" class="hidden flex items-center justify-between gap-2 px-1">
-              <span class="text-sm font-bold text-white">Home Feed</span>
-              <div class="flex items-center gap-2">
-                <button type="button" data-create-action="post" title="Share a new Spirituality or Science post" class="inline-flex h-8 items-center gap-1 rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-3 text-xs font-bold text-slate-950 transition hover:brightness-110">
-                  <i data-lucide="plus" class="h-3.5 w-3.5"></i><span>New Post</span>
+              <div class="flex items-center gap-2 min-w-0">
+                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white shadow-sm" title="Spici">
+                  <svg viewBox="0 0 64 64" class="h-7 w-7" role="img" aria-label="Spici Avatar Logo">
+                    <defs>
+                      <linearGradient id="spiciHomeAvatarGrad" x1="0" y1="1" x2="1" y2="0">
+                        <stop offset="0%" stop-color="#d97706"/>
+                        <stop offset="52%" stop-color="#0284c7"/>
+                        <stop offset="100%" stop-color="#7c3aed"/>
+                      </linearGradient>
+                    </defs>
+                    <circle cx="32" cy="32" r="30" fill="#ffffff"/>
+                    <text x="10" y="45" font-family="Georgia, serif" font-weight="800" font-size="35" fill="#0f172a">S</text>
+                    <line x1="33" y1="50" x2="49" y2="14" stroke="url(#spiciHomeAvatarGrad)" stroke-width="4.8" stroke-linecap="round"/>
+                    <circle cx="52" cy="46" r="4.2" fill="#0f172a"/>
+                  </svg>
+                </div>
+                <span class="hidden sm:inline font-sans text-xs font-extrabold tracking-widest text-white">SPICI</span>
+              </div>
+              <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <button type="button" id="feed-open-create-menu-btn" data-open-create-menu="true" title="Create Post, Reel, Story, Highlights, Go Live" class="inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-3 text-xs font-bold text-slate-950 transition hover:brightness-110">
+                  <i data-lucide="plus" class="h-4 w-4"></i>
+                  <span>Create</span>
                 </button>
                 <button type="button" id="open-notifications-btn" title="Notifications &amp; Follow Backs" class="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-[#0B1020] text-slate-200 transition hover:border-amber-400/60">
                   <i data-lucide="bell" class="h-3.5 w-3.5"></i>
@@ -469,17 +487,8 @@
               </div>
               <div class="flex items-center justify-between gap-2 px-1">
                 <span id="feed-live-date-title" class="text-xs font-bold text-amber-300">Today's Live Feed</span>
+                <span id="feed-post-count" class="text-[11px] text-slate-500"></span>
               </div>
-            </div>
-
-            <!-- Chronological / Mindful Digest Filter -->
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="inline-flex rounded-full bg-[#0B1020] p-1 border border-white/[0.07]">
-                <button type="button" data-feed-filter="all" class="feed-filter-btn rounded-full bg-white/10 px-3 py-1 text-xs font-bold text-white">All</button>
-                <button type="button" data-feed-filter="digest" class="feed-filter-btn rounded-full px-3 py-1 text-xs font-medium text-slate-400">Mindful Digest</button>
-                <button type="button" data-feed-filter="following" class="feed-filter-btn rounded-full px-3 py-1 text-xs font-medium text-slate-400">Following</button>
-              </div>
-              <span id="feed-post-count" class="text-[11px] text-slate-500"></span>
             </div>
 
             <div id="feed-posts-list" class="space-y-4"></div>
@@ -491,12 +500,12 @@
             </div>
           </div>
 
-          <!-- APP VIEW 2: SEARCH & EXPLORE -->
+          <!-- APP VIEW 2: SEARCH (All-Time Posts & Reels) -->
           <div id="app-view-search" class="app-view hidden fade-in space-y-4">
             <div class="surface rounded-3xl p-4 space-y-3">
               <div class="relative">
                 <i data-lucide="search" class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"></i>
-                <input id="app-search-input" type="text" placeholder="Search accounts, posts, or #hashtags..." class="w-full rounded-full border border-white/10 bg-[#05070E] py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
+                <input id="app-search-input" type="text" placeholder="Search all-time posts, reels, or #hashtags..." class="w-full rounded-full border border-white/10 bg-[#05070E] py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
               </div>
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex flex-wrap gap-1.5">
@@ -505,69 +514,18 @@
                   <button type="button" data-search-tag="meditation" class="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 text-[11px] text-slate-300">#meditation</button>
                   <button type="button" data-search-tag="quantum" class="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 text-[11px] text-slate-300">#quantum</button>
                 </div>
-                <div class="inline-flex rounded-full bg-[#05070E] p-0.5 border border-white/10">
-                  <button type="button" data-search-tab="explore" class="search-tab-btn rounded-full bg-white/10 px-3 py-1 text-[11px] font-bold text-white">Explore</button>
-                  <button type="button" data-search-tab="people" class="search-tab-btn rounded-full px-3 py-1 text-[11px] font-medium text-slate-400">Accounts</button>
-                  <button type="button" data-search-tab="posts" class="search-tab-btn rounded-full px-3 py-1 text-[11px] font-medium text-slate-400">Posts</button>
-                </div>
-              </div>
-              <!-- Mood Filter -->
-              <div class="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
-                <span class="text-slate-400">Mood:</span>
-                <button type="button" data-search-mood="All" class="search-mood-btn rounded-full bg-white/10 px-2.5 py-0.5 font-bold text-white">All</button>
-                <button type="button" data-search-mood="Peaceful" class="search-mood-btn rounded-full px-2.5 py-0.5 text-slate-400">Peaceful</button>
-                <button type="button" data-search-mood="Curious" class="search-mood-btn rounded-full px-2.5 py-0.5 text-slate-400">Curious</button>
-                <button type="button" data-search-mood="Breakthrough" class="search-mood-btn rounded-full px-2.5 py-0.5 text-slate-400">Breakthrough</button>
-                <button type="button" data-search-mood="Inspired" class="search-mood-btn rounded-full px-2.5 py-0.5 text-slate-400">Inspired</button>
+                <span id="search-results-count" class="text-[11px] text-slate-400"></span>
               </div>
             </div>
 
-            <!-- Explore Content Inside Search -->
-            <div id="explore-inside-search" class="space-y-4">
-              <div class="surface rounded-3xl p-4 space-y-3">
-                <div class="flex items-center justify-between">
-                  <h2 class="font-display text-base font-bold text-white">Explore &amp; Weekly Shelves</h2>
-                  <span class="text-[10px] uppercase tracking-wider text-cyan-300">Curated</span>
-                </div>
-                <div id="explore-filters" class="flex flex-wrap gap-1.5">
-                  <button type="button" data-explore-cat="All" class="explore-cat-btn rounded-full bg-amber-400 px-3 py-1 text-xs font-bold text-slate-950">All</button>
-                  <button type="button" data-explore-cat="Spirituality" class="explore-cat-btn rounded-full border border-white/10 px-3 py-1 text-xs font-medium text-slate-300">Spirituality</button>
-                  <button type="button" data-explore-cat="Science" class="explore-cat-btn rounded-full border border-white/10 px-3 py-1 text-xs font-medium text-slate-300">Science</button>
-                </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                  <button type="button" data-shelf-tag="meditation" class="rounded-2xl border border-amber-400/20 bg-amber-400/10 p-3 text-left transition hover:border-amber-400/60">
-                    <p class="text-xs font-bold text-amber-300">Meditation Logs</p>
-                    <p class="text-[10px] text-slate-400">Silence &amp; breath trials</p>
-                  </button>
-                  <button type="button" data-shelf-tag="quantum" class="rounded-2xl border border-cyan-400/20 bg-cyan-400/10 p-3 text-left transition hover:border-cyan-400/60">
-                    <p class="text-xs font-bold text-cyan-300">Quantum &amp; Cosmos</p>
-                    <p class="text-[10px] text-slate-400">Physics &amp; starlight</p>
-                  </button>
-                  <button type="button" data-shelf-tag="ai" class="rounded-2xl border border-violet-400/20 bg-violet-400/10 p-3 text-left transition hover:border-violet-400/60">
-                    <p class="text-xs font-bold text-violet-300">AI &amp; Consciousness</p>
-                    <p class="text-[10px] text-slate-400">Mind &amp; machine inquiry</p>
-                  </button>
-                  <button type="button" data-shelf-tag="SundaySpiciPrompt" class="rounded-2xl border border-emerald-400/20 bg-emerald-400/10 p-3 text-left transition hover:border-emerald-400/60">
-                    <p class="text-xs font-bold text-emerald-300">Student Breakthroughs</p>
-                    <p class="text-[10px] text-slate-400">Weekly learner notes</p>
-                  </button>
-                </div>
-              </div>
-              <div id="explore-grid" class="grid grid-cols-1 gap-3.5 sm:grid-cols-2"></div>
-              <div class="surface rounded-3xl p-4 space-y-3">
-                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">People to Follow</h3>
-                <div id="explore-people-list" class="space-y-2.5"></div>
-              </div>
-            </div>
-
-            <div id="search-results-container" class="hidden space-y-3"></div>
+            <div id="search-results-container" class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3.5"></div>
           </div>
 
           <!-- APP VIEW 4: REELS -->
           <div id="app-view-reels" class="app-view hidden fade-in">
             <div class="reel-fullscreen-shell relative mx-auto flex w-full max-w-md flex-col overflow-hidden rounded-[2rem] border border-white/15 bg-black shadow-2xl">
               <div class="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 bg-gradient-to-b from-black/75 via-black/35 to-transparent px-4 py-3">
-                <button type="button" data-app-tab="feed" class="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-white/25 bg-black/55 px-3 py-1 text-[11px] font-semibold text-white backdrop-blur hover:bg-black/80">
+                <button type="button" data-app-tab="feed" class="reels-header-feed-btn pointer-events-auto inline-flex items-center gap-1 rounded-full border border-white/35 bg-slate-900/80 px-3 py-1 text-[11px] font-semibold text-white backdrop-blur hover:bg-slate-900">
                   <i data-lucide="arrow-left" class="h-3.5 w-3.5"></i><span>Feed</span>
                 </button>
                 <span class="font-display text-sm font-bold text-white drop-shadow">Reels</span>
@@ -742,6 +700,22 @@
     </div>
   </div>
 
+  <!-- Profile Settings & Resources Modal (10-Section Responsive Drawer) -->
+  <div id="profile-settings-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2 sm:p-4 backdrop-blur-sm">
+    <div class="surface flex h-[88vh] max-h-[760px] w-full max-w-4xl flex-col overflow-hidden rounded-3xl shadow-2xl">
+      <div class="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3 sm:px-5">
+        <div class="flex items-center gap-2 min-w-0">
+          <button type="button" id="profile-settings-mobile-back" class="hidden md:hidden inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-[#05070E] text-slate-200" aria-label="Back to settings menu">
+            <i data-lucide="arrow-left" class="h-4 w-4"></i>
+          </button>
+          <h3 id="profile-settings-modal-title" class="font-display truncate text-base font-bold text-white">Settings &amp; Activity</h3>
+        </div>
+        <button type="button" data-close-modal="profile-settings-modal" class="rounded-full p-1.5 text-slate-400 hover:bg-white/10 hover:text-white" aria-label="Close"><i data-lucide="x" class="h-5 w-5"></i></button>
+      </div>
+      <div id="profile-settings-modal-body" class="flex-1 min-h-0 overflow-hidden"></div>
+    </div>
+  </div>
+
   <!-- Policy / Code of Inquiry Modal -->
   <div id="policy-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
     <div class="surface max-h-[86vh] w-full max-w-lg overflow-y-auto rounded-3xl p-6 space-y-4">
@@ -846,24 +820,35 @@
     </div>
   </div>
 
-  <!-- Story Modal -->
-  <div id="story-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-md">
-    <div class="relative w-full max-w-sm overflow-hidden rounded-3xl border border-white/15 bg-[#090E1B]">
-      <img id="story-modal-img" src="" alt="Story" class="h-[430px] w-full object-cover opacity-70" />
-      <div class="absolute inset-0 bg-gradient-to-t from-[#04060C] via-[#04060C]/30 to-[#04060C]/70 p-5 flex flex-col justify-between">
-        <div class="flex items-center justify-between">
-          <div class="flex items-center gap-2.5">
-            <div id="story-modal-avatar" class="flex h-8 w-8 items-center justify-center rounded-full bg-amber-400 text-xs font-bold text-slate-950">VS</div>
-            <div>
-              <p id="story-modal-author" class="text-xs font-bold text-white"></p>
-              <p id="story-modal-time" class="text-[10px] text-slate-300"></p>
-            </div>
+  <!-- Story & Highlight Modal -->
+  <div id="story-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 sm:p-4 backdrop-blur-md">
+    <div class="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#090E1B] shadow-2xl">
+      <div class="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
+        <div class="flex min-w-0 items-center gap-2.5">
+          <div id="story-modal-avatar" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-amber-400 text-xs font-bold text-slate-950">VS</div>
+          <div class="min-w-0">
+            <p id="story-modal-author" class="truncate text-xs font-bold text-white"></p>
+            <p id="story-modal-time" class="truncate text-[10px] text-slate-300"></p>
           </div>
-          <button type="button" data-close-modal="story-modal" class="rounded-full bg-black/60 p-1.5 text-white"><i data-lucide="x" class="h-4 w-4"></i></button>
         </div>
-        <div class="rounded-2xl bg-black/65 p-4 backdrop-blur-md border border-white/10 space-y-1.5">
-          <span id="story-modal-tag" class="text-[10px] font-bold uppercase tracking-wider text-amber-300"></span>
-          <p id="story-modal-text" class="text-sm text-white"></p>
+        <div class="flex shrink-0 items-center gap-1.5">
+          <div id="story-modal-options-wrap"></div>
+          <button type="button" data-close-modal="story-modal" class="rounded-full border border-white/15 bg-black/50 p-1.5 text-white hover:bg-black/75" aria-label="Close"><i data-lucide="x" class="h-4 w-4"></i></button>
+        </div>
+      </div>
+      <div class="flex-1 overflow-y-auto">
+        <img id="story-modal-img" src="" alt="Story" class="hidden max-h-60 w-full object-cover" />
+        <div class="p-4 space-y-2">
+          <span id="story-modal-tag" class="inline-block text-[10px] font-bold uppercase tracking-wider text-amber-300"></span>
+          <p id="story-modal-text" class="text-sm leading-relaxed text-white whitespace-pre-line"></p>
+        </div>
+        <div class="border-t border-white/10 bg-black/30 p-4 space-y-3">
+          <p id="story-comments-title" class="text-xs font-bold text-slate-200">Comments (0)</p>
+          <div id="story-comments-list" class="max-h-44 space-y-2 overflow-y-auto pr-1"></div>
+          <form id="story-comments-modal-form" class="story-comment-form flex gap-2 pt-1" data-story-kind="" data-story-id="">
+            <input type="text" required placeholder="Add a comment..." class="min-w-0 flex-1 rounded-full border border-white/15 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
+            <button type="submit" class="shrink-0 rounded-full bg-amber-400 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:brightness-110">Post</button>
+          </form>
         </div>
       </div>
     </div>

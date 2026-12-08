@@ -264,23 +264,25 @@ function createPgDb(connectionString) {
       );
 
       CREATE TABLE IF NOT EXISTS stories (
-        id         TEXT PRIMARY KEY,
-        user_id    TEXT NOT NULL,
-        tag        TEXT DEFAULT 'Spirituality',
-        text       TEXT NOT NULL,
-        image      TEXT DEFAULT '',
-        time_label TEXT DEFAULT 'Just now',
-        created_ts BIGINT DEFAULT 0
+        id            TEXT PRIMARY KEY,
+        user_id       TEXT NOT NULL,
+        tag           TEXT DEFAULT 'Spirituality',
+        text          TEXT NOT NULL,
+        image         TEXT DEFAULT '',
+        time_label    TEXT DEFAULT 'Just now',
+        comments_json TEXT DEFAULT '[]',
+        created_ts    BIGINT DEFAULT 0
       );
 
       CREATE TABLE IF NOT EXISTS highlights (
-        id         TEXT PRIMARY KEY,
-        user_id    TEXT DEFAULT 'global',
-        title      TEXT NOT NULL,
-        tag        TEXT DEFAULT 'Highlight',
-        text       TEXT NOT NULL,
-        image      TEXT DEFAULT '',
-        created_ts BIGINT DEFAULT 0
+        id            TEXT PRIMARY KEY,
+        user_id       TEXT DEFAULT 'global',
+        title         TEXT NOT NULL,
+        tag           TEXT DEFAULT 'Highlight',
+        text          TEXT NOT NULL,
+        image         TEXT DEFAULT '',
+        comments_json TEXT DEFAULT '[]',
+        created_ts    BIGINT DEFAULT 0
       );
 
       CREATE TABLE IF NOT EXISTS drafts (
@@ -522,6 +524,8 @@ function createPgDb(connectionString) {
       ALTER TABLE posts ADD COLUMN IF NOT EXISTS archived INTEGER DEFAULT 0;
       ALTER TABLE reels ADD COLUMN IF NOT EXISTS edited INTEGER DEFAULT 0;
       ALTER TABLE reels ADD COLUMN IF NOT EXISTS saved_by_json TEXT DEFAULT '[]';
+      ALTER TABLE stories ADD COLUMN IF NOT EXISTS comments_json TEXT DEFAULT '[]';
+      ALTER TABLE highlights ADD COLUMN IF NOT EXISTS comments_json TEXT DEFAULT '[]';
     `);
   }
 
@@ -748,11 +752,13 @@ function createPgDb(connectionString) {
         }));
 
       const stories = (await query('SELECT * FROM stories ORDER BY created_ts DESC')).rows.map((s) => ({
-        id: s.id, userId: s.user_id, tag: s.tag, text: s.text, image: stripLegacyVisual(s.image), time: s.time_label
+        id: s.id, userId: s.user_id, tag: s.tag, text: s.text, image: stripLegacyVisual(s.image), time: s.time_label,
+        comments: parseJson(s.comments_json, [])
       }));
 
       const highlights = (await query('SELECT * FROM highlights ORDER BY created_ts DESC')).rows.map((h) => ({
-        id: h.id, userId: h.user_id || 'global', title: h.title, tag: h.tag, text: h.text, image: stripLegacyVisual(h.image)
+        id: h.id, userId: h.user_id || 'global', title: h.title, tag: h.tag, text: h.text, image: stripLegacyVisual(h.image),
+        comments: parseJson(h.comments_json, [])
       }));
 
       const drafts = currentUserUuid
@@ -903,6 +909,19 @@ function createPgDb(connectionString) {
       return comments;
     },
 
+    async deletePostComment(postId, commentId, actorId, isAdmin = false) {
+      const r = await query('SELECT * FROM posts WHERE id = $1', [postId]);
+      const row = r.rows[0];
+      if (!row) return { status: 'not_found' };
+      const comments = parseJson(row.comments_json, []);
+      const target = comments.find((c) => c && c.id === commentId);
+      if (!target) return { status: 'not_found' };
+      if (!isAdmin && row.author_id !== actorId && target.authorId !== actorId) return { status: 'forbidden' };
+      const next = comments.filter((c) => c && c.id !== commentId);
+      await query('UPDATE posts SET comments_json = $1 WHERE id = $2', [JSON.stringify(next), postId]);
+      return { status: 'ok', comments: next };
+    },
+
     async createDraft(d) {
       await query(
         'INSERT INTO drafts (id, author_id, category, mood, text, updated_at, created_ts) VALUES ($1,$2,$3,$4,$5,$6,$7)',
@@ -986,18 +1005,95 @@ function createPgDb(connectionString) {
       return comments;
     },
 
+    async deleteReelComment(reelId, commentId, actorId, isAdmin = false) {
+      const r = await query('SELECT * FROM reels WHERE id = $1', [reelId]);
+      const row = r.rows[0];
+      if (!row) return { status: 'not_found' };
+      const comments = parseJson(row.comments_json, []);
+      const target = comments.find((c) => c && c.id === commentId);
+      if (!target) return { status: 'not_found' };
+      if (!isAdmin && row.author_id !== actorId && target.authorId !== actorId) return { status: 'forbidden' };
+      const next = comments.filter((c) => c && c.id !== commentId);
+      await query('UPDATE reels SET comments_json = $1 WHERE id = $2', [JSON.stringify(next), reelId]);
+      return { status: 'ok', comments: next };
+    },
+
     async createStory(s) {
       await query(
-        'INSERT INTO stories (id, user_id, tag, text, image, time_label, created_ts) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-        [s.id || 'st-' + Date.now(), s.userId, s.tag, s.text, s.image || '', s.time || 'Just now', Date.now()]
+        'INSERT INTO stories (id, user_id, tag, text, image, time_label, comments_json, created_ts) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+        [s.id || 'st-' + Date.now(), s.userId, s.tag, s.text, s.image || '', s.time || 'Just now', '[]', Date.now()]
       );
+    },
+
+    async deleteStory(storyId, actorId, isAdmin = false) {
+      const r = await query('SELECT * FROM stories WHERE id = $1', [storyId]);
+      const row = r.rows[0];
+      if (!row) return false;
+      if (!isAdmin && row.user_id !== actorId) return false;
+      await query('DELETE FROM stories WHERE id = $1', [storyId]);
+      return true;
+    },
+
+    async commentStory(storyId, comment) {
+      const r = await query('SELECT * FROM stories WHERE id = $1', [storyId]);
+      const row = r.rows[0];
+      if (!row) return null;
+      const comments = parseJson(row.comments_json, []);
+      comments.push(comment);
+      await query('UPDATE stories SET comments_json = $1 WHERE id = $2', [JSON.stringify(comments), storyId]);
+      return comments;
+    },
+
+    async deleteStoryComment(storyId, commentId, actorId, isAdmin = false) {
+      const r = await query('SELECT * FROM stories WHERE id = $1', [storyId]);
+      const row = r.rows[0];
+      if (!row) return { status: 'not_found' };
+      const comments = parseJson(row.comments_json, []);
+      const target = comments.find((c) => c && c.id === commentId);
+      if (!target) return { status: 'not_found' };
+      if (!isAdmin && row.user_id !== actorId && target.authorId !== actorId) return { status: 'forbidden' };
+      const next = comments.filter((c) => c && c.id !== commentId);
+      await query('UPDATE stories SET comments_json = $1 WHERE id = $2', [JSON.stringify(next), storyId]);
+      return { status: 'ok', comments: next };
     },
 
     async createHighlight(h) {
       await query(
-        'INSERT INTO highlights (id, user_id, title, tag, text, image, created_ts) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-        [h.id || 'hl-' + Date.now(), h.userId || 'global', h.title, h.tag, h.text, h.image || '', Date.now()]
+        'INSERT INTO highlights (id, user_id, title, tag, text, image, comments_json, created_ts) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+        [h.id || 'hl-' + Date.now(), h.userId || 'global', h.title, h.tag, h.text, h.image || '', '[]', Date.now()]
       );
+    },
+
+    async deleteHighlight(highlightId, actorId, isAdmin = false) {
+      const r = await query('SELECT * FROM highlights WHERE id = $1', [highlightId]);
+      const row = r.rows[0];
+      if (!row) return false;
+      if (!isAdmin && row.user_id !== actorId) return false;
+      await query('DELETE FROM highlights WHERE id = $1', [highlightId]);
+      return true;
+    },
+
+    async commentHighlight(highlightId, comment) {
+      const r = await query('SELECT * FROM highlights WHERE id = $1', [highlightId]);
+      const row = r.rows[0];
+      if (!row) return null;
+      const comments = parseJson(row.comments_json, []);
+      comments.push(comment);
+      await query('UPDATE highlights SET comments_json = $1 WHERE id = $2', [JSON.stringify(comments), highlightId]);
+      return comments;
+    },
+
+    async deleteHighlightComment(highlightId, commentId, actorId, isAdmin = false) {
+      const r = await query('SELECT * FROM highlights WHERE id = $1', [highlightId]);
+      const row = r.rows[0];
+      if (!row) return { status: 'not_found' };
+      const comments = parseJson(row.comments_json, []);
+      const target = comments.find((c) => c && c.id === commentId);
+      if (!target) return { status: 'not_found' };
+      if (!isAdmin && row.user_id !== actorId && target.authorId !== actorId) return { status: 'forbidden' };
+      const next = comments.filter((c) => c && c.id !== commentId);
+      await query('UPDATE highlights SET comments_json = $1 WHERE id = $2', [JSON.stringify(next), highlightId]);
+      return { status: 'ok', comments: next };
     },
 
     async markNotificationsRead(userId) {
