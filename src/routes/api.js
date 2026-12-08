@@ -761,6 +761,18 @@ router.get('/agent/workspace/file', requireAuth, async (req, res) => {
   }
 });
 
+router.get('/agent/workspace/download', requireAuth, async (req, res) => {
+  try {
+    const file = await workspace.readFile(req.currentUser.uuid, String(req.query.path || ''));
+    const baseName = String(file.filePath || 'document.md').split('/').pop() || 'document.md';
+    res.setHeader('Content-Disposition', `attachment; filename="${baseName.replace(/"/g, '')}"`);
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    return res.send(file.content);
+  } catch (err) {
+    return res.status(404).json({ success: false, error: err.message });
+  }
+});
+
 router.post('/agent/workspace', requireAuth, async (req, res) => {
   try {
     const resWrite = await workspace.writeFile(req.currentUser.uuid, {

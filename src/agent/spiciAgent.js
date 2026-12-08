@@ -25,18 +25,27 @@ const connectors = require('./connectors');
 const approvals = require('./approvals');
 
 const MODEL_CATALOG = [
-  { id: 'auto', label: 'Auto', badge: 'Adaptive' },
-  { id: 'smooth', label: 'Smooth', badge: 'Fast' },
-  { id: 'medium', label: 'Medium', badge: 'Balanced' },
-  { id: 'extreme', label: 'Extreme', badge: 'Deep' }
+  { id: 'lite', label: 'Flash Lite', badge: 'Fast' },
+  { id: 'flash', label: 'Flash', badge: 'Balanced' },
+  { id: 'pro', label: 'Pro', badge: 'Deep' }
 ];
 
-const DEFAULT_ENV_MODEL = String(process.env.GEMINI_MODEL || '').trim();
+const DEFAULT_ENV_PRO_MODEL = String(process.env.GEMINI_PRO_MODEL || '').trim();
+const DEFAULT_ENV_FLASH_MODEL = String(process.env.GEMINI_FLASH_MODEL || process.env.GEMINI_MODEL || '').trim();
 
-const MODEL_MODE_MAP = {
-  smooth: 'gemini-3.5-flash-lite',
-  medium: 'gemini-3-flash-preview',
-  extreme: 'gemini-3-flash-preview'
+const IMAGE_MODELS = [
+  String(process.env.GEMINI_IMAGE_MODEL || '').trim(),
+  'gemini-2.5-flash-image',
+  'gemini-3.1-flash-image-preview',
+  'gemini-3.1-flash-lite-image',
+  'gemini-3-pro-image-preview',
+  'gemini-3-pro-image'
+].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
+
+const TIER_MODELS = {
+  lite: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-flash-lite-latest', 'gemini-flash-latest'],
+  flash: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest'],
+  pro: ['gemini-3.8-pro', 'gemini-2.5-pro', 'gemini-pro-latest', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest']
 };
 
 function toPublicModelTier(modelName) {
@@ -47,8 +56,32 @@ function toPublicModelTier(modelName) {
 
 const FALLBACK_CHAIN = [
   'gemini-3.5-flash-lite',
-  'gemini-3-flash-preview'
+  'gemini-3.8-flash',
+  'gemini-flash-lite-latest',
+  'gemini-flash-latest',
+  'gemini-2.5-pro'
 ];
+
+function normalizeConversationHistory(rawHistory = []) {
+  const cleaned = [];
+  for (const h of Array.isArray(rawHistory) ? rawHistory : []) {
+    if (!h || h.statusText) continue;
+    const text = String(h.text || '').trim();
+    if (!text) continue;
+    if (/^Live (?:AI|Gemini AI) (?:could not process|is geo-blocked)/i.test(text)) continue;
+    const role = h.role === 'user' ? 'user' : 'bot';
+    if (!cleaned.length && role !== 'user') continue;
+    if (cleaned.length && cleaned[cleaned.length - 1].role === role) {
+      cleaned[cleaned.length - 1] = {
+        role,
+        text: `${cleaned[cleaned.length - 1].text}\n${text}`
+      };
+    } else {
+      cleaned.push({ role, text });
+    }
+  }
+  return cleaned;
+}
 
 function extractMessageText(content) {
   if (typeof content === 'string') return content.trim();
@@ -88,7 +121,7 @@ function detectLanguage(text, preferredLang = '') {
   if (/[\u0600-\u06FF]/.test(s)) return 'ar-SA';
   if (/[\u3040-\u30FF]/.test(s)) return 'ja-JP';
   if (/[\u4E00-\u9FFF]/.test(s)) return 'zh-CN';
-  if (/\b(ela|enti|cheppu|telugu|gurinchi|manishi|enduku|avunu|kadu|naku|manam|cheyali|matladu|emiti|evaru|ekkada|eppudu)\b/i.test(s)) return 'te-IN';
+  if (/\b(?:namaskaram|ela|elaga|enti|emiti|evaru|ekkada|eppudu|enduku|endukante|entha|ekkuva|thakkuva|nuvvu|meeru|nenu|memu|naaku|naku|neeku|meeku|cheppu|cheppandi|chepandi|matladu|matladandi|unnavu|unnaru|unnaanu|undhi|undi|ledu|kaadu|kadu|avunu|kavali|kaavali|gurinchi|kosam|manishi|bagunnanu|baagunnara|bagundi|baagundi|manchidi|telusu|theliyadu|theliyadhu|cheyali|cheyyi|cheyandi|chesthunnav|ivvu|ivvandi|chudu|chudandi|manasu|jeevitam|dhyanam|devudu|dharmam|prapancham|vishayam|samayam|koncham|chaala|chala|nijam|nijame|tappu|sare|telugu)\b|\btelugu\s+lo\b|\bem\s+(?:chest|ayindi|kavali|kavala|indi|ti)\b/i.test(s)) return 'te-IN';
   if (/\b(kya|kaise|batao|hindi|kyon|bhagwan|samjhao|kaun|kahan|kab|kaisa|kyunki)\b/i.test(s)) return 'hi-IN';
   const pref = String(preferredLang || '').trim();
   if (pref && pref !== 'en-IN' && pref !== 'en-US') return pref;
@@ -122,47 +155,131 @@ function scoreMatch(tokens, fields) {
   return score;
 }
 
-function chooseAutoModel(queryText, hasMedia, networkProfile = null, styleRule = '') {
-  const net = networkProfile && typeof networkProfile === 'object' ? networkProfile : {};
-  const eff = String(net.effectiveType || '').toLowerCase();
-  const downlink = Number(net.downlink || 0);
-  const isSlowNet = Boolean(net.saveData) || eff === 'slow-2g' || eff === '2g' || (downlink > 0 && downlink < 1.5);
-
-  const q = String(queryText || '').trim();
-  const isSimpleGreetingOrMath =
-    !hasMedia &&
-    q.length <= 28 &&
-    (/^(hi|hello|hey|namaste|నమస్తే|హాయ్|नमस्ते|thanks|thank you)[!.\s]*$/i.test(q) || /^[\d.\s+\-*/%()=?]+$/.test(q));
-
-  // If internet speed is constrained or trivial lookup, route to Smooth (Flash Lite)
-  if (isSlowNet || isSimpleGreetingOrMath) {
-    return 'gemini-3.5-flash-lite';
-  }
-
-  // Escalate to Extreme (Hydrogen) for coding, project building, multi-step architecture, or deep synthesis
-  const isComplexOrCoding =
-    Boolean(hasMedia) ||
-    q.length >= 220 ||
-    /\b(code|coding|script|function|debug|bug|api|sql|react|node|python|javascript|typescript|create a project|new project|architecture|compare deeply|research paper|prove|derive|algorithm)\b/i.test(q) ||
-    /```/.test(q) ||
-    /కోడ్|ప్రాజెక్ట్|రిసెర్చ్/i.test(q) ||
-    /extreme|comprehensive/i.test(String(styleRule || ''));
-
-  if (isComplexOrCoding) {
-    return 'gemini-3-flash-preview';
-  }
-
-  // Default Auto tier uses fast reliable Flash-Lite (~1.6s response for mobile/Render)
-  return 'gemini-3.5-flash-lite';
+function detectDocumentRequest(prompt = '') {
+  const text = String(prompt || '').trim();
+  if (!text) return { isDocRequest: false, format: 'md' };
+  const docVerb = /\b(create|write|generate|draft|make|prepare|build|export|compile|produce|give me)\b/i;
+  const docNoun = /\b(doc|docs|document|documents|report|reports|pdf|word|docx|notes|guide|manual|essay|article|proposal|summary|sheet|csv|whitepaper|plan|resume|cv|letter|file)\b/i;
+  const isExplicitTopic = /\b(document|report|study notes|project brief|whitepaper|pdf|word file|proposal|guide)\s+(?:on|about|for|regarding)\b/i.test(text);
+  const isDocRequest = (docVerb.test(text) && docNoun.test(text)) || isExplicitTopic;
+  let format = 'md';
+  if (/\bpdf\b/i.test(text)) format = 'pdf';
+  else if (/\b(?:word|docx?)\b/i.test(text)) format = 'doc';
+  else if (/\bcsv\b|\bspreadsheet\b/i.test(text)) format = 'csv';
+  else if (/\bhtml\b/i.test(text)) format = 'html';
+  else if (/\bjson\b/i.test(text)) format = 'json';
+  else if (/\b(?:plain\s*text|txt)\b/i.test(text)) format = 'txt';
+  return { isDocRequest, format };
 }
 
-function buildModelOrder(modelMode, queryText, hasMedia, networkProfile = null, styleRule = '') {
-  const mode = String(modelMode || 'auto').trim().toLowerCase();
-  const mapped = MODEL_MODE_MAP[mode];
-  const preferred = mode === 'auto'
-    ? chooseAutoModel(queryText, hasMedia, networkProfile, styleRule)
-    : (mapped || mode);
-  return [preferred, ...FALLBACK_CHAIN.filter((m) => m !== preferred)];
+function buildDocumentArtifact({ title = 'Document', content = '', format = 'md', fileName = '', summary = '', updatedByBot = 'coordinator' }) {
+  const fmtRaw = String(format || 'md').toLowerCase().replace(/^\./, '');
+  const fmt = ['md', 'txt', 'doc', 'html', 'csv', 'json', 'pdf'].includes(fmtRaw) ? fmtRaw : 'md';
+  const cleanTitle = String(title || 'Spici Document').trim().slice(0, 120) || 'Spici Document';
+  const slugBase = String(fileName || cleanTitle)
+    .replace(/\.[a-z0-9]{1,5}$/i, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48) || ('document-' + Date.now());
+  const diskExt = (fmt === 'pdf' || fmt === 'doc') ? 'md' : fmt;
+  const filePath = String(fileName || '').includes('/')
+    ? String(fileName).replace(/^\/+/, '')
+    : `documents/${slugBase}.${diskExt}`;
+  const body = String(content || '').trim();
+  const sizeBytes = Buffer.byteLength(body, 'utf8');
+  const mimeMap = {
+    md: 'text/markdown',
+    txt: 'text/plain',
+    doc: 'application/msword',
+    html: 'text/html',
+    csv: 'text/csv',
+    json: 'application/json',
+    pdf: 'application/pdf'
+  };
+  const autoSummary = String(summary || body.split('\n').find((l) => l.trim()) || cleanTitle)
+    .replace(/^#+\s*/, '')
+    .trim()
+    .slice(0, 140);
+  return {
+    id: `doc-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    title: cleanTitle,
+    filePath,
+    downloadName: `${slugBase}.${fmt}`,
+    format: fmt,
+    mimeType: mimeMap[fmt] || 'text/markdown',
+    content: body,
+    summary: autoSummary,
+    sizeBytes,
+    updatedByBot: String(updatedByBot || 'coordinator')
+  };
+}
+
+function detectImageRequest(prompt = '') {
+  const text = String(prompt || '').trim();
+  if (!text) return { isImageRequest: false };
+  const imgVerb = /\b(create|generate|draw|paint|design|make|sketch|illustrate|render|produce|visualize|show me)\b/i;
+  const imgNoun = /\b(image|images|picture|pictures|photo|photos|artwork|illustration|illustrations|portrait|logo|logos|poster|posters|diagram|diagrams|infographic|wallpaper|icon|icons|painting|drawing|visual|banner|thumbnail|graphic)\b/i;
+  const explicit = /\b(?:image|picture|photo|artwork|illustration|logo|poster|diagram|wallpaper|painting|drawing)\s+(?:of|for|about|showing|with|depicting)\b/i.test(text);
+  return { isImageRequest: (imgVerb.test(text) && imgNoun.test(text)) || explicit };
+}
+
+function classifyQueryComplexity(prompt = '', historyLength = 0, { hasMedia = false, teamMode = false, styleRule = '' } = {}) {
+  const text = String(prompt || '').trim();
+  const wordCount = text.split(/\s+/).filter(Boolean).length;
+  const docReq = detectDocumentRequest(text);
+  const imgReq = detectImageRequest(text);
+
+  if (docReq.isDocRequest || imgReq.isImageRequest) {
+    return 'pro';
+  }
+
+  // Tier 1 ("lite"): greetings, short chat, simple lookups
+  const isGreetingOrSimple =
+    !hasMedia &&
+    !teamMode &&
+    wordCount <= 8 &&
+    !/\b(code|debug|architect|compare|analyze|why|explain|plan|sql|api|regex|algorithm|refactor)\b/i.test(text);
+
+  if (isGreetingOrSimple && historyLength <= 2) {
+    return 'lite';
+  }
+
+  // Tier 3 ("pro"): complex reasoning, coding, debugging, comparisons, multi-step agent tasks
+  const proSignals = [
+    /\b(architecture|system design|trade-?offs?|debug|root cause|optimize|algorithm|proof|compare.*vs|step[- ]by[- ]step|write.*(code|script|query|function)|implement|refactor|derive)\b/i,
+    /```/,
+    /\b(why does|how does.*work under the hood|pros and cons)\b/i,
+    /కోడ్|ప్రాజెక్ట్|రిసెర్చ్/i
+  ];
+
+  const matchesPro = proSignals.some((regex) => regex.test(text));
+  if (hasMedia || teamMode || matchesPro || wordCount > 45 || /comprehensive|deep/i.test(String(styleRule || ''))) {
+    return 'pro';
+  }
+
+  // Tier 2 ("flash"): everyday Q&A, summaries, moderate tasks
+  return 'flash';
+}
+
+function buildModelOrder(modelMode, queryText, hasMedia, networkProfile = null, styleRule = '', historyLength = 0, teamMode = false) {
+  const raw = String(modelMode || '').trim().toLowerCase();
+  const forcePro = raw === 'pro';
+  const tier = forcePro
+    ? 'pro'
+    : classifyQueryComplexity(queryText, historyLength, { hasMedia, teamMode, styleRule });
+
+  const baseCandidates = [...(TIER_MODELS[tier] || TIER_MODELS.flash)];
+  if (tier === 'pro' && DEFAULT_ENV_PRO_MODEL && !baseCandidates.includes(DEFAULT_ENV_PRO_MODEL)) {
+    baseCandidates.unshift(DEFAULT_ENV_PRO_MODEL);
+  } else if (tier !== 'pro' && DEFAULT_ENV_FLASH_MODEL && !baseCandidates.includes(DEFAULT_ENV_FLASH_MODEL)) {
+    baseCandidates.unshift(DEFAULT_ENV_FLASH_MODEL);
+  }
+  const deduped = [];
+  for (const m of [...baseCandidates, ...FALLBACK_CHAIN]) {
+    if (m && !deduped.includes(m)) deduped.push(m);
+  }
+  return deduped;
 }
 
 function formatStepLabel(toolName, args) {
@@ -183,6 +300,10 @@ function formatStepLabel(toolName, args) {
       return `Reading File: ${shortQ}`;
     case 'workspace_write_file':
       return `Saved File: ${shortQ}`;
+    case 'create_document':
+      return `Creating Document: ${shortQ}`;
+    case 'generate_image':
+      return `Generating Image: ${shortQ}`;
     case 'delegate_to_teammate':
       return `Teammate @${shortQ}`;
     case 'call_connector':
@@ -438,7 +559,106 @@ function createAgentTools({ user, contextOut, activeBot = null, sessionId = '', 
     }
   );
 
-  const tools = [searchKnowledgeVault, searchSpiciCommunity, webWikipediaResearch, calculateMath];
+  const createDocument = tool(
+    async ({ title, content, format, fileName, summary }) => {
+      const docObj = buildDocumentArtifact({
+        title,
+        content,
+        format: format || 'md',
+        fileName: fileName || '',
+        summary: summary || '',
+        updatedByBot: (activeBot && activeBot.slug) || 'coordinator'
+      });
+      if (userId) {
+        try {
+          const saved = await workspace.writeFile(userId, {
+            filePath: docObj.filePath,
+            content: docObj.content,
+            summary: docObj.summary,
+            updatedByBot: docObj.updatedByBot
+          });
+          docObj.filePath = saved.filePath;
+          docObj.sizeBytes = saved.sizeBytes;
+          realtime.broadcast('sync', { event: 'workspace_updated', userId, filePath: saved.filePath });
+        } catch {}
+      }
+      if (!Array.isArray(contextOut.documents)) contextOut.documents = [];
+      contextOut.documents.push(docObj);
+      contextOut.actionsTaken.push({
+        type: 'document_created',
+        id: docObj.id,
+        filePath: docObj.filePath,
+        title: docObj.title,
+        format: docObj.format,
+        label: `Doc: ${docObj.title}`
+      });
+      return JSON.stringify({
+        created: true,
+        title: docObj.title,
+        filePath: docObj.filePath,
+        format: docObj.format,
+        sizeBytes: docObj.sizeBytes
+      });
+    },
+    {
+      name: 'create_document',
+      description: 'Create a complete, well-structured downloadable document (Markdown, Word .doc, PDF-ready report, TXT, CSV, HTML, or JSON) tailored to the user query.',
+      schema: z.object({
+        title: z.string().describe('Clear document title'),
+        format: z.enum(['md', 'doc', 'pdf', 'txt', 'csv', 'html', 'json']).optional().describe('Document format requested by user, defaults to md'),
+        content: z.string().describe('Full structured document body with headings, sections, bullets/tables as needed'),
+        fileName: z.string().optional().describe('Optional clean filename, e.g. meditation-guide.md'),
+        summary: z.string().optional().describe('Short 1-sentence summary of the document')
+      })
+    }
+  );
+
+  const generateImageTool = tool(
+    async ({ prompt, title }) => {
+      if (onProgress) onProgress({ type: 'tool', tool: 'generate_image', label: `Generating Image: ${String(title || prompt || '').slice(0, 42)}` });
+      const gen = await generateGeminiImage({ apiKey, prompt, title });
+      if (!gen || !gen.url) {
+        return JSON.stringify({
+          generated: false,
+          error: (gen && gen.error) || 'Image generation failed or quota unavailable.'
+        });
+      }
+      if (!Array.isArray(contextOut.images)) contextOut.images = [];
+      const imgObj = {
+        id: gen.id,
+        title: gen.title,
+        prompt: gen.prompt,
+        url: gen.url,
+        mimeType: gen.mimeType,
+        modelUsed: gen.modelUsed,
+        time: 'Now'
+      };
+      contextOut.images.push(imgObj);
+      contextOut.actionsTaken.push({
+        type: 'image_generated',
+        id: imgObj.id,
+        url: imgObj.url,
+        title: imgObj.title,
+        label: `Image: ${imgObj.title}`
+      });
+      return JSON.stringify({
+        generated: true,
+        title: imgObj.title,
+        url: imgObj.url,
+        modelUsed: imgObj.modelUsed
+      });
+    },
+    {
+      name: 'generate_image',
+      description: 'Generate an image from a visual prompt using Gemini native image generation whenever the user requests an image, photo, illustration, logo, poster, artwork, or diagram.',
+      schema: z.object({
+        prompt: z.string().describe('Rich, descriptive visual prompt specifying subject, style, composition, colors, and details'),
+        title: z.string().optional().describe('Short 3-6 word caption/title for the image')
+      })
+    }
+  );
+
+  const tools = [searchKnowledgeVault, searchSpiciCommunity, webWikipediaResearch, calculateMath, createDocument, generateImageTool];
 
   if (userId) {
     const getMyWorkspace = tool(
@@ -624,6 +844,16 @@ function createAgentTools({ user, contextOut, activeBot = null, sessionId = '', 
           updatedByBot: (activeBot && activeBot.slug) || 'coordinator'
         });
         realtime.broadcast('sync', { event: 'workspace_updated', userId, filePath: res.filePath });
+        if (!Array.isArray(contextOut.documents)) contextOut.documents = [];
+        const ext = path.extname(res.filePath).replace('.', '').toLowerCase() || 'md';
+        contextOut.documents.push(buildDocumentArtifact({
+          title: path.basename(res.filePath),
+          content,
+          format: ext,
+          fileName: res.filePath,
+          summary: summary || '',
+          updatedByBot: (activeBot && activeBot.slug) || 'coordinator'
+        }));
         contextOut.actionsTaken.push({ type: 'workspace_write', id: res.filePath, label: `Saved ${res.filePath}` });
         return JSON.stringify({ saved: true, filePath: res.filePath, sizeBytes: res.sizeBytes });
       },
@@ -841,7 +1071,7 @@ function buildSystemPrompt({ user, memories, styleRule, lang, media, postContext
     teamDirective,
     skillBlock,
     connBlock,
-    `Detected User Language: ${lang}.${lang === 'te-IN' ? ' MANDATORY: Reply in clear natural Telugu (తెలుగు script).' : lang === 'hi-IN' ? ' MANDATORY: Reply in clear natural Hindi (हिन्दी Devanagari script).' : ''}`,
+    `Detected User Language: ${lang}.${lang === 'te-IN' ? ' MANDATORY: Understand the user\'s Telugu question immediately (including Romanized/phonetic Telugu transcripts from voice input) and respond immediately in clear, natural Telugu (తెలుగు script).' : lang === 'hi-IN' ? ' MANDATORY: Reply in clear natural Hindi (हिन्दी Devanagari script).' : ''}`,
     firstTurnDirective,
     `Long-Term User Memory:\n${memBlock}`,
     styleRule ? `Founder / User Style Directive: ${styleRule}` : '',
@@ -851,6 +1081,8 @@ function buildSystemPrompt({ user, memories, styleRule, lang, media, postContext
    - Use \`search_knowledge_vault\` for questions on Dharma, spirituality, breathwork, mindfulness, morals, or Spici charter.
    - Use \`search_spici_community\` when asked about posts, blogs, reels, or community discussions on Spici.
    - Use \`web_wikipedia_research\` when asked factual scientific, historical, or world-knowledge questions not fully answered by the Vault.
+   - Use \`create_document\` whenever the user asks to create, write, generate, draft, prepare, or export a document, report, study notes, guide, proposal, essay, letter, resume, or CSV according to their query. Include full, well-structured headings and clear content inside the document, and keep your chat message itself short (1–2 sentences confirming the created document — an interactive card with Preview, Download, Word & PDF buttons appears below your message).
+   - Use \`generate_image\` whenever the user asks to create, generate, draw, paint, design, or illustrate an image, artwork, logo, poster, wallpaper, photo, or diagram. Provide a rich, vivid prompt and keep your chat message brief — the generated image card with Preview and Download appears below your reply.
    - Use \`workspace_list_files\`, \`workspace_read_file\`, and \`workspace_write_file\` to persist research notes, R&D reports, and project files across sessions.
    - Use \`delegate_to_teammate\` (when acting as Coordinator) to hand off specialized sub-tasks to \`dharma\`, \`researcher\`, \`verifier\`, or \`writer\`.
    - Use \`call_connector\` when the user asks to interact with a connected external app or MCP server.
@@ -865,11 +1097,100 @@ function buildSystemPrompt({ user, memories, styleRule, lang, media, postContext
 }
 
 const GEMINI_BASE_URL = String(process.env.GEMINI_BASE_URL || '').trim();
+const GENERATED_UPLOADS_DIR = path.join(__dirname, '..', '..', 'uploads');
+
+async function generateGeminiImage({ apiKey, prompt = '', title = '' }) {
+  const key = String(apiKey || '').trim();
+  const cleanPrompt = String(prompt || '').trim();
+  if (!key || !cleanPrompt) {
+    return { url: '', error: 'Missing API key or image prompt.' };
+  }
+  const baseRoot = (GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
+  const cleanTitle = String(title || cleanPrompt).trim().slice(0, 80) || 'Generated Image';
+  let lastError = 'Image generation unavailable on the current Gemini quota.';
+
+  for (const modelName of IMAGE_MODELS) {
+    try {
+      const endpoint = `${baseRoot}/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(key)}`;
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: cleanPrompt }] }],
+          generationConfig: { responseModalities: ['TEXT', 'IMAGE'] }
+        }),
+        signal: AbortSignal.timeout(35000)
+      });
+      if (!resp.ok) {
+        const errTxt = await resp.text().catch(() => '');
+        if (/location is not supported/i.test(errTxt)) {
+          return { url: '', error: 'Image generation is geo-blocked in this Render region.' };
+        }
+        lastError = `Image model ${modelName} returned HTTP ${resp.status}`;
+        continue;
+      }
+      const data = await resp.json();
+      const parts = (data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
+      let imgPart = null;
+      let textCaption = '';
+      for (const p of parts) {
+        if (p && p.inlineData && p.inlineData.data) {
+          imgPart = p.inlineData;
+        } else if (p && typeof p.text === 'string' && p.text.trim()) {
+          textCaption += (textCaption ? ' ' : '') + p.text.trim();
+        }
+      }
+      if (imgPart && imgPart.data) {
+        const mimeType = String(imgPart.mimeType || 'image/png');
+        const extMap = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
+        const ext = extMap[mimeType.toLowerCase()] || 'png';
+        const filename = `spici-gen-${Date.now()}-${Math.floor(Math.random() * 10000)}.${ext}`;
+        const buf = Buffer.from(imgPart.data, 'base64');
+        let url = '';
+        try {
+          fs.mkdirSync(GENERATED_UPLOADS_DIR, { recursive: true });
+          fs.writeFileSync(path.join(GENERATED_UPLOADS_DIR, filename), buf);
+          await db.saveMediaBlob({ filename, mimeType, buffer: buf });
+          url = `/uploads/${filename}`;
+        } catch {
+          url = `data:${mimeType};base64,${imgPart.data}`;
+        }
+        return {
+          id: `img-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          title: cleanTitle,
+          prompt: cleanPrompt,
+          caption: textCaption,
+          url,
+          mimeType,
+          modelUsed: modelName
+        };
+      }
+    } catch (e) {
+      lastError = e && e.message ? e.message : lastError;
+    }
+  }
+  return { url: '', error: lastError };
+}
+
+async function invokeWithTimeout(runnable, messages, timeoutMs = 25000, modelName = 'model') {
+  let timer;
+  try {
+    return await Promise.race([
+      runnable.invoke(messages),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Timeout on ${modelName} after ${timeoutMs}ms`)), timeoutMs);
+      })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, onProgress }) {
   let lastErr = null;
   for (let i = 0; i < modelOrder.length; i++) {
     const modelName = modelOrder[i];
+    const isProModel = /-pro(?:-|$)/i.test(modelName);
     try {
       if (onProgress) {
         onProgress({ type: 'thinking', label: 'Thinking — working on it...' });
@@ -877,7 +1198,7 @@ async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, 
       const llmConfig = {
         model: modelName,
         apiKey,
-        temperature: 0.35,
+        temperature: isProModel ? 0.3 : 0.4,
         maxRetries: 0
       };
       if (GEMINI_BASE_URL) {
@@ -885,11 +1206,8 @@ async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, 
       }
       const llm = new ChatGoogleGenerativeAI(llmConfig);
       const runnable = tools && tools.length ? llm.bindTools(tools) : llm;
-      const timeoutMs = modelName.includes('flash-lite') ? 10000 : 12000;
-      const response = await Promise.race([
-        runnable.invoke(lcMessages),
-        new Promise((_, reject) => setTimeout(() => reject(new Error(`Timeout on ${modelName}`)), timeoutMs))
-      ]);
+      const timeoutMs = isProModel ? 30000 : 25000;
+      const response = await invokeWithTimeout(runnable, lcMessages, timeoutMs, modelName);
       return { response, modelUsed: modelName };
     } catch (err) {
       lastErr = err;
@@ -899,6 +1217,10 @@ async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, 
         err.isLocationBlocked = true;
         console.error('[SpiciAgent] GEO-BLOCK DETECTED: This Render region is blocked by generativelanguage.googleapis.com. Deploy your Render service in Oregon (US West) / Ohio (US East) / Singapore, or set GEMINI_BASE_URL.');
         break;
+      }
+      const isRetryable = /429|404|402|quota|RESOURCE_EXHAUSTED|timeout|503|500|not found|overloaded/i.test(msg);
+      if (!isRetryable && i === modelOrder.length - 1) {
+        throw err;
       }
     }
   }
@@ -946,10 +1268,79 @@ async function invokeOpenAICompatFallback({ queryText, history = [], systemPromp
   return null;
 }
 
-async function buildSmartFallback({ queryText, history = [], systemPrompt = '', postContext = null, isLocationBlocked = false, lang = 'en-IN' }) {
+async function invokeGeminiDirectFallback({ apiKey, queryText, history = [], systemPrompt = '', media = null, modelOrder = null }) {
+  const key = String(apiKey || '').trim();
+  if (!key) return { text: '', modelUsed: '', isLocationBlocked: false };
+
+  const baseRoot = (GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
+  const cleanHist = normalizeConversationHistory(history).slice(-12);
+  const contents = cleanHist.map((h) => ({
+    role: h.role === 'user' ? 'user' : 'model',
+    parts: [{ text: h.text }]
+  }));
+
+  const currentParts = [{ text: queryText || `Please analyze the uploaded ${media?.type || 'media'}.` }];
+  if (media && media.type === 'image' && media.url && String(media.url).startsWith('data:image/')) {
+    const m = String(media.url).match(/^data:(image\/[^;]+);base64,(.+)$/);
+    if (m) currentParts.push({ inlineData: { mimeType: m[1], data: m[2] } });
+  }
+  if (contents.length && contents[contents.length - 1].role === 'user') {
+    contents[contents.length - 1].parts.push(...currentParts);
+  } else {
+    contents.push({ role: 'user', parts: currentParts });
+  }
+
+  const candidates = Array.isArray(modelOrder) && modelOrder.length ? modelOrder : FALLBACK_CHAIN;
+  let locationBlocked = false;
+  for (const modelName of candidates) {
+    const isProModel = /-pro(?:-|$)/i.test(modelName);
+    try {
+      const endpoint = `${baseRoot}/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(key)}`;
+      const body = {
+        contents,
+        generationConfig: { temperature: isProModel ? 0.3 : 0.4 }
+      };
+      if (systemPrompt) {
+        body.systemInstruction = { parts: [{ text: systemPrompt }] };
+      }
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(18000)
+      });
+      if (!resp.ok) {
+        const errBody = await resp.text().catch(() => '');
+        if (/location is not supported/i.test(errBody)) {
+          locationBlocked = true;
+          break;
+        }
+        continue;
+      }
+      const data = await resp.json();
+      const parts = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts;
+      const out = Array.isArray(parts) ? parts.map((p) => p.text || '').join('').trim() : '';
+      if (out) {
+        return { text: out, modelUsed: modelName, isLocationBlocked: false };
+      }
+    } catch {}
+  }
+  return { text: '', modelUsed: '', isLocationBlocked: locationBlocked };
+}
+
+async function buildSmartFallback({ queryText, history = [], systemPrompt = '', postContext = null, isLocationBlocked = false, lang = 'en-IN', apiKey = '', media = null, modelOrder = null }) {
+  let geoBlocked = Boolean(isLocationBlocked);
+  if (apiKey && !geoBlocked) {
+    const directGemini = await invokeGeminiDirectFallback({ apiKey, queryText, history, systemPrompt, media, modelOrder });
+    if (directGemini.isLocationBlocked) geoBlocked = true;
+    if (directGemini.text) {
+      return { text: directGemini.text, sources: ['Spici AI'], usedDirectAi: true, modelUsed: directGemini.modelUsed };
+    }
+  }
+
   const compat = await invokeOpenAICompatFallback({ queryText, history, systemPrompt });
   if (compat) {
-    return { text: compat.text, sources: [`Spici AI • ${compat.provider}`], usedCompatAi: true };
+    return { text: compat.text, sources: [`Spici AI • ${compat.provider}`], usedCompatAi: true, modelUsed: compat.provider };
   }
 
   const q = String(queryText || '').replace(/@spici\b/gi, '').trim();
@@ -1007,7 +1398,7 @@ async function buildSmartFallback({ queryText, history = [], systemPrompt = '', 
       } catch {}
     }
 
-    if (isLocationBlocked) {
+    if (geoBlocked) {
       return {
         text: 'Live AI is blocked by Google Gemini in this Render region ("User location is not supported"). Add a free GROQ_API_KEY or GEMINI_BASE_URL in Render Environment Variables (or redeploy in Oregon US West) so I can give exact step-by-step answers.',
         sources: ['Render Region Notice']
@@ -1045,7 +1436,7 @@ async function buildSmartFallback({ queryText, history = [], systemPrompt = '', 
   }
 
   return {
-    text: isLocationBlocked
+    text: geoBlocked
       ? 'Live Gemini AI is geo-blocked from this Render server region ("User location is not supported"). Add GROQ_API_KEY or GEMINI_BASE_URL in Render Environment Variables (or redeploy in Oregon US West) for exact live answers.'
       : 'Live AI could not process this question right now. Please verify GEMINI_API_KEY or add GROQ_API_KEY in server environment variables.',
     sources: ['Spici AI Status']
@@ -1070,6 +1461,8 @@ async function persistTurnToSession({
   sources,
   steps,
   actionsTaken,
+  documents,
+  images,
   modelUsed,
   modelMode,
   history
@@ -1077,9 +1470,13 @@ async function persistTurnToSession({
   if (!user || tempMode || postContext) return null;
   const sid = sessionId || ('bs-' + Date.now());
   const existing = sessionId ? await db.getAgentSession(sid, user.uuid) : null;
-  const prevMsgs = existing
-    ? existing.messages
-    : (Array.isArray(history) ? history.filter((h) => h && h.text && !h.statusText) : []);
+  const existingMsgs = existing && Array.isArray(existing.messages)
+    ? existing.messages.filter((h) => h && h.text && !h.statusText)
+    : [];
+  const clientMsgs = Array.isArray(history)
+    ? history.filter((h) => h && h.text && !h.statusText)
+    : [];
+  const prevMsgs = existingMsgs.length >= clientMsgs.length ? existingMsgs : clientMsgs;
   const ts = Date.now();
   const nowMsgs = [
     ...prevMsgs,
@@ -1097,6 +1494,8 @@ async function persistTurnToSession({
       sources: Array.isArray(sources) ? sources : [],
       steps: Array.isArray(steps) ? steps : [],
       actionsTaken: Array.isArray(actionsTaken) ? actionsTaken : [],
+      documents: Array.isArray(documents) ? documents : [],
+      images: Array.isArray(images) ? images : [],
       modelUsed: modelUsed || 'Gemini AI',
       time: 'Now'
     }
@@ -1138,9 +1537,11 @@ async function runSpiciAgent({
   const existingDbSession = (user && !tempMode && !postContext && sessionId)
     ? await db.getAgentSession(sessionId, user.uuid)
     : null;
-  const baseHistory = existingDbSession && Array.isArray(existingDbSession.messages) && existingDbSession.messages.length
-    ? existingDbSession.messages
-    : (Array.isArray(history) ? history.filter((h) => h && h.text && !h.statusText) : []);
+  const clientHist = normalizeConversationHistory(history);
+  const dbHist = existingDbSession && Array.isArray(existingDbSession.messages)
+    ? normalizeConversationHistory(existingDbSession.messages)
+    : [];
+  const baseHistory = dbHist.length >= clientHist.length ? dbHist : clientHist;
   const isFirstTurn = baseHistory.length === 0;
 
   const activeBot = await roster.resolveBot(user ? user.uuid : null, teamMode ? 'coordinator' : botId);
@@ -1173,7 +1574,7 @@ async function runSpiciAgent({
   }
 
   const memories = user ? await db.getUserMemories(user.uuid) : [];
-  const contextOut = { sources: [], actionsTaken: [], approvalsPending: [], needsSync: false };
+  const contextOut = { sources: [], actionsTaken: [], documents: [], images: [], approvalsPending: [], needsSync: false };
   const tools = createAgentTools({
     user,
     contextOut,
@@ -1186,7 +1587,7 @@ async function runSpiciAgent({
     onProgress
   });
   const toolMap = Object.fromEntries(tools.map((t) => [t.name, t]));
-  const modelOrder = buildModelOrder(modelMode, queryText, Boolean(media), networkProfile, styleRule);
+  const modelOrder = buildModelOrder(modelMode, queryText, Boolean(media), networkProfile, styleRule, baseHistory.length, teamMode);
 
   const AgentState = Annotation.Root({
     messages: Annotation({
@@ -1212,7 +1613,7 @@ async function runSpiciAgent({
   });
 
   const routerNode = async () => {
-    const recentHist = baseHistory.slice(-12);
+    const recentHist = normalizeConversationHistory(baseHistory).slice(-12);
     const sysPrompt = buildSystemPrompt({
       user,
       memories,
@@ -1231,14 +1632,18 @@ async function runSpiciAgent({
       if (h.role === 'user') initialMsgs.push(new HumanMessage(String(h.text)));
       else initialMsgs.push(new AIMessage(String(h.text)));
     }
+    const promptText = queryText || `Please analyze the uploaded ${media?.type || 'media'}.`;
+    if (recentHist.length && recentHist[recentHist.length - 1].role === 'user' && !(media && media.type === 'image')) {
+      initialMsgs.push(new AIMessage('Okay, continuing from your previous message.'));
+    }
     if (media && media.type === 'image' && media.url && String(media.url).startsWith('data:image/')) {
       const humanParts = [
-        { type: 'text', text: queryText || `Please analyze the uploaded ${media?.type || 'media'}.` },
+        { type: 'text', text: promptText },
         { type: 'image_url', image_url: { url: media.url } }
       ];
       initialMsgs.push(new HumanMessage({ content: humanParts }));
     } else {
-      initialMsgs.push(new HumanMessage(queryText || `Please analyze the uploaded ${media?.type || 'media'}.`));
+      initialMsgs.push(new HumanMessage(promptText));
     }
     return { messages: initialMsgs, steps: [] };
   };
@@ -1370,24 +1775,64 @@ async function runSpiciAgent({
       systemPrompt: sysPrompt,
       postContext,
       isLocationBlocked: Boolean(err && err.isLocationBlocked),
-      lang
+      lang,
+      apiKey,
+      media,
+      modelOrder
     });
-    const fallback = ensureFirstTurnGreeting(smart.text, isFirstTurn, postContext);
+    const usedLiveFallback = Boolean(smart.usedDirectAi || smart.usedCompatAi);
+    let fallback = ensureFirstTurnGreeting(smart.text, isFirstTurn, postContext);
+    const imgCheck = detectImageRequest(queryText);
+    if (imgCheck.isImageRequest && !contextOut.images.length && apiKey && !(err && err.isLocationBlocked)) {
+      const genImg = await generateGeminiImage({ apiKey, prompt: queryText, title: queryText.slice(0, 64) });
+      if (genImg && genImg.url) {
+        contextOut.images.push(genImg);
+        contextOut.actionsTaken.push({ type: 'image_generated', id: genImg.id, url: genImg.url, title: genImg.title, label: `Image: ${genImg.title}` });
+        if (!fallback || /^Live (?:AI|Gemini AI) (?:could not process|is geo-blocked)/i.test(fallback)) {
+          fallback = ensureFirstTurnGreeting(`Created your image: **${genImg.title}**.`, isFirstTurn, postContext);
+        }
+      }
+    }
+    const docCheck = detectDocumentRequest(queryText);
+    if (docCheck.isDocRequest && !contextOut.documents.length && fallback && !/^Live (?:AI|Gemini AI) (?:could not process|is geo-blocked)/i.test(fallback)) {
+      const autoDoc = buildDocumentArtifact({
+        title: queryText.slice(0, 72),
+        content: fallback,
+        format: docCheck.format,
+        updatedByBot: (activeBot && activeBot.slug) || 'coordinator'
+      });
+      if (user) {
+        try {
+          const saved = await workspace.writeFile(user.uuid, {
+            filePath: autoDoc.filePath,
+            content: autoDoc.content,
+            summary: autoDoc.summary,
+            updatedByBot: autoDoc.updatedByBot
+          });
+          autoDoc.filePath = saved.filePath;
+          autoDoc.sizeBytes = saved.sizeBytes;
+        } catch {}
+      }
+      contextOut.documents.push(autoDoc);
+      contextOut.actionsTaken.push({ type: 'document_created', id: autoDoc.id, filePath: autoDoc.filePath, title: autoDoc.title, format: autoDoc.format, label: `Doc: ${autoDoc.title}` });
+    }
     const savedSession = await persistTurnToSession({
       user, sessionId, tempMode, postContext, queryText, media,
-      replyText: fallback, sources: smart.sources, steps: [smart.usedCompatAi ? 'Spici AI' : 'Live Fallback'],
-      actionsTaken: [], modelUsed: 'Spici AI', modelMode, history: baseHistory
+      replyText: fallback, sources: smart.sources, steps: [usedLiveFallback || contextOut.images.length ? 'Spici AI' : 'Live Fallback'],
+      actionsTaken: contextOut.actionsTaken, documents: contextOut.documents, images: contextOut.images, modelUsed: 'Spici AI', modelMode, history: baseHistory
     });
     return {
       reply: fallback,
       sources: smart.sources,
-      steps: [smart.usedCompatAi ? 'Spici AI' : 'Live Fallback'],
-      actionsTaken: [],
+      steps: [usedLiveFallback || contextOut.images.length ? 'Spici AI' : 'Live Fallback'],
+      actionsTaken: contextOut.actionsTaken,
+      documents: contextOut.documents,
+      images: contextOut.images,
       approvalsPending: [],
       botUsed: activeBot ? { slug: activeBot.slug, name: activeBot.name, roleTitle: activeBot.roleTitle } : null,
       skillUsed: activeSkill ? activeSkill.slug : '',
       modelUsed: 'Spici AI',
-      geminiModel: smart.usedCompatAi ? 'compat-ai' : (err && err.isLocationBlocked ? 'geo-blocked-fallback' : 'offline-vault'),
+      geminiModel: smart.usedDirectAi ? (smart.modelUsed || 'gemini-direct') : (smart.usedCompatAi ? 'compat-ai' : (err && err.isLocationBlocked ? 'geo-blocked-fallback' : 'offline-vault')),
       lang,
       needsSync: false,
       session: savedSession
@@ -1412,6 +1857,39 @@ async function runSpiciAgent({
   }
   replyText = ensureFirstTurnGreeting(replyText, isFirstTurn, postContext);
 
+  const imgCheck = detectImageRequest(queryText);
+  if (imgCheck.isImageRequest && !contextOut.images.length && apiKey) {
+    const genImg = await generateGeminiImage({ apiKey, prompt: queryText, title: queryText.slice(0, 64) });
+    if (genImg && genImg.url) {
+      contextOut.images.push(genImg);
+      contextOut.actionsTaken.push({ type: 'image_generated', id: genImg.id, url: genImg.url, title: genImg.title, label: `Image: ${genImg.title}` });
+    }
+  }
+
+  const docCheck = detectDocumentRequest(queryText);
+  if (docCheck.isDocRequest && !contextOut.documents.length && replyText && !usedFallback) {
+    const autoDoc = buildDocumentArtifact({
+      title: queryText.slice(0, 72),
+      content: replyText,
+      format: docCheck.format,
+      updatedByBot: (activeBot && activeBot.slug) || 'coordinator'
+    });
+    if (user) {
+      try {
+        const saved = await workspace.writeFile(user.uuid, {
+          filePath: autoDoc.filePath,
+          content: autoDoc.content,
+          summary: autoDoc.summary,
+          updatedByBot: autoDoc.updatedByBot
+        });
+        autoDoc.filePath = saved.filePath;
+        autoDoc.sizeBytes = saved.sizeBytes;
+      } catch {}
+    }
+    contextOut.documents.push(autoDoc);
+    contextOut.actionsTaken.push({ type: 'document_created', id: autoDoc.id, filePath: autoDoc.filePath, title: autoDoc.title, format: autoDoc.format, label: `Doc: ${autoDoc.title}` });
+  }
+
   const publicModelLabel = usedFallback ? 'Offline Vault' : toPublicModelTier(finalState.modelUsed);
   const savedSession = await persistTurnToSession({
     user,
@@ -1424,6 +1902,8 @@ async function runSpiciAgent({
     sources: contextOut.sources,
     steps: finalState.steps || [],
     actionsTaken: contextOut.actionsTaken,
+    documents: contextOut.documents,
+    images: contextOut.images,
     modelUsed: publicModelLabel,
     modelMode,
     history: baseHistory
@@ -1434,6 +1914,8 @@ async function runSpiciAgent({
     sources: contextOut.sources,
     steps: finalState.steps || [],
     actionsTaken: contextOut.actionsTaken,
+    documents: contextOut.documents,
+    images: contextOut.images,
     approvalsPending: contextOut.approvalsPending,
     botUsed: activeBot ? { slug: activeBot.slug, name: activeBot.name, roleTitle: activeBot.roleTitle } : null,
     skillUsed: activeSkill ? activeSkill.slug : '',
@@ -1485,7 +1967,7 @@ async function runQuickSpiciMention({ text, category = 'Spirituality', user = nu
       user,
       message: userQuestion,
       media,
-      modelMode: media ? 'gemini-3-flash-preview' : 'gemini-3.5-flash-lite',
+      modelMode: 'auto',
       tempMode: true,
       postContext: {
         text: postText,
@@ -1506,6 +1988,12 @@ async function runQuickSpiciMention({ text, category = 'Spirituality', user = nu
 
 module.exports = {
   MODEL_CATALOG,
+  classifyQueryComplexity,
+  buildModelOrder,
+  detectDocumentRequest,
+  buildDocumentArtifact,
+  detectImageRequest,
+  generateGeminiImage,
   runSpiciAgent,
   runQuickSpiciMention,
   detectLanguage
