@@ -66,7 +66,7 @@ function extractMessageText(content) {
   return '';
 }
 
-function detectLanguage(text) {
+function detectLanguage(text, preferredLang = '') {
   const s = String(text || '');
   // Explicit spoken/typed language switch requests (e.g. "talk in Telugu", "Telugu lo matladu")
   if (/\b(?:speak|talk|reply|answer|chat|explain|say|write)\s+(?:to\s+me\s+)?in\s+telugu\b|\btelugu\s+lo\s+(?:matladu|cheppu|chepandi|cheppandi)\b/i.test(s)) return 'te-IN';
@@ -88,8 +88,10 @@ function detectLanguage(text) {
   if (/[\u0600-\u06FF]/.test(s)) return 'ar-SA';
   if (/[\u3040-\u30FF]/.test(s)) return 'ja-JP';
   if (/[\u4E00-\u9FFF]/.test(s)) return 'zh-CN';
-  if (/\b(ela|enti|cheppu|telugu|gurinchi|manishi|enduku|avunu|kadu|naku|manam|cheyali|matladu)\b/i.test(s)) return 'te-IN';
-  if (/\b(kya|kaise|batao|hindi|kyon|bhagwan|samjhao)\b/i.test(s)) return 'hi-IN';
+  if (/\b(ela|enti|cheppu|telugu|gurinchi|manishi|enduku|avunu|kadu|naku|manam|cheyali|matladu|emiti|evaru|ekkada|eppudu)\b/i.test(s)) return 'te-IN';
+  if (/\b(kya|kaise|batao|hindi|kyon|bhagwan|samjhao|kaun|kahan|kab|kaisa|kyunki)\b/i.test(s)) return 'hi-IN';
+  const pref = String(preferredLang || '').trim();
+  if (pref && pref !== 'en-IN' && pref !== 'en-US') return pref;
   return 'en-IN';
 }
 
@@ -839,7 +841,7 @@ function buildSystemPrompt({ user, memories, styleRule, lang, media, postContext
     teamDirective,
     skillBlock,
     connBlock,
-    `Detected User Language: ${lang}.`,
+    `Detected User Language: ${lang}.${lang === 'te-IN' ? ' MANDATORY: Reply in clear natural Telugu (తెలుగు script).' : lang === 'hi-IN' ? ' MANDATORY: Reply in clear natural Hindi (हिन्दी Devanagari script).' : ''}`,
     firstTurnDirective,
     `Long-Term User Memory:\n${memBlock}`,
     styleRule ? `Founder / User Style Directive: ${styleRule}` : '',
@@ -944,7 +946,7 @@ async function invokeOpenAICompatFallback({ queryText, history = [], systemPromp
   return null;
 }
 
-async function buildSmartFallback({ queryText, history = [], systemPrompt = '', postContext = null, isLocationBlocked = false }) {
+async function buildSmartFallback({ queryText, history = [], systemPrompt = '', postContext = null, isLocationBlocked = false, lang = 'en-IN' }) {
   const compat = await invokeOpenAICompatFallback({ queryText, history, systemPrompt });
   if (compat) {
     return { text: compat.text, sources: [`Spici AI • ${compat.provider}`], usedCompatAi: true };
@@ -959,6 +961,11 @@ async function buildSmartFallback({ queryText, history = [], systemPrompt = '', 
         return { text: String(val), sources: ['Spici AI Math'] };
       }
     } catch {}
+  }
+
+  const strictVaultReply = spiciBot.generateReply(queryText, postContext ? postContext.category : 'Spirituality', true, lang);
+  if (strictVaultReply) {
+    return { text: strictVaultReply, sources: ['Spici Offline Vault'] };
   }
 
   const isProcedural = /\b(how\s+to|how\s+do|how\s+can|recipe|steps\s+to|make\s+|cook\s+|prepare\s+|write\s+a\s+|build\s+a\s+|create\s+a\s+|fix\s+)\b/i.test(q);
@@ -1009,34 +1016,32 @@ async function buildSmartFallback({ queryText, history = [], systemPrompt = '', 
   }
 
   const wikiTerms = tokenizeQuery(q).slice(0, 5).join(' ');
+  const wikiLang = String(lang || 'en-IN').split('-')[0].toLowerCase() || 'en';
   if (wikiTerms && !postContext && !isProcedural) {
-    try {
-      const searchUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(wikiTerms)}&format=json&srlimit=1&origin=*`;
-      const sResp = await fetch(searchUrl, { headers: { 'User-Agent': 'SpiciRnD/1.0' } });
-      if (sResp.ok) {
-        const sData = await sResp.json();
-        const hit = sData && sData.query && sData.query.search && sData.query.search[0];
-        if (hit && hit.title) {
-          const sumUrl = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(hit.title.replace(/ /g, '_'))}`;
-          const sumResp = await fetch(sumUrl, { headers: { 'User-Agent': 'SpiciRnD/1.0' } });
-          if (sumResp.ok) {
-            const sumData = await sumResp.json();
-            const extract = String((sumData && sumData.extract) || '').trim();
-            if (extract) {
-              const firstTwo = (extract.match(/[^.!?]+[.!?]+/g) || [extract]).slice(0, 2).join(' ').trim();
-              if (firstTwo) {
-                return { text: firstTwo, sources: [`Wikipedia: ${hit.title}`] };
+    for (const wl of (wikiLang !== 'en' ? [wikiLang, 'en'] : ['en'])) {
+      try {
+        const searchUrl = `https://${wl}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(wikiTerms)}&utf8=1&format=json&srlimit=1&origin=*`;
+        const sResp = await fetch(searchUrl, { headers: { 'User-Agent': 'SpiciRnD/1.0' } });
+        if (sResp.ok) {
+          const sData = await sResp.json();
+          const hit = sData && sData.query && sData.query.search && sData.query.search[0];
+          if (hit && hit.title) {
+            const sumUrl = `https://${wl}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(hit.title.replace(/ /g, '_'))}`;
+            const sumResp = await fetch(sumUrl, { headers: { 'User-Agent': 'SpiciRnD/1.0' } });
+            if (sumResp.ok) {
+              const sumData = await sumResp.json();
+              const extract = String((sumData && sumData.extract) || '').trim();
+              if (extract) {
+                const firstTwo = (extract.match(/[^.!?।]+[.!?।]+/g) || [extract]).slice(0, 2).join(' ').trim();
+                if (firstTwo) {
+                  return { text: firstTwo, sources: [`Wikipedia (${wl}): ${hit.title}`] };
+                }
               }
             }
           }
         }
-      }
-    } catch {}
-  }
-
-  const strictVaultReply = spiciBot.generateReply(queryText, postContext ? postContext.category : 'Spirituality', true);
-  if (strictVaultReply) {
-    return { text: strictVaultReply, sources: ['Spici Offline Vault'] };
+      } catch {}
+    }
   }
 
   return {
@@ -1124,10 +1129,11 @@ async function runSpiciAgent({
   teamMode = false,
   approvalMode = true,
   allowDelegation = true,
+  preferredLang = '',
   onProgress = null
 }) {
   const queryText = String(message || '').trim();
-  const lang = detectLanguage(queryText);
+  const lang = detectLanguage(queryText, preferredLang);
   const apiKey = String(customApiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
   const existingDbSession = (user && !tempMode && !postContext && sessionId)
     ? await db.getAgentSession(sessionId, user.uuid)
@@ -1143,7 +1149,7 @@ async function runSpiciAgent({
   const activeConnectors = user ? (await connectors.listConnectors(user.uuid)).filter((c) => c.enabled) : [];
 
   if (!apiKey) {
-    const rawFallback = spiciBot.generateReply(queryText, postContext ? postContext.category : 'Spirituality');
+    const rawFallback = spiciBot.generateReply(queryText, postContext ? postContext.category : 'Spirituality', false, lang);
     const fallback = ensureFirstTurnGreeting(rawFallback, isFirstTurn, postContext);
     const savedSession = await persistTurnToSession({
       user, sessionId, tempMode, postContext, queryText, media,
@@ -1363,7 +1369,8 @@ async function runSpiciAgent({
       history: baseHistory.slice(-12),
       systemPrompt: sysPrompt,
       postContext,
-      isLocationBlocked: Boolean(err && err.isLocationBlocked)
+      isLocationBlocked: Boolean(err && err.isLocationBlocked),
+      lang
     });
     const fallback = ensureFirstTurnGreeting(smart.text, isFirstTurn, postContext);
     const savedSession = await persistTurnToSession({
@@ -1401,7 +1408,7 @@ async function runSpiciAgent({
   let usedFallback = false;
   if (!replyText) {
     usedFallback = true;
-    replyText = spiciBot.generateReply(queryText, postContext ? postContext.category : 'Spirituality');
+    replyText = spiciBot.generateReply(queryText, postContext ? postContext.category : 'Spirituality', false, lang);
   }
   replyText = ensureFirstTurnGreeting(replyText, isFirstTurn, postContext);
 

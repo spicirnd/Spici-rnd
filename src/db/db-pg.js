@@ -238,6 +238,8 @@ function createPgDb(connectionString) {
         plain_summary    TEXT DEFAULT '',
         edited           INTEGER DEFAULT 0,
         archived         INTEGER DEFAULT 0,
+        pinned           INTEGER DEFAULT 0,
+        pinned_at        BIGINT DEFAULT 0,
         date_key         TEXT NOT NULL,
         created_at_label TEXT DEFAULT 'Today • Just now',
         reactions_json   TEXT DEFAULT '{"resonates":[],"insightful":[],"curious":[]}',
@@ -257,6 +259,8 @@ function createPgDb(connectionString) {
         image         TEXT DEFAULT '',
         video_url     TEXT DEFAULT '',
         edited        INTEGER DEFAULT 0,
+        pinned        INTEGER DEFAULT 0,
+        pinned_at     BIGINT DEFAULT 0,
         likes_json    TEXT DEFAULT '[]',
         saved_by_json TEXT DEFAULT '[]',
         comments_json TEXT DEFAULT '[]',
@@ -522,7 +526,11 @@ function createPgDb(connectionString) {
         created_ts BIGINT DEFAULT 0
       );
       ALTER TABLE posts ADD COLUMN IF NOT EXISTS archived INTEGER DEFAULT 0;
+      ALTER TABLE posts ADD COLUMN IF NOT EXISTS pinned INTEGER DEFAULT 0;
+      ALTER TABLE posts ADD COLUMN IF NOT EXISTS pinned_at BIGINT DEFAULT 0;
       ALTER TABLE reels ADD COLUMN IF NOT EXISTS edited INTEGER DEFAULT 0;
+      ALTER TABLE reels ADD COLUMN IF NOT EXISTS pinned INTEGER DEFAULT 0;
+      ALTER TABLE reels ADD COLUMN IF NOT EXISTS pinned_at BIGINT DEFAULT 0;
       ALTER TABLE reels ADD COLUMN IF NOT EXISTS saved_by_json TEXT DEFAULT '[]';
       ALTER TABLE stories ADD COLUMN IF NOT EXISTS comments_json TEXT DEFAULT '[]';
       ALTER TABLE highlights ADD COLUMN IF NOT EXISTS comments_json TEXT DEFAULT '[]';
@@ -726,6 +734,8 @@ function createPgDb(connectionString) {
         plainSummary: p.plain_summary || '',
         edited: Boolean(p.edited),
         archived: Boolean(p.archived),
+        pinned: Boolean(p.pinned),
+        pinnedAt: Number(p.pinned_at || 0),
         dateKey: p.date_key,
         createdAt: p.created_at_label,
         reactions: parseJson(p.reactions_json, { resonates: [], insightful: [], curious: [] }),
@@ -746,6 +756,8 @@ function createPgDb(connectionString) {
           image: stripLegacyVisual(r.image),
           videoUrl: r.video_url,
           edited: Boolean(r.edited),
+          pinned: Boolean(r.pinned),
+          pinnedAt: Number(r.pinned_at || 0),
           likes: parseJson(r.likes_json, []),
           savedBy: parseJson(r.saved_by_json, []),
           comments: parseJson(r.comments_json, [])
@@ -857,8 +869,33 @@ function createPgDb(connectionString) {
       const row = r.rows[0];
       if (!row || row.author_id !== authorId) return null;
       const next = row.archived ? 0 : 1;
-      await query('UPDATE posts SET archived = $1 WHERE id = $2', [next, postId]);
+      if (next) {
+        await query('UPDATE posts SET archived = 1, pinned = 0, pinned_at = 0 WHERE id = $1', [postId]);
+      } else {
+        await query('UPDATE posts SET archived = 0 WHERE id = $1', [postId]);
+      }
       return { archived: Boolean(next) };
+    },
+
+    async togglePinPost(postId, authorId) {
+      const r = await query('SELECT * FROM posts WHERE id = $1', [postId]);
+      const row = r.rows[0];
+      if (!row) return { status: 404, error: 'Post not found.' };
+      if (row.author_id !== authorId) return { status: 403, error: 'Not authorized to pin this post.' };
+      if (!row.pinned && row.archived) {
+        return { status: 400, error: 'Unarchive this post before pinning it.' };
+      }
+      const next = row.pinned ? 0 : 1;
+      if (next) {
+        const pCount = (await query('SELECT COUNT(*)::int AS c FROM posts WHERE author_id = $1 AND pinned = 1 AND COALESCE(archived, 0) = 0', [authorId])).rows[0].c;
+        const rCount = (await query('SELECT COUNT(*)::int AS c FROM reels WHERE author_id = $1 AND pinned = 1', [authorId])).rows[0].c;
+        if (pCount + rCount >= 3) {
+          return { status: 400, error: 'You can pin up to 3 posts or reels on your profile. Unpin one first.' };
+        }
+      }
+      const pinnedAt = next ? Date.now() : 0;
+      await query('UPDATE posts SET pinned = $1, pinned_at = $2 WHERE id = $3', [next, pinnedAt, postId]);
+      return { status: 200, pinned: Boolean(next), pinnedAt };
     },
 
     async deletePost(postId, authorId, isAdmin = false) {
@@ -1016,6 +1053,24 @@ function createPgDb(connectionString) {
       const next = comments.filter((c) => c && c.id !== commentId);
       await query('UPDATE reels SET comments_json = $1 WHERE id = $2', [JSON.stringify(next), reelId]);
       return { status: 'ok', comments: next };
+    },
+
+    async togglePinReel(reelId, authorId) {
+      const r = await query('SELECT * FROM reels WHERE id = $1', [reelId]);
+      const row = r.rows[0];
+      if (!row) return { status: 404, error: 'Reel not found.' };
+      if (row.author_id !== authorId) return { status: 403, error: 'Not authorized to pin this reel.' };
+      const next = row.pinned ? 0 : 1;
+      if (next) {
+        const pCount = (await query('SELECT COUNT(*)::int AS c FROM posts WHERE author_id = $1 AND pinned = 1 AND COALESCE(archived, 0) = 0', [authorId])).rows[0].c;
+        const rCount = (await query('SELECT COUNT(*)::int AS c FROM reels WHERE author_id = $1 AND pinned = 1', [authorId])).rows[0].c;
+        if (pCount + rCount >= 3) {
+          return { status: 400, error: 'You can pin up to 3 posts or reels on your profile. Unpin one first.' };
+        }
+      }
+      const pinnedAt = next ? Date.now() : 0;
+      await query('UPDATE reels SET pinned = $1, pinned_at = $2 WHERE id = $3', [next, pinnedAt, reelId]);
+      return { status: 200, pinned: Boolean(next), pinnedAt };
     },
 
     async createStory(s) {

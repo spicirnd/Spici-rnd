@@ -9,70 +9,80 @@ const VAULT = [
     source: 'Vedas (Rigveda · Rta & Ekam Sat) × Physics',
     tags: ['veda', 'vedas', 'vedic', 'rigveda', 'rta', 'ekam', 'sat', 'order', 'universal', 'pattern', 'rhythm', 'stars', 'atoms', 'universe', 'truth', 'sanatana', 'hindu'],
     casual: 'In the Vedas, Rta is the idea that the whole universe moves in one connected rhythm rather than random chaos. Physics sees the same thing through repeating symmetries, wave laws, and conservation rules across atoms and galaxies.',
-    te: 'వేదాల ప్రకారం "ఋతం" అంటే ఈ విశ్వం అంతా ఒక క్రమబద్ధమైన లయతో నడుస్తోందని అర్థం — ఫిజిక్స్‌లో కూడా అణువుల నుంచి నక్షత్రాల వరకు ఇదే గణిత నియమాలు కనిపిస్తాయి.'
+    te: 'వేదాల ప్రకారం "ఋతం" అంటే ఈ విశ్వం అంతా ఒక క్రమబద్ధమైన లయతో నడుస్తోందని అర్థం — ఫిజిక్స్‌లో కూడా అణువుల నుంచి నక్షత్రాల వరకు ఇదే గణిత నియమాలు కనిపిస్తాయి.',
+    hi: 'वेदों के अनुसार "ऋत" का अर्थ है कि पूरा ब्रह्मांड एक लयबद्ध व्यवस्था से चलता है — भौतिक विज्ञान में भी अणुओं से लेकर तारों तक यही सममिति और संरक्षण के नियम दिखते हैं।'
   },
   {
     key: 'upanishads',
     source: 'Upanishads (Sakshi Awareness) × Neuroscience',
     tags: ['upanishad', 'upanishads', 'consciousness', 'awareness', 'peace', 'peaceful', 'temple', 'quiet', 'mind', 'self', 'witness', 'sakshi', 'alone', 'walking', 'travel'],
     casual: 'The Upanishads call that quiet peace Witness Awareness (Sakshi) — stepping back from constant mental chatter. Neuroscience shows stepping away from noise lowers cortisol and lets your Default Mode Network connect ideas clearly.',
-    te: 'ఉపనిషత్తులు దీన్నే "సాక్షి చైతన్యం" అంటాయి — ఆలోచనల రణగొణధ్వని తగ్గినప్పుడు మనసు ప్రశాంతమవుతుంది; సైన్స్ ప్రకారం అప్పుడు స్ట్రెస్ తగ్గి మెదడులో క్లారిటీ పెరుగుతుంది.'
+    te: 'ఉపనిషత్తులు దీన్నే "సాక్షి చైతన్యం" అంటాయి — ఆలోచనల రణగొణధ్వని తగ్గినప్పుడు మనసు ప్రశాంతమవుతుంది; సైన్స్ ప్రకారం అప్పుడు స్ట్రెస్ తగ్గి మెదడులో క్లారిటీ పెరుగుతుంది.',
+    hi: 'उपनिषद इस शांत स्थिति को "साक्षी चेतना" कहते हैं — विचारों के शोर से थोड़ा पीछे हटना। न्यूरोसाइंस भी दिखाता है कि शोर से दूर रहने पर तनाव कम होता है और मन में स्पष्टता आती है।'
   },
   {
     key: 'gita_karma',
     source: 'Bhagavad Gita (Karma Yoga) × Cognitive Psychology',
     tags: ['gita', 'bhagavad', 'karma', 'duty', 'result', 'results', 'worry', 'worrying', 'focus', 'work', 'effort', 'anxiety', 'fear', 'failure', 'productivity'],
     casual: 'In simple words, the Gita says give 100% to today’s task and stop stressing over things outside your control. Psychology confirms process-focused work cuts performance anxiety and helps your brain enter deep flow.',
-    te: 'భగవద్గీత సింపుల్‌గా చెప్పేది ఇదే — ఫలితం గురించిన ఆందోళన పక్కన పెట్టి, ఇవాల్టి పనిపై పూర్తి శ్రద్ధ పెడితే భయం తగ్గి ఫోకస్ పెరుగుతుంది.'
+    te: 'భగవద్గీత సింపుల్‌గా చెప్పేది ఇదే — ఫలితం గురించిన ఆందోళన పక్కన పెట్టి, ఇవాల్టి పనిపై పూర్తి శ్రద్ధ పెడితే భయం తగ్గి ఫోకస్ పెరుగుతుంది.',
+    hi: 'सरल शब्दों में गीता कहती है कि आज के काम पर 100% ध्यान दें और अपने नियंत्रण से बाहर के परिणामों की चिंता छोड़ दें। मनोविज्ञान भी मानता है कि प्रक्रिया पर ध्यान देने से डर घटता है और एकाग्रता बढ़ती है।'
   },
   {
     key: 'gita_calm',
     source: 'Bhagavad Gita (Sthitaprajna) × Emotional Regulation',
     tags: ['anger', 'angry', 'upset', 'ego', 'overthinking', 'calm', 'stress', 'cluttered', 'meditation', 'emotion', 'balance', 'steady', 'control'],
     casual: 'The Gita calls steadiness Sthitaprajna — pausing before reacting so clarity beats impulse. Research shows even a brief pause and slow breathing calm amygdala spikes and give your prefrontal cortex control back.',
-    te: 'కోపం లేదా ఓవర్‌థింకింగ్ వచ్చినప్పుడు ఒక్క క్షణం ఆగి శ్వాస తీసుకుంటే, మనసు తిరిగి స్థిమితపడుతుంది — దీన్నే గీతలో స్థితప్రజ్ఞత అంటారు.'
+    te: 'కోపం లేదా ఓవర్‌థింకింగ్ వచ్చినప్పుడు ఒక్క క్షణం ఆగి శ్వాస తీసుకుంటే, మనసు తిరిగి స్థిమితపడుతుంది — దీన్నే గీతలో స్థితప్రజ్ఞత అంటారు.',
+    hi: 'क्रोध या अधिक सोच आने पर एक पल रुककर धीमी सांस लेने से मन फिर शांत और स्थिर हो जाता है — गीता में इसी को स्थितप्रज्ञता कहा गया है।'
   },
   {
     key: 'ramayana',
     source: 'Ramayana (Dharma & Integrity) × Behavioral Trust',
     tags: ['ramayana', 'rama', 'dharma', 'promise', 'promises', 'right', 'integrity', 'honest', 'truth', 'trust', 'ethics', 'values'],
     casual: 'The Ramayana teaches Dharma — keeping your word and doing what is right even when nobody is watching. Behavioral science shows steady values cut decision fatigue and build real self-respect and lasting trust.',
-    te: 'ఎవరూ చూడకపోయినా ఇచ్చిన మాట నిలబెట్టుకోవడం, సత్యానికి కట్టుబడటమే రామాయణం చెప్పే ధర్మం — దీనివల్లే నిజమైన ఆత్మవిశ్వాసం, నమ్మకం కలుగుతాయి.'
+    te: 'ఎవరూ చూడకపోయినా ఇచ్చిన మాట నిలబెట్టుకోవడం, సత్యానికి కట్టుబడటమే రామాయణం చెప్పే ధర్మం — దీనివల్లే నిజమైన ఆత్మవిశ్వాసం, నమ్మకం కలుగుతాయి.',
+    hi: 'जब कोई न देख रहा हो तब भी अपना वचन निभाना और सत्य पर टिके रहना ही रामायण का धर्म है — इसी से सच्चा आत्मसम्मान और विश्वास बनता है।'
   },
   {
     key: 'mahabharata',
     source: 'Mahabharata (Viveka) × Systems Thinking',
     tags: ['mahabharata', 'bharata', 'krishna', 'choice', 'choices', 'conflict', 'decision', 'complex', 'strategy', 'system'],
     casual: 'Mahabharata reminds us real-life choices are rarely simple — Viveka means pausing to see how one action ripples across people and time. Systems science calls this second-order thinking.',
-    te: 'కష్టమైన నిర్ణయాలు తీసుకునే ముందు దానివల్ల వచ్చే దూరదృష్టి ఫలితాలను ఆలోచించడమే మహాభారతం చెప్పే వివేకం.'
+    te: 'కష్టమైన నిర్ణయాలు తీసుకునే ముందు దానివల్ల వచ్చే దూరదృష్టి ఫలితాలను ఆలోచించడమే మహాభారతం చెప్పే వివేకం.',
+    hi: 'कठिन निर्णय लेने से पहले रुककर यह देखना कि एक कदम का असर समय और लोगों पर क्या होगा, यही महाभारत का विवेक है।'
   },
   {
     key: 'bhagavatam',
     source: 'Bhagavatam (Gratitude & Awe) × Psychology of Well-Being',
     tags: ['bhagavatam', 'happy', 'happier', 'gratitude', 'money', 'car', 'cars', 'simple', 'ego', 'humility', 'awe', 'wonder', 'life', 'meaning'],
     casual: 'Bhagavatam shows true joy comes from gratitude and feeling part of a living cosmos rather than chasing ego or things. Brain research confirms gratitude lowers stress rumination much longer than material upgrades.',
-    te: 'డబ్బు, ఆడంబరాల కంటే ఉన్న జీవితం పట్ల కృతజ్ఞతతో ఉండటమే అసలైన ఆనందాన్ని ఇస్తుందని భాగవతం మరియు సైకాలజీ రెండూ చెప్తున్నాయి.'
+    te: 'డబ్బు, ఆడంబరాల కంటే ఉన్న జీవితం పట్ల కృతజ్ఞతతో ఉండటమే అసలైన ఆనందాన్ని ఇస్తుందని భాగవతం మరియు సైకాలజీ రెండూ చెప్తున్నాయి.',
+    hi: 'भागवतम और मनोविज्ञान दोनों बताते हैं कि दिखावे या चीज़ों के पीछे भागने के बजाय जीवन के प्रति कृतज्ञता रखना ही सच्चा सुख देता है।'
   },
   {
     key: 'pranayama',
     source: 'Yoga Sutras (Pranayama) × Balban et al. (2023) Neuroscience',
     tags: ['breath', 'breathe', 'breathing', 'pranayama', 'vagus', 'nerve', 'forest', 'nature', 'trees', 'sleep', 'relax', 'calm'],
     casual: 'Slow nasal exhales (longer than inhales) directly stimulate the vagus nerve, slowing heart rate and signaling your nervous system to relax within minutes (Balban et al., 2023) — matching Yoga’s Chitta Vritti Nirodha.',
-    te: 'నెమ్మదిగా ముక్కుతో శ్వాస వదలడం వల్ల వేగస్ నర్వ్ యాక్టివేట్ అయి కొన్ని నిమిషాల్లోనే గుండె వేగం, స్ట్రెస్ తగ్గుతాయని సైన్స్ మరియు యోగ రెండూ చూపిస్తున్నాయి.'
+    te: 'నెమ్మదిగా ముక్కుతో శ్వాస వదలడం వల్ల వేగస్ నర్వ్ యాక్టివేట్ అయి కొన్ని నిమిషాల్లోనే గుండె వేగం, స్ట్రెస్ తగ్గుతాయని సైన్స్ మరియు యోగ రెండూ చూపిస్తున్నాయి.',
+    hi: 'नाक से धीरे-धीरे लंबी सांस छोड़ने से वेगस नर्व सक्रिय होती है और कुछ ही मिनटों में हृदय गति और तनाव कम हो जाते हैं — यही योग का प्राणायाम और आधुनिक विज्ञान दोनों दिखाते हैं।'
   },
   {
     key: 'cosmos',
     source: 'Puranic Cosmology (Vishnu & Shiva Damaru) × Astrophysics',
     tags: ['shiva', 'vishnu', 'damaru', 'tandava', 'cosmos', 'space', 'moon', 'big bang', 'vibration', 'energy', 'dream'],
     casual: 'Stories of Shiva’s Damaru and Vishnu’s cosmic dream capture creation emerging from vibration and rhythm — echoing modern cosmology’s view of early cosmic waves and energy transforming across time.',
-    te: 'శివుని డమరుకం మరియు విష్ణుమూర్తి విశ్వ రూపం — ప్రకంపనలు, శక్తి చక్రాల నుంచి సృష్టి ఎలా మారుతుందో చూపే అద్భుతమైన ప్రతీకలు.'
+    te: 'శివుని డమరుకం మరియు విష్ణుమూర్తి విశ్వ రూపం — ప్రకంపనలు, శక్తి చక్రాల నుంచి సృష్టి ఎలా మారుతుందో చూపే అద్భుతమైన ప్రతీకలు.',
+    hi: 'शिव का डमरू और विष्णु का विश्वरूप यह दर्शाते हैं कि ब्रह्मांड कंपन और ऊर्जा के चक्रों से बनता और बदलता है — आधुनिक खगोल विज्ञान भी प्रारंभिक ब्रह्मांडीय तरंगों की यही बात करता है।'
   },
   {
     key: 'god_vs_ai',
     source: 'Hindu Philosophy (Source vs. Yantra) × Computer Science',
     tags: ['ai', 'conscious', 'consciousness', 'math', 'machine', 'god', 'creator', 'tool', 'bot', 'brain'],
     casual: 'AI is fast math, code, and weights running on silicon with zero felt consciousness — a sharp tool (Yantra) built by humans. Living awareness and cosmic creation are in an entirely different category.',
-    te: 'AI అనేది మనిషి రాసిన కోడ్ మరియు లెక్కలతో నడిచే టూల్ మాత్రమే, దానికి చైతన్యం ఉండదు — మనిషి లోపలి స్పృహ పూర్తిగా వేరు.'
+    te: 'AI అనేది మనిషి రాసిన కోడ్ మరియు లెక్కలతో నడిచే టూల్ మాత్రమే, దానికి చైతన్యం ఉండదు — మనిషి లోపలి స్పృహ పూర్తిగా వేరు.',
+    hi: 'AI केवल कोड और गणित पर चलने वाला एक उपयोगी उपकरण (यंत्र) है, उसमें कोई चेतना नहीं होती — जीवित चेतना और सृष्टि उससे बिल्कुल अलग हैं।'
   }
 ];
 
@@ -81,7 +91,11 @@ function hasSpiciMention(text) {
 }
 
 function isTeluguText(text) {
-  return /[\u0C00-\u0C7F]/.test(String(text || ''));
+  return /[\u0C00-\u0C7F]/.test(String(text || '')) || /\b(ela|enti|cheppu|telugu|gurinchi|manishi|enduku|avunu|kadu|naku|manam|cheyali|matladu)\b/i.test(String(text || ''));
+}
+
+function isHindiText(text) {
+  return /[\u0900-\u097F]/.test(String(text || '')) || /\b(kya|kaise|batao|hindi|kyon|bhagwan|samjhao|namaste)\b/i.test(String(text || ''));
 }
 
 function matchVault(queryText, category = 'Spirituality', strict = false) {
@@ -119,12 +133,18 @@ function matchVault(queryText, category = 'Spirituality', strict = false) {
     : VAULT.find((v) => v.key === 'upanishads');
 }
 
-function generateReply(queryText, category = 'Spirituality', strict = false) {
+function generateReply(queryText, category = 'Spirituality', strict = false, preferredLang = '') {
   const raw = String(queryText || '').trim();
   const entry = matchVault(raw, category, strict);
   if (!entry) return '';
-  const telugu = isTeluguText(raw);
-  const core = telugu ? entry.te : entry.casual;
+  const telugu = isTeluguText(raw) || (!isHindiText(raw) && String(preferredLang).startsWith('te'));
+  const hindi = !telugu && (isHindiText(raw) || String(preferredLang).startsWith('hi'));
+  const defMatch = hindi ? DEFAULT_KNOWLEDGE_VAULT.find((d) => d.source === entry.source || d.title.toLowerCase().includes(entry.key)) : null;
+  const core = telugu
+    ? entry.te
+    : hindi
+      ? (entry.hi || (defMatch && defMatch.contentHi) || entry.casual)
+      : entry.casual;
   const isShortCasual = raw.replace(/@spici\b/gi, '').trim().length <= 85;
   return isShortCasual ? core : `${core} (${entry.source})`;
 }

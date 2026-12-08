@@ -455,7 +455,7 @@
                 <span class="hidden sm:inline font-sans text-xs font-extrabold tracking-widest text-white">SPICI</span>
               </div>
               <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                <button type="button" id="feed-open-create-menu-btn" data-open-create-menu="true" title="Create Post, Reel, Story, Highlights, Go Live" class="inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-3 text-xs font-bold text-slate-950 transition hover:brightness-110">
+                <button type="button" id="feed-open-create-menu-btn" data-open-create-menu="true" title="Create Post, Reel, Go Live" class="inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-3 text-xs font-bold text-slate-950 transition hover:brightness-110">
                   <i data-lucide="plus" class="h-4 w-4"></i>
                   <span>Create</span>
                 </button>
@@ -467,10 +467,6 @@
                   <i data-lucide="mail" class="h-3.5 w-3.5"></i>
                 </button>
               </div>
-            </div>
-
-            <div class="surface rounded-3xl p-3.5">
-              <div id="stories-strip" class="flex gap-3 overflow-x-auto pb-0.5"></div>
             </div>
 
             <!-- X-style For You / Following Split Tabs: Spirituality (Left) | Science (Right) -->
@@ -820,40 +816,6 @@
     </div>
   </div>
 
-  <!-- Story & Highlight Modal -->
-  <div id="story-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 sm:p-4 backdrop-blur-md">
-    <div class="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#090E1B] shadow-2xl">
-      <div class="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
-        <div class="flex min-w-0 items-center gap-2.5">
-          <div id="story-modal-avatar" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-amber-400 text-xs font-bold text-slate-950">VS</div>
-          <div class="min-w-0">
-            <p id="story-modal-author" class="truncate text-xs font-bold text-white"></p>
-            <p id="story-modal-time" class="truncate text-[10px] text-slate-300"></p>
-          </div>
-        </div>
-        <div class="flex shrink-0 items-center gap-1.5">
-          <div id="story-modal-options-wrap"></div>
-          <button type="button" data-close-modal="story-modal" class="rounded-full border border-white/15 bg-black/50 p-1.5 text-white hover:bg-black/75" aria-label="Close"><i data-lucide="x" class="h-4 w-4"></i></button>
-        </div>
-      </div>
-      <div class="flex-1 overflow-y-auto">
-        <img id="story-modal-img" src="" alt="Story" class="hidden max-h-60 w-full object-cover" />
-        <div class="p-4 space-y-2">
-          <span id="story-modal-tag" class="inline-block text-[10px] font-bold uppercase tracking-wider text-amber-300"></span>
-          <p id="story-modal-text" class="text-sm leading-relaxed text-white whitespace-pre-line"></p>
-        </div>
-        <div class="border-t border-white/10 bg-black/30 p-4 space-y-3">
-          <p id="story-comments-title" class="text-xs font-bold text-slate-200">Comments (0)</p>
-          <div id="story-comments-list" class="max-h-44 space-y-2 overflow-y-auto pr-1"></div>
-          <form id="story-comments-modal-form" class="story-comment-form flex gap-2 pt-1" data-story-kind="" data-story-id="">
-            <input type="text" required placeholder="Add a comment..." class="min-w-0 flex-1 rounded-full border border-white/15 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
-            <button type="submit" class="shrink-0 rounded-full bg-amber-400 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:brightness-110">Post</button>
-          </form>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <!-- Post Modal -->
   <div id="post-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
     <div class="surface max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-3xl p-5">
@@ -903,14 +865,6 @@
         <button type="button" data-create-action="reel" class="flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-[#05070E] px-4 py-3 text-left transition hover:border-cyan-400/50">
           <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-400/15 text-cyan-300"><i data-lucide="clapperboard" class="h-4 w-4"></i></span>
           <div><p class="text-xs font-bold text-white">Reel</p><p class="text-[11px] text-slate-400">Upload &amp; share a short video reel</p></div>
-        </button>
-        <button type="button" data-create-action="story" class="flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-[#05070E] px-4 py-3 text-left transition hover:border-violet-400/50">
-          <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-400/15 text-violet-300"><i data-lucide="circle-plus" class="h-4 w-4"></i></span>
-          <div><p class="text-xs font-bold text-white">Story</p><p class="text-[11px] text-slate-400">Quick 24h moment for the Home strip</p></div>
-        </button>
-        <button type="button" data-create-action="highlight" class="flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-[#05070E] px-4 py-3 text-left transition hover:border-emerald-400/50">
-          <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-400/15 text-emerald-300"><i data-lucide="bookmark-plus" class="h-4 w-4"></i></span>
-          <div><p class="text-xs font-bold text-white">Add Highlight</p><p class="text-[11px] text-slate-400">Pin a permanent circle on your Profile</p></div>
         </button>
         <button type="button" data-create-action="live" class="flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-[#05070E] px-4 py-3 text-left transition hover:border-rose-400/50">
           <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-500/15 text-rose-300"><i data-lucide="radio" class="h-4 w-4"></i></span>
@@ -965,41 +919,6 @@
     </div>
   </div>
 
-  <!-- Share Story Modal -->
-  <div id="create-story-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-    <form id="create-story-form" class="surface w-full max-w-md rounded-3xl p-5 space-y-3">
-      <div class="flex items-center justify-between">
-        <h3 class="font-display text-base font-bold text-white">Create Story</h3>
-        <button type="button" data-close-modal="create-story-modal" class="rounded-lg p-1 text-slate-400 hover:text-white"><i data-lucide="x" class="h-4 w-4"></i></button>
-      </div>
-      <select id="story-tag-input" class="w-full rounded-xl border border-white/10 bg-[#05070E] px-2.5 py-2 text-xs text-slate-200 focus:outline-none">
-        <option value="Spirituality">Spirituality</option>
-        <option value="Science">Science</option>
-      </select>
-      <textarea id="story-text-input" rows="3" required placeholder="Share a mindful or scientific moment..." class="w-full rounded-2xl border border-white/10 bg-[#05070E] p-3 text-xs text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none"></textarea>
-      <div class="flex justify-end gap-2">
-        <button type="button" data-close-modal="create-story-modal" class="rounded-full border border-white/15 px-3.5 py-1.5 text-xs text-slate-300">Cancel</button>
-        <button type="submit" class="rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-4 py-1.5 text-xs font-bold text-slate-950">Add Story</button>
-      </div>
-    </form>
-  </div>
-
-  <!-- Add Profile Highlight Modal -->
-  <div id="create-highlight-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-    <form id="create-highlight-form" class="surface w-full max-w-md rounded-3xl p-5 space-y-3">
-      <div class="flex items-center justify-between">
-        <h3 class="font-display text-base font-bold text-white">Add Profile Highlight</h3>
-        <button type="button" data-close-modal="create-highlight-modal" class="rounded-lg p-1 text-slate-400 hover:text-white"><i data-lucide="x" class="h-4 w-4"></i></button>
-      </div>
-      <input id="highlight-title-input" type="text" maxlength="20" required placeholder="Highlight title (e.g. Meditation, Physics)..." class="w-full rounded-xl border border-white/10 bg-[#05070E] px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none" />
-      <textarea id="highlight-note-input" rows="2" required placeholder="Key reflection for this Highlight..." class="w-full rounded-2xl border border-white/10 bg-[#05070E] p-3 text-xs text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none"></textarea>
-      <div class="flex justify-end gap-2">
-        <button type="button" data-close-modal="create-highlight-modal" class="rounded-full border border-white/15 px-3.5 py-1.5 text-xs text-slate-300">Cancel</button>
-        <button type="submit" class="rounded-full bg-emerald-400 px-4 py-1.5 text-xs font-bold text-slate-950">Save Highlight</button>
-      </div>
-    </form>
-  </div>
-
   <!-- Go Live Modal -->
   <div id="go-live-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
     <form id="go-live-form" class="surface w-full max-w-md rounded-3xl p-5 space-y-3">
@@ -1024,6 +943,6 @@
 
   <div id="toast-container" class="pointer-events-none fixed right-4 top-20 z-50 flex flex-col gap-2"></div>
 
-  <script src="spici.js?v=20261203c"></script>
+  <script src="spici.js?v=20261208a"></script>
 </body>
 </html>

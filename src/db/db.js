@@ -64,6 +64,8 @@ db.exec(`
     plain_summary    TEXT DEFAULT '',
     edited           INTEGER DEFAULT 0,
     archived         INTEGER DEFAULT 0,
+    pinned           INTEGER DEFAULT 0,
+    pinned_at        INTEGER DEFAULT 0,
     date_key         TEXT NOT NULL,
     created_at_label TEXT DEFAULT 'Today • Just now',
     reactions_json   TEXT DEFAULT '{"resonates":[],"insightful":[],"curious":[]}',
@@ -83,6 +85,8 @@ db.exec(`
     image         TEXT DEFAULT '',
     video_url     TEXT DEFAULT '',
     edited        INTEGER DEFAULT 0,
+    pinned        INTEGER DEFAULT 0,
+    pinned_at     INTEGER DEFAULT 0,
     likes_json    TEXT DEFAULT '[]',
     saved_by_json TEXT DEFAULT '[]',
     comments_json TEXT DEFAULT '[]',
@@ -369,7 +373,11 @@ ensureColumn('users', 'verified', 'INTEGER DEFAULT 1');
 ensureColumn('users', 'following_json', "TEXT DEFAULT '[]'");
 ensureColumn('users', 'followers_json', "TEXT DEFAULT '[]'");
 ensureColumn('posts', 'archived', 'INTEGER DEFAULT 0');
+ensureColumn('posts', 'pinned', 'INTEGER DEFAULT 0');
+ensureColumn('posts', 'pinned_at', 'INTEGER DEFAULT 0');
 ensureColumn('reels', 'edited', 'INTEGER DEFAULT 0');
+ensureColumn('reels', 'pinned', 'INTEGER DEFAULT 0');
+ensureColumn('reels', 'pinned_at', 'INTEGER DEFAULT 0');
 ensureColumn('reels', 'saved_by_json', "TEXT DEFAULT '[]'");
 ensureColumn('stories', 'comments_json', "TEXT DEFAULT '[]'");
 ensureColumn('highlights', 'comments_json', "TEXT DEFAULT '[]'");
@@ -900,6 +908,8 @@ const sqliteApi = {
       plainSummary: p.plain_summary || '',
       edited: Boolean(p.edited),
       archived: Boolean(p.archived),
+      pinned: Boolean(p.pinned),
+      pinnedAt: Number(p.pinned_at || 0),
       dateKey: p.date_key,
       createdAt: p.created_at_label,
       reactions: parseJson(p.reactions_json, { resonates: [], insightful: [], curious: [] }),
@@ -920,6 +930,8 @@ const sqliteApi = {
         image: cleanLegacyVisual(r.image),
         videoUrl: r.video_url,
         edited: Boolean(r.edited),
+        pinned: Boolean(r.pinned),
+        pinnedAt: Number(r.pinned_at || 0),
         likes: parseJson(r.likes_json, []),
         savedBy: parseJson(r.saved_by_json, []),
         comments: parseJson(r.comments_json, [])
@@ -1085,8 +1097,32 @@ const sqliteApi = {
     const row = db.prepare('SELECT * FROM posts WHERE id = ?').get(postId);
     if (!row || row.author_id !== authorId) return null;
     const next = row.archived ? 0 : 1;
-    db.prepare('UPDATE posts SET archived = ? WHERE id = ?').run(next, postId);
+    if (next) {
+      db.prepare('UPDATE posts SET archived = 1, pinned = 0, pinned_at = 0 WHERE id = ?').run(postId);
+    } else {
+      db.prepare('UPDATE posts SET archived = 0 WHERE id = ?').run(postId);
+    }
     return { archived: Boolean(next) };
+  },
+
+  togglePinPost(postId, authorId) {
+    const row = db.prepare('SELECT * FROM posts WHERE id = ?').get(postId);
+    if (!row) return { status: 404, error: 'Post not found.' };
+    if (row.author_id !== authorId) return { status: 403, error: 'Not authorized to pin this post.' };
+    if (!row.pinned && row.archived) {
+      return { status: 400, error: 'Unarchive this post before pinning it.' };
+    }
+    const next = row.pinned ? 0 : 1;
+    if (next) {
+      const pCount = db.prepare('SELECT COUNT(*) AS c FROM posts WHERE author_id = ? AND pinned = 1 AND COALESCE(archived, 0) = 0').get(authorId).c;
+      const rCount = db.prepare('SELECT COUNT(*) AS c FROM reels WHERE author_id = ? AND pinned = 1').get(authorId).c;
+      if (pCount + rCount >= 3) {
+        return { status: 400, error: 'You can pin up to 3 posts or reels on your profile. Unpin one first.' };
+      }
+    }
+    const pinnedAt = next ? Date.now() : 0;
+    db.prepare('UPDATE posts SET pinned = ?, pinned_at = ? WHERE id = ?').run(next, pinnedAt, postId);
+    return { status: 200, pinned: Boolean(next), pinnedAt };
   },
 
   deletePost(postId, authorId, isAdmin = false) {
@@ -1207,6 +1243,22 @@ const sqliteApi = {
   },
   deleteReelComment(reelId, commentId, actorId, isAdmin = false) {
     return removeJsonComment('reels', 'author_id', reelId, commentId, actorId, isAdmin);
+  },
+  togglePinReel(reelId, authorId) {
+    const row = db.prepare('SELECT * FROM reels WHERE id = ?').get(reelId);
+    if (!row) return { status: 404, error: 'Reel not found.' };
+    if (row.author_id !== authorId) return { status: 403, error: 'Not authorized to pin this reel.' };
+    const next = row.pinned ? 0 : 1;
+    if (next) {
+      const pCount = db.prepare('SELECT COUNT(*) AS c FROM posts WHERE author_id = ? AND pinned = 1 AND COALESCE(archived, 0) = 0').get(authorId).c;
+      const rCount = db.prepare('SELECT COUNT(*) AS c FROM reels WHERE author_id = ? AND pinned = 1').get(authorId).c;
+      if (pCount + rCount >= 3) {
+        return { status: 400, error: 'You can pin up to 3 posts or reels on your profile. Unpin one first.' };
+      }
+    }
+    const pinnedAt = next ? Date.now() : 0;
+    db.prepare('UPDATE reels SET pinned = ?, pinned_at = ? WHERE id = ?').run(next, pinnedAt, reelId);
+    return { status: 200, pinned: Boolean(next), pinnedAt };
   },
 
   // Stories & Highlights

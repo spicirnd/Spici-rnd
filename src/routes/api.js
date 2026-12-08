@@ -359,7 +359,8 @@ router.post('/agent/chat', requireAuth, async (req, res) => {
       botId: String(req.body.botId || 'coordinator'),
       skillSlug: String(req.body.skillSlug || ''),
       teamMode: Boolean(req.body.teamMode),
-      approvalMode: req.body.approvalMode !== false
+      approvalMode: req.body.approvalMode !== false,
+      preferredLang: String(req.body.preferredLang || '')
     });
     const uid = req.currentUser.uuid;
     const [sessions, memory, vault, workspaceFiles, approvalList] = await Promise.all([
@@ -437,6 +438,7 @@ router.post('/agent/chat/stream', requireAuth, async (req, res) => {
       skillSlug: String(req.body.skillSlug || ''),
       teamMode: Boolean(req.body.teamMode),
       approvalMode: req.body.approvalMode !== false,
+      preferredLang: String(req.body.preferredLang || ''),
       onProgress: (ev) => sendEvent('progress', ev)
     });
     const uid = req.currentUser.uuid;
@@ -490,12 +492,42 @@ router.post('/agent/guest-chat', async (req, res) => {
       tempMode: true,
       postContext: null,
       customApiKey: String(req.body.customApiKey || ''),
-      networkProfile: req.body.networkProfile || null
+      networkProfile: req.body.networkProfile || null,
+      preferredLang: String(req.body.preferredLang || '')
     });
     return res.json({ success: true, ...result });
   } catch (err) {
     console.error('Agent guest chat error:', err);
     return res.status(500).json({ success: false, error: 'Spici AI Agent encountered an error.' });
+  }
+});
+
+// Fallback TTS audio proxy for browsers missing local Telugu / Hindi voices (e.g. desktop Chrome)
+router.get('/agent/tts', async (req, res) => {
+  try {
+    const rawText = String(req.query.text || '').trim().slice(0, 200);
+    if (!rawText) return res.status(400).end();
+    const rawLang = String(req.query.lang || 'en-IN').trim();
+    const shortLang = rawLang.split('-')[0].toLowerCase();
+    const allowedLangs = new Set(['en', 'te', 'hi', 'ta', 'kn', 'ml', 'bn', 'mr', 'gu', 'ru', 'ja', 'ar', 'zh']);
+    const tl = allowedLangs.has(shortLang) ? shortLang : 'en';
+    const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(rawText)}`;
+    const upstream = await fetch(ttsUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        Referer: 'https://translate.google.com/'
+      },
+      signal: AbortSignal.timeout(7000)
+    });
+    if (!upstream.ok) {
+      return res.status(502).json({ success: false, error: 'TTS upstream unavailable.' });
+    }
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.send(buf);
+  } catch (err) {
+    return res.status(502).json({ success: false, error: 'TTS fetch failed.' });
   }
 });
 
@@ -862,6 +894,20 @@ router.post('/posts/:id/archive', requireAuth, async (req, res) => {
   }
 });
 
+router.post('/posts/:id/pin', requireAuth, async (req, res) => {
+  try {
+    const result = await db.togglePinPost(req.params.id, req.currentUser.uuid);
+    if (result.error) {
+      return res.status(result.status || 400).json({ success: false, error: result.error });
+    }
+    realtime.broadcast('sync', { event: 'post_pinned', postId: req.params.id, pinned: result.pinned });
+    return await sendSnapshot(res, req.currentUser.uuid, { pinned: result.pinned, pinnedAt: result.pinnedAt });
+  } catch (err) {
+    console.error('Pin post error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to update pin status.' });
+  }
+});
+
 router.put('/posts/:id', requireAuth, async (req, res) => {
   try {
     const text = String(req.body.text || '').trim();
@@ -1099,6 +1145,20 @@ router.post('/reels/:id/save', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('Save reel error:', err);
     return res.status(500).json({ success: false, error: 'Failed to save reel.' });
+  }
+});
+
+router.post('/reels/:id/pin', requireAuth, async (req, res) => {
+  try {
+    const result = await db.togglePinReel(req.params.id, req.currentUser.uuid);
+    if (result.error) {
+      return res.status(result.status || 400).json({ success: false, error: result.error });
+    }
+    realtime.broadcast('sync', { event: 'reel_pinned', reelId: req.params.id, pinned: result.pinned });
+    return await sendSnapshot(res, req.currentUser.uuid, { pinned: result.pinned, pinnedAt: result.pinnedAt });
+  } catch (err) {
+    console.error('Pin reel error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to update pin status.' });
   }
 });
 

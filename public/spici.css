@@ -110,7 +110,7 @@
     }
     @media (max-width: 1023px) {
       .reel-fullscreen-shell {
-        height: calc(100dvh - 84px);
+        height: calc(100dvh - 32px);
         min-height: 460px;
       }
     }
@@ -226,7 +226,6 @@
 
     :root:not(.dark) #reel-stage .text-white,
     :root:not(.dark) #app-view-reels .text-white,
-    :root:not(.dark) #story-modal .text-white,
     :root:not(.dark) .photo-overlay-dark .text-white,
     :root:not(.dark) .photo-overlay-dark h1,
     :root:not(.dark) .photo-overlay-dark h2,
@@ -234,9 +233,7 @@
     :root:not(.dark) .photo-overlay-dark .text-slate-200,
     :root:not(.dark) .photo-overlay-dark .text-slate-300,
     :root:not(.dark) #reel-stage .text-slate-200,
-    :root:not(.dark) #reel-stage .text-slate-300,
-    :root:not(.dark) #story-modal .text-slate-200,
-    :root:not(.dark) #story-modal .text-slate-300 { color: #E8E3D9 !important; }
+    :root:not(.dark) #reel-stage .text-slate-300 { color: #E8E3D9 !important; }
     :root:not(.dark) .photo-overlay-dark .text-amber-300\/90 { color: #F0B66A !important; }
     :root:not(.dark) .photo-overlay-dark button[data-web-page] {
       background-color: rgba(255, 253, 249, 0.16) !important;
@@ -244,14 +241,11 @@
       color: #FFFDF9 !important;
       backdrop-filter: blur(8px);
     }
-    #reel-stage .text-amber-300,
-    #story-modal .text-amber-300 { color: #F5B041 !important; }
-    :root:not(.dark) #story-modal .comment-options-dropdown,
+    #reel-stage .text-amber-300 { color: #F5B041 !important; }
     :root:not(.dark) #reel-comments-modal .comment-options-dropdown {
       background-color: #0f172a !important;
       border-color: rgba(255, 255, 255, 0.16) !important;
     }
-    :root:not(.dark) #story-modal .comment-options-dropdown .text-rose-400,
     :root:not(.dark) #reel-comments-modal .comment-options-dropdown .text-rose-400 {
       color: #fb7185 !important;
     }
@@ -390,12 +384,15 @@
       border-radius: 20px;
       box-shadow: 0 4px 24px rgba(15, 23, 42, 0.05);
       overflow: hidden;
-      min-height: clamp(560px, calc(100vh - 48px), 880px);
+      height: calc(100dvh - 32px);
+      min-height: 520px;
+      max-height: 920px;
     }
     @media (max-width: 1023px) {
       .grok-shell {
-        min-height: calc(100dvh - 96px);
-        height: calc(100dvh - 96px);
+        min-height: calc(100dvh - 28px);
+        height: calc(100dvh - 28px);
+        max-height: none;
         border-radius: 16px;
       }
       #bot-messages-list {
