@@ -10,6 +10,38 @@ const router = express.Router();
 
 const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const OTP_MAX_ATTEMPTS = 5;
+const DEVICE_TOKEN_SECRET = process.env.SESSION_SECRET || 'spici-rnd-realtime-session-2026';
+const PERSISTENT_COOKIE_MS = 365 * 24 * 60 * 60 * 1000;
+
+function createDeviceToken(user) {
+  if (!user || !user.uuid) return '';
+  const iat = Date.now().toString(36);
+  const pwTag = String(user.password_hash || '').slice(-16);
+  const payload = `${user.uuid}.${iat}`;
+  const sig = crypto
+    .createHmac('sha256', DEVICE_TOKEN_SECRET)
+    .update(`${payload}:${pwTag}`)
+    .digest('hex');
+  return `${payload}.${sig}`;
+}
+
+async function verifyDeviceToken(token) {
+  const parts = String(token || '').trim().split('.');
+  if (parts.length !== 3) return null;
+  const [uuid, iat, sig] = parts;
+  if (!uuid || !iat || !sig || !/^[0-9a-f]{64}$/i.test(sig)) return null;
+  const user = await db.findByUuid(uuid);
+  if (!user || !user.is_active) return null;
+  const pwTag = String(user.password_hash || '').slice(-16);
+  const expectedSig = crypto
+    .createHmac('sha256', DEVICE_TOKEN_SECRET)
+    .update(`${uuid}.${iat}:${pwTag}`)
+    .digest('hex');
+  const a = Buffer.from(sig, 'hex');
+  const b = Buffer.from(expectedSig, 'hex');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  return user;
+}
 
 function generateOtpCode() {
   return String(crypto.randomInt(100000, 1000000));
@@ -276,6 +308,9 @@ router.post('/register/verify-otp', async (req, res) => {
     await db.logLogin(user.id, 'register', req.ip, req.headers['user-agent'] || '');
 
     req.session.userUuid = user.uuid;
+    if (req.session.cookie) {
+      req.session.cookie.maxAge = PERSISTENT_COOKIE_MS;
+    }
 
     await new Promise((resolve, reject) => {
       req.session.save((err) => (err ? reject(err) : resolve()));
@@ -287,6 +322,7 @@ router.post('/register/verify-otp', async (req, res) => {
       success: true,
       message: `Email verified! Welcome to Spici, ${user.display_name}!`,
       user: db.formatUserForClient(user, true),
+      deviceToken: createDeviceToken(user),
       state: await db.getFullStateSnapshot(user.uuid)
     });
   } catch (err) {
@@ -402,7 +438,7 @@ router.post('/login', async (req, res) => {
     req.session.userUuid = user.uuid;
     if (req.session.cookie) {
       if (rememberMe) {
-        req.session.cookie.maxAge = 30 * 24 * 60 * 60 * 1000;
+        req.session.cookie.maxAge = PERSISTENT_COOKIE_MS;
       } else {
         req.session.cookie.expires = false;
         req.session.cookie.maxAge = null;
@@ -420,6 +456,7 @@ router.post('/login', async (req, res) => {
       success: true,
       message: `Welcome back, ${fresh.display_name}!`,
       user: db.formatUserForClient(fresh, true),
+      deviceToken: rememberMe ? createDeviceToken(fresh) : '',
       state: await db.getFullStateSnapshot(fresh.uuid)
     });
   } catch (err) {
@@ -632,6 +669,9 @@ router.post('/reset-password', async (req, res) => {
     await db.logLogin(user.id, 'reset_password', req.ip, req.headers['user-agent'] || '');
 
     req.session.userUuid = user.uuid;
+    if (req.session.cookie) {
+      req.session.cookie.maxAge = PERSISTENT_COOKIE_MS;
+    }
     await new Promise((resolve, reject) => {
       req.session.save((err) => (err ? reject(err) : resolve()));
     });
@@ -641,6 +681,7 @@ router.post('/reset-password', async (req, res) => {
       success: true,
       message: 'Password updated! Logged in cleanly.',
       user: db.formatUserForClient(fresh, true),
+      deviceToken: createDeviceToken(fresh),
       state: await db.getFullStateSnapshot(fresh.uuid)
     });
   } catch (err) {
@@ -662,10 +703,37 @@ router.get('/me', async (req, res) => {
     }
     return res.json({
       success: true,
-      user: db.formatUserForClient(user, true)
+      user: db.formatUserForClient(user, true),
+      deviceToken: createDeviceToken(user)
     });
   } catch (err) {
     return res.status(500).json({ success: false, user: null, error: 'Session lookup failed.' });
+  }
+});
+
+// ── POST /api/auth/resume (Restore device login across restarts/cookies) ────
+router.post('/resume', async (req, res) => {
+  try {
+    const token = String((req.body && req.body.deviceToken) || '').trim();
+    const user = await verifyDeviceToken(token);
+    if (!user) {
+      return res.status(401).json({ success: false, error: 'Device session expired.' });
+    }
+    req.session.userUuid = user.uuid;
+    if (req.session.cookie) {
+      req.session.cookie.maxAge = PERSISTENT_COOKIE_MS;
+    }
+    await new Promise((resolve, reject) => {
+      req.session.save((err) => (err ? reject(err) : resolve()));
+    });
+    return res.json({
+      success: true,
+      user: db.formatUserForClient(user, true),
+      deviceToken: createDeviceToken(user),
+      state: await db.getFullStateSnapshot(user.uuid)
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: 'Could not resume session.' });
   }
 });
 

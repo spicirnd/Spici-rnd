@@ -1,8 +1,37 @@
     (function () {
       const STORAGE_KEY = 'spici_platform_world_v4';
+      const DEVICE_AUTH_KEY = 'spici_device_auth';
       const PAGE_KIND = (document.body && document.body.dataset && document.body.dataset.page) || 'home';
       const PAGE_URLS = { home: 'spici-merged.html', signin: 'index.html#signin' };
       const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
+
+      function loadDeviceAuth() {
+        try {
+          const raw = localStorage.getItem(DEVICE_AUTH_KEY);
+          if (!raw) return null;
+          const parsed = JSON.parse(raw);
+          return parsed && parsed.userId ? parsed : null;
+        } catch {
+          return null;
+        }
+      }
+
+      function saveDeviceAuth(user, deviceToken = '') {
+        if (!user || !user.id) return;
+        try {
+          const prev = loadDeviceAuth();
+          const tokenToSave = String(deviceToken || (prev && prev.userId === user.id ? prev.deviceToken : '') || '');
+          localStorage.setItem(DEVICE_AUTH_KEY, JSON.stringify({
+            userId: user.id,
+            deviceToken: tokenToSave,
+            savedAt: Date.now()
+          }));
+        } catch {}
+      }
+
+      function clearDeviceAuth() {
+        try { localStorage.removeItem(DEVICE_AUTH_KEY); } catch {}
+      }
 
       function getDateKeyOffset(daysOffset) {
         const d = new Date();
@@ -622,13 +651,15 @@
           if (!raw) return structuredClone(INITIAL_STATE);
           const parsed = JSON.parse(raw);
           const merged = Object.assign(structuredClone(INITIAL_STATE), parsed);
+          const devAuth = loadDeviceAuth();
           merged.webPage = 'signin';
-          merged.currentUserId = null; // Authoritative session comes from backend /api/state
+          merged.currentUserId = devAuth && devAuth.userId ? devAuth.userId : null;
           merged.viewingProfileId = null;
           merged.botSidebarCollapsed = true; // Sidebar stays collapsed by default on mobile & desktop until clicked
           merged.botHistoryOpen = false;
           merged.aiConfig = Object.assign(structuredClone(INITIAL_STATE.aiConfig), parsed.aiConfig || {});
           merged.aiConfig.modelMode = 'auto';
+          merged.aiConfig.voiceLang = 'en-IN';
           if (!merged.aiConfig.botName || /spici\s*bot/i.test(merged.aiConfig.botName)) {
             merged.aiConfig.botName = 'Spici AI';
           }
@@ -1106,7 +1137,38 @@
 
       async function syncFromBackend({ initialHash = '', fromRealtime = false } = {}) {
         try {
-          const data = await spiciApi('/api/state');
+          let data = await spiciApi('/api/state');
+          if (!data.currentUser) {
+            const devAuth = loadDeviceAuth();
+            if (devAuth && devAuth.deviceToken) {
+              try {
+                const resumed = await spiciApi('/api/auth/resume', {
+                  method: 'POST',
+                  body: { deviceToken: devAuth.deviceToken }
+                });
+                if (resumed && resumed.user) {
+                  saveDeviceAuth(resumed.user, resumed.deviceToken);
+                  data = { success: true, currentUser: resumed.user, state: resumed.state };
+                }
+              } catch (resumeErr) {
+                if (resumeErr && (resumeErr.status === 401 || resumeErr.status === 403 || /expired/i.test(String(resumeErr.message || '')))) {
+                  clearDeviceAuth();
+                }
+              }
+            }
+          } else {
+            const devAuth = loadDeviceAuth();
+            if (!devAuth || devAuth.userId !== data.currentUser.id || !devAuth.deviceToken) {
+              saveDeviceAuth(data.currentUser);
+              spiciApi('/api/auth/me')
+                .then((meData) => {
+                  if (meData && meData.user && meData.deviceToken) {
+                    saveDeviceAuth(meData.user, meData.deviceToken);
+                  }
+                })
+                .catch(() => {});
+            }
+          }
           applyServerSnapshot(data.state, data.currentUser);
           if (data.currentUser) {
             bootstrapGrokBotWorkspace(Boolean(fromRealtime));
@@ -1116,8 +1178,14 @@
             if (data.currentUser) { state.mode = 'app'; state.appViewState = 'workspace'; }
             else { state.mode = 'website'; state.webPage = 'signin'; }
           } else if (resolvedHash === '#signin') {
-            state.mode = 'website';
-            state.webPage = 'signin';
+            if (data.currentUser) {
+              state.mode = 'app';
+              state.appViewState = 'workspace';
+              state.appTab = 'feed';
+            } else {
+              state.mode = 'website';
+              state.webPage = 'signin';
+            }
           } else if (resolvedHash && (resolvedHash.startsWith('#/post/') || resolvedHash.startsWith('#post/'))) {
             const targetPostId = decodeURIComponent(resolvedHash.replace(/^#\/?post\//, '').trim());
             const matchedPost = state.posts.find((p) => p.id === targetPostId);
@@ -1187,15 +1255,21 @@
           } else if (!data.currentUser) {
             state.mode = 'website';
             state.webPage = 'signin';
-          } else if (!resolvedHash && state.mode === 'website') {
+          } else if (!resolvedHash || state.mode === 'website') {
             state.mode = 'app';
             state.appViewState = 'workspace';
+            if (!state.appTab) state.appTab = 'feed';
           }
           saveState();
           if (fromRealtime) renderWithFocusPreserved();
           else renderAll();
           if (!fromRealtime && PAGE_KIND === 'home') {
-            try { history.replaceState(captureNavSnapshot(), '', window.location.hash || computeNavHash(captureNavSnapshot())); } catch (e) {}
+            try {
+              const targetHash = (data.currentUser && (!window.location.hash || window.location.hash === '#signin'))
+                ? '#app'
+                : (window.location.hash || computeNavHash(captureNavSnapshot()));
+              history.replaceState(captureNavSnapshot(), '', targetHash);
+            } catch (e) {}
           }
         } catch (err) {
           console.warn('Backend sync skipped:', err.message);
@@ -1233,6 +1307,7 @@
       let speechWatchdogTimer = null;
       let voiceNoSpeechRetries = 0;
       let isVoiceModeMuted = false;
+      let voiceModeSessionLang = 'en-IN';
       let voiceLiveTranscript = '';
       let botPromptDraft = '';
       let activeSpeechChunkIndex = -1;
@@ -1533,6 +1608,9 @@
         const body = document.getElementById('app-body');
         if (body) {
           body.classList.remove('canvas-bg', 'realm-spirit-bg', 'realm-science-bg');
+          const isBotTabActive = state.mode === 'app' && state.appViewState === 'workspace' && state.appTab === 'bot';
+          body.classList.toggle('spici-bot-mobile-lock', isBotTabActive);
+          if (isBotTabActive && typeof syncAgentVisualViewport === 'function') syncAgentVisualViewport();
           if (state.mode === 'app' && state.appViewState === 'workspace' && state.activeRealm === 'Spirituality') {
             body.classList.add('realm-spirit-bg');
           } else if (state.mode === 'app' && state.appViewState === 'workspace' && state.activeRealm === 'Science') {
@@ -3002,7 +3080,7 @@
           const contents = [];
           for (const h of (Array.isArray(history) ? history.slice(-12) : [])) {
             const hTxt = h && h.text ? String(h.text).trim() : '';
-            if (!hTxt || h.statusText || /^Live (?:AI|Gemini AI) (?:could not process|is geo-blocked)/i.test(hTxt)) continue;
+            if (!hTxt || h.statusText || /^(?:Live (?:AI|Gemini AI) (?:could not process|is geo-blocked)|Google Gemini API (?:credits|rate)|GEMINI_API_KEY is invalid)/i.test(hTxt)) continue;
             const role = h.role === 'user' ? 'user' : 'model';
             if (!contents.length && role !== 'user') continue;
             if (contents.length && contents[contents.length - 1].role === role) {
@@ -3531,6 +3609,7 @@
         activeSpeechChunkText = '';
         activeUtterances = [];
         isVoiceModeMuted = false;
+        voiceModeSessionLang = 'en-IN';
         voiceLiveTranscript = '';
         voiceNoSpeechRetries = 0;
         if (speechRec) {
@@ -3546,6 +3625,7 @@
         spiciVoiceMode = true;
         isBotThinking = false;
         isVoiceModeMuted = false;
+        voiceModeSessionLang = 'en-IN';
         voiceLiveTranscript = '';
         voiceNoSpeechRetries = 0;
         if (state.aiConfig) {
@@ -3611,7 +3691,7 @@
           let latestCombined = baseDraft;
           const rec = new SR();
           speechRec = rec;
-          rec.lang = (state.aiConfig && state.aiConfig.voiceLang) || 'en-IN';
+          rec.lang = spiciVoiceMode ? (voiceModeSessionLang || 'en-IN') : ((state.aiConfig && state.aiConfig.voiceLang) || 'en-IN');
           rec.interimResults = true;
           rec.continuous = false;
           isBotListening = true;
@@ -4649,8 +4729,8 @@
 
             <!-- Main Spici AI Workspace Canvas -->
             <div class="relative flex min-w-0 min-h-0 flex-1 flex-col justify-between bg-white">
-              <!-- Top Header Bar (Centered Spici AI Logo + Icon, Large Incognito Only on Right) -->
-              <div class="relative flex items-center justify-between gap-2 px-4 py-3">
+              <!-- Top Header Bar (Pinned at top — stays fixed when mobile keyboard opens) -->
+              <div class="relative shrink-0 sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-slate-100 bg-white px-3 py-2.5 sm:px-4 sm:py-3">
                 <div class="flex items-center gap-2 min-w-0 z-10">
                   <button type="button" id="bot-mobile-sidebar-btn" class="${sidebarCollapsed ? 'inline-flex' : 'inline-flex md:hidden'} h-8 w-8 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100" title="Open sidebar">
                     <i data-lucide="panel-left" class="h-4 w-4"></i>
@@ -4907,7 +4987,7 @@
                   </div>
                 </div>
               ` : isFresh ? `
-                <div class="mx-auto flex w-full max-w-[680px] flex-1 flex-col items-center justify-center px-4 py-8 overflow-y-auto">
+                <div class="mx-auto flex w-full max-w-[680px] min-h-0 flex-1 flex-col items-center justify-center px-4 py-4 sm:py-8 overflow-y-auto">
                   ${state.botTempMode ? `
                     <div class="mb-4 flex w-full items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900 px-4 py-3 text-white shadow-sm">
                       <div class="flex items-center gap-2.5">
@@ -5058,9 +5138,9 @@
                     </div>
                     <p id="spici-voice-live-subtitle" class="w-full line-clamp-2 text-center text-[11px] font-medium leading-snug text-slate-700">${isVoiceModeMuted ? 'Muted' : (isBotSpeaking && activeSpeechChunkText ? esc(activeSpeechChunkText) : (voiceLiveTranscript ? esc(voiceLiveTranscript) : (voiceStage === 'speaking' ? 'Speaking...' : voiceStage === 'thinking' ? 'Thinking...' : 'Listening...')))}</p>
                     <div class="grid w-full grid-cols-3 gap-1 rounded-full border border-slate-200 bg-slate-100 p-0.5 text-[10px] font-bold">
-                      <button type="button" data-bot-lang="en-IN" class="rounded-full py-1 transition ${lang === 'en-IN' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}">EN</button>
-                      <button type="button" data-bot-lang="te-IN" class="rounded-full py-1 transition ${lang === 'te-IN' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}">తెలుగు</button>
-                      <button type="button" data-bot-lang="hi-IN" class="rounded-full py-1 transition ${lang === 'hi-IN' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}">हिन्दी</button>
+                      <button type="button" data-bot-lang="en-IN" class="rounded-full py-1 transition ${voiceModeSessionLang === 'en-IN' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}">EN</button>
+                      <button type="button" data-bot-lang="te-IN" class="rounded-full py-1 transition ${voiceModeSessionLang === 'te-IN' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}">తెలుగు</button>
+                      <button type="button" data-bot-lang="hi-IN" class="rounded-full py-1 transition ${voiceModeSessionLang === 'hi-IN' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}">हिन्दी</button>
                     </div>
                     <button type="button" id="bot-voice-mode-mute-btn" class="inline-flex w-full items-center justify-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-3 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-200">
                       <i data-lucide="${isVoiceModeMuted || isBotSpeaking ? 'volume-x' : 'mic'}" class="h-3 w-3"></i>
@@ -5785,6 +5865,7 @@
       }
 
       async function logoutCurrentUser() {
+        clearDeviceAuth();
         try {
           await spiciApi('/api/auth/logout', { method: 'POST' });
         } catch (err) {}
@@ -6996,9 +7077,8 @@
         if (t.closest('#bot-auto-speak-btn')) { state.aiConfig.autoSpeak = !state.aiConfig.autoSpeak; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
         const botLangBtn = t.closest('[data-bot-lang]');
         if (botLangBtn) {
-          state.aiConfig.voiceLang = botLangBtn.dataset.botLang || 'en-IN';
+          voiceModeSessionLang = botLangBtn.dataset.botLang || 'en-IN';
           voiceNoSpeechRetries = 0;
-          saveState();
           if (spiciVoiceMode && isBotListening && speechRec) {
             speechRec._ignoreEnd = true;
             try { speechRec.abort(); } catch {}
@@ -7286,8 +7366,7 @@
         if (e.target.id === 'bot-set-app-lang') {
           if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
           state.spiciSettings.account.appLanguage = e.target.value || 'en-IN';
-          state.aiConfig.voiceLang = state.spiciSettings.account.appLanguage;
-          saveState(); showToast('App & voice language preference updated');
+          saveState(); showToast('App language preference updated');
           return;
         }
         if (e.target.id === 'bot-set-personality') {
@@ -7518,7 +7597,7 @@
 
           const mediaCopy = pendingBotMedia ? { ...pendingBotMedia } : null;
           const prevHistory = (state.botMessages || [])
-            .filter((m) => m && m.text && !m.statusText && !/^Live (?:AI|Gemini AI) (?:could not process|is geo-blocked)/i.test(String(m.text).trim()))
+            .filter((m) => m && m.text && !m.statusText && !/^(?:Live (?:AI|Gemini AI) (?:could not process|is geo-blocked)|Google Gemini API (?:credits|rate)|GEMINI_API_KEY is invalid)/i.test(String(m.text).trim()))
             .slice(-12)
             .map((m) => ({ role: m.role, text: m.text }));
           const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -7602,10 +7681,10 @@
               const resolvedLang = (payload.lang && payload.lang !== 'en-IN')
                 ? payload.lang
                 : ((spokenDetected && spokenDetected !== 'en-IN') ? spokenDetected : detectInputLanguage(payload.reply || ''));
-              if (state.aiConfig && spiciVoiceMode) {
+              if (spiciVoiceMode) {
                 const explicitSwitch = /\b(?:speak|talk|reply|answer|chat|explain|say|write)\s+(?:to\s+me\s+)?in\s+(?:english|telugu|hindi|tamil|kannada|malayalam|bengali|marathi|gujarati)\b/i.test(txt);
                 if (explicitSwitch || (resolvedLang && resolvedLang !== 'en-IN')) {
-                  state.aiConfig.voiceLang = resolvedLang || 'en-IN';
+                  voiceModeSessionLang = resolvedLang || 'en-IN';
                 }
               }
               if (Array.isArray(payload.sessions)) state.botSessions = payload.sessions;
@@ -7637,9 +7716,9 @@
             const detectedUtteranceLang = detectInputLanguage(txt);
             const activePreferredLang = (detectedUtteranceLang && detectedUtteranceLang !== 'en-IN')
               ? detectedUtteranceLang
-              : ((state.aiConfig && state.aiConfig.voiceLang) || 'en-IN');
-            if (spiciVoiceMode && state.aiConfig && detectedUtteranceLang === 'te-IN') {
-              state.aiConfig.voiceLang = 'te-IN';
+              : (spiciVoiceMode ? (voiceModeSessionLang || 'en-IN') : ((state.aiConfig && state.aiConfig.voiceLang) || 'en-IN'));
+            if (spiciVoiceMode && detectedUtteranceLang === 'te-IN') {
+              voiceModeSessionLang = 'te-IN';
             }
 
             streamLangGraphAgent({
@@ -7737,9 +7816,9 @@
           const guestDetectedLang = detectInputLanguage(txt);
           const guestPreferredLang = (guestDetectedLang && guestDetectedLang !== 'en-IN')
             ? guestDetectedLang
-            : ((state.aiConfig && state.aiConfig.voiceLang) || 'en-IN');
-          if (spiciVoiceMode && state.aiConfig && guestDetectedLang === 'te-IN') {
-            state.aiConfig.voiceLang = 'te-IN';
+            : (spiciVoiceMode ? (voiceModeSessionLang || 'en-IN') : ((state.aiConfig && state.aiConfig.voiceLang) || 'en-IN'));
+          if (spiciVoiceMode && guestDetectedLang === 'te-IN') {
+            voiceModeSessionLang = 'te-IN';
           }
 
           spiciApi('/api/agent/guest-chat', {
@@ -7767,8 +7846,8 @@
             const resolvedGuestLang = (payload.lang && payload.lang !== 'en-IN')
               ? payload.lang
               : ((guestDetectedLang && guestDetectedLang !== 'en-IN') ? guestDetectedLang : detectInputLanguage(finalTxt || ''));
-            if (spiciVoiceMode && state.aiConfig && resolvedGuestLang && resolvedGuestLang !== 'en-IN') {
-              state.aiConfig.voiceLang = resolvedGuestLang;
+            if (spiciVoiceMode && resolvedGuestLang && resolvedGuestLang !== 'en-IN') {
+              voiceModeSessionLang = resolvedGuestLang;
             }
             if (target) {
               target.statusText = '';
@@ -7980,7 +8059,84 @@
       });
 
       // ---------- DIRECT ELEMENT LISTENERS ----------
+      let deferredInstallPrompt = null;
+      if (typeof window !== 'undefined') {
+        window.addEventListener('beforeinstallprompt', (e) => {
+          e.preventDefault();
+          deferredInstallPrompt = e;
+        });
+        window.addEventListener('appinstalled', () => {
+          deferredInstallPrompt = null;
+          closeModal('install-app-modal');
+          showToast('Spici App installed!');
+        });
+        if ('serviceWorker' in navigator) {
+          navigator.serviceWorker.register('/sw.js').catch(() => {});
+        }
+      }
+
+      function isSpiciInstalled() {
+        return Boolean(
+          (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+          window.navigator.standalone === true
+        );
+      }
+
+      function openInstallAppModal() {
+        const modal = document.getElementById('install-app-modal');
+        const note = document.getElementById('install-app-status-note');
+        const btn = document.getElementById('install-app-confirm-btn');
+        if (!modal) return;
+        const installed = isSpiciInstalled();
+        const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+        if (note) {
+          if (installed) {
+            note.textContent = 'Spici App is already installed on your device.';
+          } else if (deferredInstallPrompt) {
+            note.textContent = 'Install Spici on your home screen or desktop for instant full-screen access.';
+          } else if (isIos) {
+            note.textContent = 'Tap Install App below or tap Safari Share (↑) → "Add to Home Screen" to install Spici.';
+          } else {
+            note.textContent = 'Tap Install App to add Spici to your device for instant full-screen access.';
+          }
+        }
+        if (btn) {
+          btn.classList.toggle('hidden', installed);
+        }
+        modal.classList.remove('hidden');
+        if (window.lucide) window.lucide.createIcons();
+      }
+
+      async function triggerInstallApp() {
+        if (isSpiciInstalled()) {
+          showToast('Spici App is already installed!');
+          closeModal('install-app-modal');
+          return;
+        }
+        if (deferredInstallPrompt) {
+          try {
+            deferredInstallPrompt.prompt();
+            const choice = await deferredInstallPrompt.userChoice;
+            deferredInstallPrompt = null;
+            if (choice && choice.outcome === 'accepted') {
+              closeModal('install-app-modal');
+              showToast('Installing Spici App...');
+              return;
+            }
+          } catch {}
+        }
+        const note = document.getElementById('install-app-status-note');
+        const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+        const guide = isIos
+          ? 'In Safari, tap the Share button (↑) at the bottom, then choose "Add to Home Screen" to install Spici.'
+          : 'In Chrome or Edge, click the Install icon in the browser address bar or open browser Menu (⋮) → "Install Spici" / "Add to Home screen".';
+        if (note) note.textContent = guide;
+        showToast(guide);
+      }
+
       on('brand-home-btn', 'click', (e) => { e.preventDefault(); window.location.href = 'spici-merged.html'; });
+      on('feed-spici-icon-btn', 'click', openInstallAppModal);
+      on('install-app-confirm-btn', 'click', triggerInstallApp);
       on('open-notifications-btn', 'click', openNotificationsModal);
       on('open-dms-btn', 'click', () => openDmsModal());
       on('header-user-btn', 'click', () => {
@@ -7988,7 +8144,7 @@
         else switchMode('website', 'signin');
       });
       on('rail-back-web-btn', 'click', () => { window.location.href = 'spici-merged.html'; });
-      on('pwa-install-btn', 'click', () => showToast('In Chrome/Safari on mobile, tap Share / Menu → "Add to Home Screen" for your S · P/C · I icon!'));
+      on('pwa-install-btn', 'click', openInstallAppModal);
 
       // Junior Fellows quick apply
       on('apply-fellow-btn', 'click', () => {
@@ -8310,7 +8466,7 @@
           document.getElementById('forgot-password-step').classList.add('hidden');
           document.getElementById('login-form').classList.remove('hidden');
           showToast('Password updated! Welcome back.');
-          completeAuthIntoApp(data.user);
+          completeAuthIntoApp(data.user, data.deviceToken);
         } catch (rsErr) {
           err.textContent = rsErr.message || 'Could not reset password.';
           err.classList.remove('hidden');
@@ -8800,7 +8956,8 @@
         }
       });
 
-      function completeAuthIntoApp(user) {
+      function completeAuthIntoApp(user, deviceToken = '') {
+        saveDeviceAuth(user, deviceToken);
         state.currentUserId = user.id;
         let nextRealm = state.activeRealm || 'Spirituality';
         let pendingHash = '';
@@ -8851,7 +9008,7 @@
           applyServerSnapshot(data.state, data.user);
           e.target.reset();
           showToast(`Welcome back, ${data.user.name}!`);
-          completeAuthIntoApp(data.user);
+          completeAuthIntoApp(data.user, data.deviceToken);
         } catch (loginErr) {
           err.textContent = loginErr.message || 'Invalid username/email or password.';
           err.classList.remove('hidden');
@@ -8993,7 +9150,7 @@
           document.getElementById('verify-code-input').value = '';
           document.getElementById('verify-email-step').classList.add('hidden');
           showToast(`Email verified! Welcome @${data.user.username}`);
-          completeAuthIntoApp(data.user);
+          completeAuthIntoApp(data.user, data.deviceToken);
         } catch (verifyErr) {
           if (otpErr) {
             otpErr.textContent = verifyErr.message || 'Incorrect OTP code. Please try again.';
@@ -9378,6 +9535,7 @@
         const me = getCurrentUser(); if (!me) return;
         try {
           const data = await spiciApi('/api/auth/account', { method: 'DELETE' });
+          clearDeviceAuth();
           applyServerSnapshot(data.state, null);
           state.currentUserId = null;
           saveState(); closeModal('delete-account-modal'); showToast('Account & personal data permanently deleted.'); switchMode('website', 'signin');
@@ -9388,9 +9546,11 @@
 
       // Multi-page URL hash & query route initialization
       const initialHash = window.location.hash;
-      if (initialHash === '#app' && getCurrentUser()) {
+      const hasDeviceLogin = Boolean(loadDeviceAuth() && getCurrentUser());
+      if (hasDeviceLogin && (!initialHash || initialHash === '#app' || initialHash === '#signin')) {
         state.mode = 'app';
         state.appViewState = 'workspace';
+        state.appTab = 'feed';
       } else {
         state.mode = 'website';
         state.webPage = 'signin';
@@ -9443,7 +9603,7 @@
             state.appTab = 'feed';
             saveState();
             renderAll();
-          } else if (h === '#signin' || !getCurrentUser()) {
+          } else if (!getCurrentUser()) {
             state.mode = 'website';
             state.webPage = 'signin';
             saveState();
@@ -9465,6 +9625,36 @@
           else if (e.key === 'ArrowUp') { e.preventDefault(); stepReelIndex(-1); }
         }
       });
+      function syncAgentVisualViewport() {
+        const root = document.documentElement;
+        if (!root) return;
+        const vv = window.visualViewport;
+        const vvh = vv && vv.height ? Math.round(vv.height) : window.innerHeight;
+        const vvt = vv && typeof vv.offsetTop === 'number' ? Math.max(0, Math.round(vv.offsetTop)) : 0;
+        root.style.setProperty('--spici-vvh', `${vvh}px`);
+        root.style.setProperty('--spici-vvt', `${vvt}px`);
+        const isBotMobileLock = state.mode === 'app' && state.appViewState === 'workspace' && state.appTab === 'bot' && window.innerWidth <= 1023;
+        if (isBotMobileLock) {
+          if (window.scrollY !== 0) window.scrollTo(0, 0);
+          const listEl = document.getElementById('bot-messages-list');
+          if (listEl) listEl.scrollTop = listEl.scrollHeight;
+        }
+      }
+      if (typeof window !== 'undefined') {
+        syncAgentVisualViewport();
+        if (window.visualViewport) {
+          window.visualViewport.addEventListener('resize', syncAgentVisualViewport);
+          window.visualViewport.addEventListener('scroll', syncAgentVisualViewport);
+        }
+        window.addEventListener('resize', syncAgentVisualViewport);
+        document.addEventListener('focusin', (e) => {
+          if (e.target && e.target.id === 'bot-prompt-input') {
+            setTimeout(syncAgentVisualViewport, 60);
+            setTimeout(syncAgentVisualViewport, 250);
+          }
+        });
+      }
+
       if (typeof window.EventSource === 'function') {
         sseSource = new EventSource('/api/events');
         sseSource.onmessage = (evt) => {

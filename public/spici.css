@@ -389,6 +389,29 @@
       max-height: 920px;
     }
     @media (max-width: 1023px) {
+      html:has(#app-body.spici-bot-mobile-lock),
+      #app-body.spici-bot-mobile-lock {
+        overflow: hidden !important;
+        height: var(--spici-vvh, 100dvh);
+        overscroll-behavior: none;
+      }
+      #app-body.spici-bot-mobile-lock #app-view-bot {
+        position: fixed;
+        left: 0;
+        right: 0;
+        top: var(--spici-vvt, 0px);
+        height: var(--spici-vvh, 100dvh);
+        z-index: 35;
+        padding: 6px;
+        background: #f1f5f9;
+        overflow: hidden;
+      }
+      #app-body.spici-bot-mobile-lock #bot-view-content,
+      #app-body.spici-bot-mobile-lock .grok-shell {
+        height: 100% !important;
+        min-height: 0 !important;
+        max-height: 100% !important;
+      }
       .grok-shell {
         min-height: calc(100dvh - 28px);
         height: calc(100dvh - 28px);

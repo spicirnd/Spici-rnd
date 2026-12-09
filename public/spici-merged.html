@@ -1763,7 +1763,9 @@
     });
 
     document.getElementById("authBtn").addEventListener("click", () => {
-      window.location.href = currentUser ? "index.html#app" : "index.html#signin";
+      let hasDevice = false;
+      try { hasDevice = Boolean(localStorage.getItem("spici_device_auth")); } catch (_) {}
+      window.location.href = (currentUser || hasDevice) ? "index.html#app" : "index.html#signin";
     });
 
     const initialHash = window.location.hash.replace(/^#/, "");

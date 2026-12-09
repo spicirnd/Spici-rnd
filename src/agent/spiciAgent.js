@@ -31,7 +31,8 @@ const MODEL_CATALOG = [
 ];
 
 const DEFAULT_ENV_PRO_MODEL = String(process.env.GEMINI_PRO_MODEL || '').trim();
-const DEFAULT_ENV_FLASH_MODEL = String(process.env.GEMINI_FLASH_MODEL || process.env.GEMINI_MODEL || '').trim();
+const _rawEnvModel = String(process.env.GEMINI_FLASH_MODEL || process.env.GEMINI_MODEL || '').trim();
+const DEFAULT_ENV_FLASH_MODEL = /^gemini-4-hydrogen$/i.test(_rawEnvModel) ? '' : _rawEnvModel;
 
 const IMAGE_MODELS = [
   String(process.env.GEMINI_IMAGE_MODEL || '').trim(),
@@ -62,13 +63,34 @@ const FALLBACK_CHAIN = [
   'gemini-2.5-pro'
 ];
 
+function cleanEnvKey(val) {
+  let s = String(val || '').trim();
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    s = s.slice(1, -1).trim();
+  }
+  return s.replace(/^Bearer\s+/i, '').trim();
+}
+
+function getGeminiCandidateKeys(customApiKey = '') {
+  const raw = [
+    cleanEnvKey(customApiKey),
+    cleanEnvKey(process.env.GEMINI_API_KEY),
+    cleanEnvKey(process.env.GOOGLE_API_KEY)
+  ];
+  return raw.filter((k, idx, arr) => k && arr.indexOf(k) === idx);
+}
+
+function isCannedStatusText(text = '') {
+  return /^(?:Live (?:AI|Gemini AI) (?:could not process|is geo-blocked)|Google Gemini API (?:credits|rate)|GEMINI_API_KEY is invalid)/i.test(String(text || '').trim());
+}
+
 function normalizeConversationHistory(rawHistory = []) {
   const cleaned = [];
   for (const h of Array.isArray(rawHistory) ? rawHistory : []) {
     if (!h || h.statusText) continue;
     const text = String(h.text || '').trim();
     if (!text) continue;
-    if (/^Live (?:AI|Gemini AI) (?:could not process|is geo-blocked)/i.test(text)) continue;
+    if (isCannedStatusText(text)) continue;
     const role = h.role === 'user' ? 'user' : 'bot';
     if (!cleaned.length && role !== 'user') continue;
     if (cleaned.length && cleaned[cleaned.length - 1].role === role) {
@@ -1215,10 +1237,24 @@ async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, 
       console.warn(`[SpiciAgent] Model "${modelName}" failed:`, msg);
       if (/location is not supported/i.test(msg)) {
         err.isLocationBlocked = true;
+        err.errorReason = 'geo_blocked';
         console.error('[SpiciAgent] GEO-BLOCK DETECTED: This Render region is blocked by generativelanguage.googleapis.com. Deploy your Render service in Oregon (US West) / Ohio (US East) / Singapore, or set GEMINI_BASE_URL.');
         break;
       }
-      const isRetryable = /429|404|402|quota|RESOURCE_EXHAUSTED|timeout|503|500|not found|overloaded/i.test(msg);
+      if (/402|prepayment credits are depleted/i.test(msg)) {
+        err.isCreditsDepleted = true;
+        err.errorReason = 'credits_depleted';
+        break;
+      }
+      if (/API_KEY_INVALID|API key not valid|401 Unauthorized|403 Forbidden/i.test(msg)) {
+        err.isInvalidKey = true;
+        err.errorReason = 'invalid_key';
+        break;
+      }
+      if (/429|quota exceeded|RESOURCE_EXHAUSTED/i.test(msg)) {
+        err.errorReason = 'quota_exceeded';
+      }
+      const isRetryable = /429|404|quota|RESOURCE_EXHAUSTED|timeout|503|500|not found|overloaded/i.test(msg);
       if (!isRetryable && i === modelOrder.length - 1) {
         throw err;
       }
@@ -1227,45 +1263,102 @@ async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, 
   throw lastErr || new Error('All Gemini models failed.');
 }
 
-async function invokeOpenAICompatFallback({ queryText, history = [], systemPrompt = '' }) {
-  const candidates = [
-    process.env.GROQ_API_KEY
-      ? { name: 'Groq', url: 'https://api.groq.com/openai/v1/chat/completions', key: process.env.GROQ_API_KEY.trim(), model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile' }
-      : null,
-    process.env.OPENROUTER_API_KEY
-      ? { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions', key: process.env.OPENROUTER_API_KEY.trim(), model: process.env.OPENROUTER_MODEL || 'google/gemini-2.0-flash-001' }
-      : null,
-    process.env.OPENAI_API_KEY
-      ? { name: 'OpenAI', url: 'https://api.openai.com/v1/chat/completions', key: process.env.OPENAI_API_KEY.trim(), model: process.env.OPENAI_MODEL || 'gpt-4o-mini' }
-      : null
-  ].filter(Boolean);
+async function invokeOpenAICompatFallback({ queryText, history = [], systemPrompt = '', maxTokens = 800 }) {
+  const groqKey = cleanEnvKey(process.env.GROQ_API_KEY);
+  const openrouterKey = cleanEnvKey(process.env.OPENROUTER_API_KEY);
+  const openaiKey = cleanEnvKey(process.env.OPENAI_API_KEY);
 
+  const groqModels = [
+    cleanEnvKey(process.env.GROQ_MODEL),
+    'llama-3.3-70b-versatile',
+    'llama-3.1-8b-instant',
+    'openai/gpt-oss-20b'
+  ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
+
+  const candidates = [
+    ...(groqKey ? groqModels.map((model) => ({
+      name: 'Groq',
+      url: 'https://api.groq.com/openai/v1/chat/completions',
+      key: groqKey,
+      model
+    })) : []),
+    ...(openrouterKey ? [{
+      name: 'OpenRouter',
+      url: 'https://openrouter.ai/api/v1/chat/completions',
+      key: openrouterKey,
+      model: cleanEnvKey(process.env.OPENROUTER_MODEL) || 'google/gemini-2.0-flash-001'
+    }] : []),
+    ...(openaiKey ? [{
+      name: 'OpenAI',
+      url: 'https://api.openai.com/v1/chat/completions',
+      key: openaiKey,
+      model: cleanEnvKey(process.env.OPENAI_MODEL) || 'gpt-4o-mini'
+    }] : [])
+  ];
+
+  if (!candidates.length) return null;
+
+  const cleanHist = normalizeConversationHistory(history).slice(-10);
+  const buildMessages = (sysContent) => {
+    const msgs = [{ role: 'system', content: sysContent }];
+    for (const h of cleanHist) {
+      msgs.push({ role: h.role === 'user' ? 'user' : 'assistant', content: h.text });
+    }
+    msgs.push({ role: 'user', content: String(queryText || '') });
+    return msgs;
+  };
+
+  let lastCompatReason = '';
   for (const prov of candidates) {
     try {
-      const messages = [{ role: 'system', content: systemPrompt || 'Answer accurately, simply, and briefly.' }];
-      for (const h of (history || []).slice(-10)) {
-        if (!h || !h.text) continue;
-        messages.push({ role: h.role === 'user' ? 'user' : 'assistant', content: String(h.text) });
-      }
-      messages.push({ role: 'user', content: String(queryText || '') });
-
-      const resp = await fetch(prov.url, {
+      const messages = buildMessages(systemPrompt || 'Answer accurately, simply, and briefly.');
+      let resp = await fetch(prov.url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${prov.key}`
+          'Authorization': `Bearer ${prov.key}`,
+          'User-Agent': 'SpiciRnD/1.0'
         },
-        body: JSON.stringify({ model: prov.model, messages, temperature: 0.35, max_tokens: 450 })
+        body: JSON.stringify({ model: prov.model, messages, temperature: 0.35, max_tokens: maxTokens }),
+        signal: AbortSignal.timeout(18000)
       });
-      if (!resp.ok) continue;
+      if (!resp.ok && (resp.status === 400 || resp.status === 413)) {
+        const errBodyShort = await resp.text().catch(() => '');
+        console.warn(`[SpiciAgent] Compat "${prov.name}" (${prov.model}) HTTP ${resp.status}, retrying compact prompt:`, errBodyShort.slice(0, 180));
+        const compactMsgs = buildMessages('You are Spici AI. Reply clearly, directly, and concisely in the exact language of the user.');
+        resp = await fetch(prov.url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${prov.key}`,
+            'User-Agent': 'SpiciRnD/1.0'
+          },
+          body: JSON.stringify({ model: prov.model, messages: compactMsgs, temperature: 0.35, max_tokens: maxTokens }),
+          signal: AbortSignal.timeout(18000)
+        });
+      }
+      if (!resp.ok) {
+        const errBody = await resp.text().catch(() => '');
+        console.warn(`[SpiciAgent] Compat "${prov.name}" (${prov.model}) failed HTTP ${resp.status}:`, errBody.slice(0, 220));
+        if (resp.status === 401 || resp.status === 403 || /invalid_api_key/i.test(errBody)) {
+          lastCompatReason = 'compat_invalid_key';
+          break;
+        }
+        if (resp.status === 429) {
+          lastCompatReason = 'compat_rate_limit';
+        }
+        continue;
+      }
       const data = await resp.json();
       const txt = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content
         ? String(data.choices[0].message.content).trim()
         : '';
-      if (txt) return { text: txt, provider: prov.name };
-    } catch {}
+      if (txt) return { text: txt, provider: prov.name, model: prov.model };
+    } catch (err) {
+      console.warn(`[SpiciAgent] Compat "${prov.name}" (${prov.model}) exception:`, (err && err.message) || err);
+    }
   }
-  return null;
+  return lastCompatReason ? { text: '', provider: '', errorReason: lastCompatReason } : null;
 }
 
 async function invokeGeminiDirectFallback({ apiKey, queryText, history = [], systemPrompt = '', media = null, modelOrder = null }) {
@@ -1292,6 +1385,7 @@ async function invokeGeminiDirectFallback({ apiKey, queryText, history = [], sys
 
   const candidates = Array.isArray(modelOrder) && modelOrder.length ? modelOrder : FALLBACK_CHAIN;
   let locationBlocked = false;
+  let errorReason = '';
   for (const modelName of candidates) {
     const isProModel = /-pro(?:-|$)/i.test(modelName);
     try {
@@ -1313,7 +1407,19 @@ async function invokeGeminiDirectFallback({ apiKey, queryText, history = [], sys
         const errBody = await resp.text().catch(() => '');
         if (/location is not supported/i.test(errBody)) {
           locationBlocked = true;
+          errorReason = 'geo_blocked';
           break;
+        }
+        if (resp.status === 402 || /prepayment credits/i.test(errBody)) {
+          errorReason = 'credits_depleted';
+          break;
+        }
+        if (resp.status === 401 || resp.status === 403 || /API_KEY_INVALID|API key not valid/i.test(errBody)) {
+          errorReason = 'invalid_key';
+          break;
+        }
+        if (resp.status === 429) {
+          errorReason = 'quota_exceeded';
         }
         continue;
       }
@@ -1321,26 +1427,41 @@ async function invokeGeminiDirectFallback({ apiKey, queryText, history = [], sys
       const parts = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts;
       const out = Array.isArray(parts) ? parts.map((p) => p.text || '').join('').trim() : '';
       if (out) {
-        return { text: out, modelUsed: modelName, isLocationBlocked: false };
+        return { text: out, modelUsed: modelName, isLocationBlocked: false, errorReason: '' };
       }
     } catch {}
   }
-  return { text: '', modelUsed: '', isLocationBlocked: locationBlocked };
+  return { text: '', modelUsed: '', isLocationBlocked: locationBlocked, errorReason };
 }
 
-async function buildSmartFallback({ queryText, history = [], systemPrompt = '', postContext = null, isLocationBlocked = false, lang = 'en-IN', apiKey = '', media = null, modelOrder = null }) {
+async function buildSmartFallback({ queryText, history = [], systemPrompt = '', postContext = null, isLocationBlocked = false, errorReason = '', lang = 'en-IN', apiKey = '', backupGeminiKeys = [], media = null, modelOrder = null }) {
   let geoBlocked = Boolean(isLocationBlocked);
-  if (apiKey && !geoBlocked) {
+  let reason = errorReason || (geoBlocked ? 'geo_blocked' : '');
+  const skipDirect = geoBlocked || reason === 'credits_depleted' || reason === 'invalid_key';
+  if (apiKey && !skipDirect) {
     const directGemini = await invokeGeminiDirectFallback({ apiKey, queryText, history, systemPrompt, media, modelOrder });
     if (directGemini.isLocationBlocked) geoBlocked = true;
+    if (directGemini.errorReason) reason = directGemini.errorReason;
     if (directGemini.text) {
       return { text: directGemini.text, sources: ['Spici AI'], usedDirectAi: true, modelUsed: directGemini.modelUsed };
     }
   }
+  if (!geoBlocked && Array.isArray(backupGeminiKeys) && backupGeminiKeys.length) {
+    for (const bk of backupGeminiKeys) {
+      const directBackup = await invokeGeminiDirectFallback({ apiKey: bk, queryText, history, systemPrompt, media, modelOrder });
+      if (directBackup.text) {
+        return { text: directBackup.text, sources: ['Spici AI'], usedDirectAi: true, modelUsed: directBackup.modelUsed };
+      }
+    }
+  }
 
-  const compat = await invokeOpenAICompatFallback({ queryText, history, systemPrompt });
-  if (compat) {
+  const isDocReq = detectDocumentRequest(queryText).isDocRequest;
+  const compat = await invokeOpenAICompatFallback({ queryText, history, systemPrompt, maxTokens: isDocReq ? 1800 : 800 });
+  if (compat && compat.text) {
     return { text: compat.text, sources: [`Spici AI • ${compat.provider}`], usedCompatAi: true, modelUsed: compat.provider };
+  }
+  if (compat && compat.errorReason && !reason) {
+    reason = compat.errorReason;
   }
 
   const q = String(queryText || '').replace(/@spici\b/gi, '').trim();
@@ -1435,10 +1556,20 @@ async function buildSmartFallback({ queryText, history = [], systemPrompt = '', 
     }
   }
 
+  const statusText = geoBlocked
+    ? 'Live Gemini AI is geo-blocked from this Render server region ("User location is not supported"). Add GROQ_API_KEY or GEMINI_BASE_URL in Render Environment Variables (or redeploy in Oregon US West) for exact live answers.'
+    : reason === 'credits_depleted'
+      ? (compat && compat.errorReason === 'compat_invalid_key'
+        ? 'Gemini prepayment credits are depleted (HTTP 402) and GROQ_API_KEY is invalid (HTTP 401). Please update GEMINI_API_KEY in AI Studio or verify GROQ_API_KEY in Render Environment Variables.'
+        : 'Google Gemini API credits are depleted (HTTP 402). Top up credits in Google AI Studio (https://ai.studio/projects), switch to an active free-tier GEMINI_API_KEY, or verify GROQ_API_KEY in Render environment variables.')
+      : reason === 'invalid_key'
+        ? 'GEMINI_API_KEY is invalid or lacks permission. Please update GEMINI_API_KEY or add GROQ_API_KEY in server environment variables.'
+        : reason === 'quota_exceeded'
+          ? 'Google Gemini API rate/quota limit exceeded (HTTP 429). Retry shortly, upgrade your Gemini tier, or add GROQ_API_KEY in server environment variables.'
+          : 'Live AI could not process this question right now. Please verify GEMINI_API_KEY or add GROQ_API_KEY in server environment variables.';
+
   return {
-    text: geoBlocked
-      ? 'Live Gemini AI is geo-blocked from this Render server region ("User location is not supported"). Add GROQ_API_KEY or GEMINI_BASE_URL in Render Environment Variables (or redeploy in Oregon US West) for exact live answers.'
-      : 'Live AI could not process this question right now. Please verify GEMINI_API_KEY or add GROQ_API_KEY in server environment variables.',
+    text: statusText,
     sources: ['Spici AI Status']
   };
 }
@@ -1533,7 +1664,14 @@ async function runSpiciAgent({
 }) {
   const queryText = String(message || '').trim();
   const lang = detectLanguage(queryText, preferredLang);
-  const apiKey = String(customApiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+  const geminiKeys = getGeminiCandidateKeys(customApiKey);
+  const apiKey = geminiKeys[0] || '';
+  const hasAnyLiveProvider = Boolean(
+    apiKey ||
+    cleanEnvKey(process.env.GROQ_API_KEY) ||
+    cleanEnvKey(process.env.OPENROUTER_API_KEY) ||
+    cleanEnvKey(process.env.OPENAI_API_KEY)
+  );
   const existingDbSession = (user && !tempMode && !postContext && sessionId)
     ? await db.getAgentSession(sessionId, user.uuid)
     : null;
@@ -1549,7 +1687,7 @@ async function runSpiciAgent({
   const activeSkill = skillsMod.matchSkillForMessage(userSkills, queryText, skillSlug);
   const activeConnectors = user ? (await connectors.listConnectors(user.uuid)).filter((c) => c.enabled) : [];
 
-  if (!apiKey) {
+  if (!hasAnyLiveProvider) {
     const rawFallback = spiciBot.generateReply(queryText, postContext ? postContext.category : 'Spirituality', false, lang);
     const fallback = ensureFirstTurnGreeting(rawFallback, isFirstTurn, postContext);
     const savedSession = await persistTurnToSession({
@@ -1753,6 +1891,11 @@ async function runSpiciAgent({
 
   let finalState;
   try {
+    if (!apiKey) {
+      const noGeminiErr = new Error('No GEMINI_API_KEY configured.');
+      noGeminiErr.errorReason = '';
+      throw noGeminiErr;
+    }
     finalState = await graph.invoke({});
   } catch (err) {
     console.error('[SpiciAgent] Graph execution error:', err);
@@ -1775,26 +1918,28 @@ async function runSpiciAgent({
       systemPrompt: sysPrompt,
       postContext,
       isLocationBlocked: Boolean(err && err.isLocationBlocked),
+      errorReason: (err && err.errorReason) || '',
       lang,
       apiKey,
+      backupGeminiKeys: geminiKeys.slice(1),
       media,
       modelOrder
     });
     const usedLiveFallback = Boolean(smart.usedDirectAi || smart.usedCompatAi);
     let fallback = ensureFirstTurnGreeting(smart.text, isFirstTurn, postContext);
     const imgCheck = detectImageRequest(queryText);
-    if (imgCheck.isImageRequest && !contextOut.images.length && apiKey && !(err && err.isLocationBlocked)) {
+    if (imgCheck.isImageRequest && !contextOut.images.length && apiKey && !(err && (err.isLocationBlocked || err.isCreditsDepleted || err.isInvalidKey))) {
       const genImg = await generateGeminiImage({ apiKey, prompt: queryText, title: queryText.slice(0, 64) });
       if (genImg && genImg.url) {
         contextOut.images.push(genImg);
         contextOut.actionsTaken.push({ type: 'image_generated', id: genImg.id, url: genImg.url, title: genImg.title, label: `Image: ${genImg.title}` });
-        if (!fallback || /^Live (?:AI|Gemini AI) (?:could not process|is geo-blocked)/i.test(fallback)) {
+        if (!fallback || isCannedStatusText(fallback)) {
           fallback = ensureFirstTurnGreeting(`Created your image: **${genImg.title}**.`, isFirstTurn, postContext);
         }
       }
     }
     const docCheck = detectDocumentRequest(queryText);
-    if (docCheck.isDocRequest && !contextOut.documents.length && fallback && !/^Live (?:AI|Gemini AI) (?:could not process|is geo-blocked)/i.test(fallback)) {
+    if (docCheck.isDocRequest && !contextOut.documents.length && fallback && !isCannedStatusText(fallback)) {
       const autoDoc = buildDocumentArtifact({
         title: queryText.slice(0, 72),
         content: fallback,
@@ -1988,12 +2133,15 @@ async function runQuickSpiciMention({ text, category = 'Spirituality', user = nu
 
 module.exports = {
   MODEL_CATALOG,
+  cleanEnvKey,
+  getGeminiCandidateKeys,
   classifyQueryComplexity,
   buildModelOrder,
   detectDocumentRequest,
   buildDocumentArtifact,
   detectImageRequest,
   generateGeminiImage,
+  invokeOpenAICompatFallback,
   runSpiciAgent,
   runQuickSpiciMention,
   detectLanguage
