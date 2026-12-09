@@ -70,6 +70,7 @@ db.exec(`
     created_at_label TEXT DEFAULT 'Today • Just now',
     reactions_json   TEXT DEFAULT '{"resonates":[],"insightful":[],"curious":[]}',
     saved_by_json    TEXT DEFAULT '[]',
+    reposted_by_json TEXT DEFAULT '[]',
     comments_json    TEXT DEFAULT '[]',
     created_ts       INTEGER DEFAULT 0
   );
@@ -87,10 +88,11 @@ db.exec(`
     edited        INTEGER DEFAULT 0,
     pinned        INTEGER DEFAULT 0,
     pinned_at     INTEGER DEFAULT 0,
-    likes_json    TEXT DEFAULT '[]',
-    saved_by_json TEXT DEFAULT '[]',
-    comments_json TEXT DEFAULT '[]',
-    created_ts    INTEGER DEFAULT 0
+    likes_json       TEXT DEFAULT '[]',
+    saved_by_json    TEXT DEFAULT '[]',
+    reposted_by_json TEXT DEFAULT '[]',
+    comments_json    TEXT DEFAULT '[]',
+    created_ts       INTEGER DEFAULT 0
   );
 
   CREATE TABLE IF NOT EXISTS stories (
@@ -375,10 +377,12 @@ ensureColumn('users', 'followers_json', "TEXT DEFAULT '[]'");
 ensureColumn('posts', 'archived', 'INTEGER DEFAULT 0');
 ensureColumn('posts', 'pinned', 'INTEGER DEFAULT 0');
 ensureColumn('posts', 'pinned_at', 'INTEGER DEFAULT 0');
+ensureColumn('posts', 'reposted_by_json', "TEXT DEFAULT '[]'");
 ensureColumn('reels', 'edited', 'INTEGER DEFAULT 0');
 ensureColumn('reels', 'pinned', 'INTEGER DEFAULT 0');
 ensureColumn('reels', 'pinned_at', 'INTEGER DEFAULT 0');
 ensureColumn('reels', 'saved_by_json', "TEXT DEFAULT '[]'");
+ensureColumn('reels', 'reposted_by_json', "TEXT DEFAULT '[]'");
 ensureColumn('stories', 'comments_json', "TEXT DEFAULT '[]'");
 ensureColumn('highlights', 'comments_json', "TEXT DEFAULT '[]'");
 ensureColumn('login_history', 'action', "TEXT DEFAULT 'login'");
@@ -386,18 +390,64 @@ ensureColumn('login_history', 'action', "TEXT DEFAULT 'login'");
 // ── Helpers ───────────────────────────────────────────────────────────────────
 const REMOVED_VISUAL_KEYS = new Set(['visual:lotus', 'visual:mandala', 'visual:observatory']);
 
-/** Removes a comment from a JSON-backed comments column if actor owns the comment, item, or is admin. */
-function removeJsonComment(table, ownerCol, itemId, commentId, actorId, isAdmin = false) {
+/** Removes a comment or nested reply from a JSON-backed comments column if actor is authorized. */
+function removeJsonComment(table, ownerCol, itemId, commentId, actorId, isAdmin = false, replyId = '') {
   const row = db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(itemId);
   if (!row) return { status: 'not_found' };
   const comments = parseJson(row.comments_json, []);
   const target = comments.find((c) => c && c.id === commentId);
   if (!target) return { status: 'not_found' };
+  if (replyId) {
+    const replies = Array.isArray(target.replies) ? target.replies : [];
+    const replyTarget = replies.find((r) => r && r.id === replyId);
+    if (!replyTarget) return { status: 'not_found' };
+    const canDeleteReply = isAdmin || row[ownerCol] === actorId || target.authorId === actorId || replyTarget.authorId === actorId;
+    if (!canDeleteReply) return { status: 'forbidden' };
+    target.replies = replies.filter((r) => r && r.id !== replyId);
+    db.prepare(`UPDATE ${table} SET comments_json = ? WHERE id = ?`).run(JSON.stringify(comments), itemId);
+    return { status: 'ok', comments };
+  }
   const canDelete = isAdmin || row[ownerCol] === actorId || target.authorId === actorId;
   if (!canDelete) return { status: 'forbidden' };
   const next = comments.filter((c) => c && c.id !== commentId);
   db.prepare(`UPDATE ${table} SET comments_json = ? WHERE id = ?`).run(JSON.stringify(next), itemId);
   return { status: 'ok', comments: next };
+}
+
+function toggleJsonCommentLike(table, itemId, commentId, userId, replyId = '') {
+  const row = db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(itemId);
+  if (!row) return null;
+  const comments = parseJson(row.comments_json, []);
+  const target = comments.find((c) => c && c.id === commentId);
+  if (!target) return null;
+  if (replyId) {
+    const replies = Array.isArray(target.replies) ? target.replies : [];
+    const replyTarget = replies.find((r) => r && r.id === replyId);
+    if (!replyTarget) return null;
+    const likes = Array.isArray(replyTarget.likes) ? replyTarget.likes : [];
+    replyTarget.likes = likes.includes(userId) ? likes.filter((id) => id !== userId) : [...likes, userId];
+  } else {
+    const likes = Array.isArray(target.likes) ? target.likes : [];
+    target.likes = likes.includes(userId) ? likes.filter((id) => id !== userId) : [...likes, userId];
+  }
+  db.prepare(`UPDATE ${table} SET comments_json = ? WHERE id = ?`).run(JSON.stringify(comments), itemId);
+  return comments;
+}
+
+function addJsonCommentReply(table, ownerCol, itemId, commentId, reply) {
+  const row = db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(itemId);
+  if (!row) return null;
+  const comments = parseJson(row.comments_json, []);
+  const target = comments.find((c) => c && c.id === commentId);
+  if (!target) return null;
+  if (!Array.isArray(target.replies)) target.replies = [];
+  target.replies.push(reply);
+  db.prepare(`UPDATE ${table} SET comments_json = ? WHERE id = ?`).run(JSON.stringify(comments), itemId);
+  if (target.authorId && target.authorId !== reply.authorId && target.authorId !== 'spici_ai') {
+    db.prepare('INSERT INTO notifications (id, user_id, from_id, type, text, time_label, read, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run('n-' + Date.now() + '-' + Math.floor(Math.random() * 1000), target.authorId, reply.authorId, 'comment', 'replied to your comment', 'Just now', 0, Date.now());
+  }
+  return comments;
 }
 function cleanLegacyVisual(img) {
   const s = String(img || '').trim();
@@ -912,8 +962,10 @@ const sqliteApi = {
       pinnedAt: Number(p.pinned_at || 0),
       dateKey: p.date_key,
       createdAt: p.created_at_label,
+      createdTs: Number(p.created_ts || 0),
       reactions: parseJson(p.reactions_json, { resonates: [], insightful: [], curious: [] }),
       savedBy: parseJson(p.saved_by_json, []),
+      repostedBy: parseJson(p.reposted_by_json, []),
       comments: parseJson(p.comments_json, [])
     }));
 
@@ -932,8 +984,10 @@ const sqliteApi = {
         edited: Boolean(r.edited),
         pinned: Boolean(r.pinned),
         pinnedAt: Number(r.pinned_at || 0),
+        createdTs: Number(r.created_ts || 0),
         likes: parseJson(r.likes_json, []),
         savedBy: parseJson(r.saved_by_json, []),
+        repostedBy: parseJson(r.reposted_by_json, []),
         comments: parseJson(r.comments_json, [])
       }));
 
@@ -1154,11 +1208,25 @@ const sqliteApi = {
     return !had;
   },
 
+  repostPost(postId, userId) {
+    const row = db.prepare('SELECT * FROM posts WHERE id = ?').get(postId);
+    if (!row) return null;
+    let repostedBy = parseJson(row.reposted_by_json, []);
+    const had = repostedBy.includes(userId);
+    repostedBy = had ? repostedBy.filter((id) => id !== userId) : [...repostedBy, userId];
+    db.prepare('UPDATE posts SET reposted_by_json = ? WHERE id = ?').run(JSON.stringify(repostedBy), postId);
+    if (!had && row.author_id !== userId) {
+      db.prepare('INSERT INTO notifications (id, user_id, from_id, type, text, time_label, read, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run('n-' + Date.now() + '-' + Math.floor(Math.random() * 1000), row.author_id, userId, 'repost', 'reposted your post', 'Just now', 0, Date.now());
+    }
+    return { reposted: !had, repostedBy };
+  },
+
   addPostComment(postId, comment, notifyAuthor = true) {
     const row = db.prepare('SELECT * FROM posts WHERE id = ?').get(postId);
     if (!row) return null;
     const comments = parseJson(row.comments_json, []);
-    comments.push(comment);
+    comments.push({ ...comment, createdTs: comment.createdTs || Date.now(), likes: Array.isArray(comment.likes) ? comment.likes : [], replies: Array.isArray(comment.replies) ? comment.replies : [] });
     db.prepare('UPDATE posts SET comments_json = ? WHERE id = ?').run(JSON.stringify(comments), postId);
     if (notifyAuthor && row.author_id !== comment.authorId && comment.authorId !== 'spici_ai') {
       db.prepare('INSERT INTO notifications (id, user_id, from_id, type, text, time_label, read, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
@@ -1166,8 +1234,14 @@ const sqliteApi = {
     }
     return comments;
   },
-  deletePostComment(postId, commentId, actorId, isAdmin = false) {
-    return removeJsonComment('posts', 'author_id', postId, commentId, actorId, isAdmin);
+  likePostComment(postId, commentId, userId, replyId = '') {
+    return toggleJsonCommentLike('posts', postId, commentId, userId, replyId);
+  },
+  replyPostComment(postId, commentId, reply) {
+    return addJsonCommentReply('posts', 'author_id', postId, commentId, reply);
+  },
+  deletePostComment(postId, commentId, actorId, isAdmin = false, replyId = '') {
+    return removeJsonComment('posts', 'author_id', postId, commentId, actorId, isAdmin, replyId);
   },
 
   // Drafts
@@ -1233,16 +1307,35 @@ const sqliteApi = {
     db.prepare('UPDATE reels SET saved_by_json = ? WHERE id = ?').run(JSON.stringify(savedBy), reelId);
     return !had;
   },
+  repostReel(reelId, userId) {
+    const row = db.prepare('SELECT * FROM reels WHERE id = ?').get(reelId);
+    if (!row) return null;
+    let repostedBy = parseJson(row.reposted_by_json, []);
+    const had = repostedBy.includes(userId);
+    repostedBy = had ? repostedBy.filter((id) => id !== userId) : [...repostedBy, userId];
+    db.prepare('UPDATE reels SET reposted_by_json = ? WHERE id = ?').run(JSON.stringify(repostedBy), reelId);
+    if (!had && row.author_id !== userId) {
+      db.prepare('INSERT INTO notifications (id, user_id, from_id, type, text, time_label, read, created_ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run('n-' + Date.now() + '-' + Math.floor(Math.random() * 1000), row.author_id, userId, 'repost', 'reposted your reel', 'Just now', 0, Date.now());
+    }
+    return { reposted: !had, repostedBy };
+  },
   commentReel(reelId, comment) {
     const row = db.prepare('SELECT * FROM reels WHERE id = ?').get(reelId);
     if (!row) return null;
     const comments = parseJson(row.comments_json, []);
-    comments.push(comment);
+    comments.push({ ...comment, createdTs: comment.createdTs || Date.now(), likes: Array.isArray(comment.likes) ? comment.likes : [], replies: Array.isArray(comment.replies) ? comment.replies : [] });
     db.prepare('UPDATE reels SET comments_json = ? WHERE id = ?').run(JSON.stringify(comments), reelId);
     return comments;
   },
-  deleteReelComment(reelId, commentId, actorId, isAdmin = false) {
-    return removeJsonComment('reels', 'author_id', reelId, commentId, actorId, isAdmin);
+  likeReelComment(reelId, commentId, userId, replyId = '') {
+    return toggleJsonCommentLike('reels', reelId, commentId, userId, replyId);
+  },
+  replyReelComment(reelId, commentId, reply) {
+    return addJsonCommentReply('reels', 'author_id', reelId, commentId, reply);
+  },
+  deleteReelComment(reelId, commentId, actorId, isAdmin = false, replyId = '') {
+    return removeJsonComment('reels', 'author_id', reelId, commentId, actorId, isAdmin, replyId);
   },
   togglePinReel(reelId, authorId) {
     const row = db.prepare('SELECT * FROM reels WHERE id = ?').get(reelId);

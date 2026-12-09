@@ -244,6 +244,7 @@ function createPgDb(connectionString) {
         created_at_label TEXT DEFAULT 'Today • Just now',
         reactions_json   TEXT DEFAULT '{"resonates":[],"insightful":[],"curious":[]}',
         saved_by_json    TEXT DEFAULT '[]',
+        reposted_by_json TEXT DEFAULT '[]',
         comments_json    TEXT DEFAULT '[]',
         created_ts       BIGINT DEFAULT 0
       );
@@ -261,10 +262,11 @@ function createPgDb(connectionString) {
         edited        INTEGER DEFAULT 0,
         pinned        INTEGER DEFAULT 0,
         pinned_at     BIGINT DEFAULT 0,
-        likes_json    TEXT DEFAULT '[]',
-        saved_by_json TEXT DEFAULT '[]',
-        comments_json TEXT DEFAULT '[]',
-        created_ts    BIGINT DEFAULT 0
+        likes_json       TEXT DEFAULT '[]',
+        saved_by_json    TEXT DEFAULT '[]',
+        reposted_by_json TEXT DEFAULT '[]',
+        comments_json    TEXT DEFAULT '[]',
+        created_ts       BIGINT DEFAULT 0
       );
 
       CREATE TABLE IF NOT EXISTS stories (
@@ -528,10 +530,12 @@ function createPgDb(connectionString) {
       ALTER TABLE posts ADD COLUMN IF NOT EXISTS archived INTEGER DEFAULT 0;
       ALTER TABLE posts ADD COLUMN IF NOT EXISTS pinned INTEGER DEFAULT 0;
       ALTER TABLE posts ADD COLUMN IF NOT EXISTS pinned_at BIGINT DEFAULT 0;
+      ALTER TABLE posts ADD COLUMN IF NOT EXISTS reposted_by_json TEXT DEFAULT '[]';
       ALTER TABLE reels ADD COLUMN IF NOT EXISTS edited INTEGER DEFAULT 0;
       ALTER TABLE reels ADD COLUMN IF NOT EXISTS pinned INTEGER DEFAULT 0;
       ALTER TABLE reels ADD COLUMN IF NOT EXISTS pinned_at BIGINT DEFAULT 0;
       ALTER TABLE reels ADD COLUMN IF NOT EXISTS saved_by_json TEXT DEFAULT '[]';
+      ALTER TABLE reels ADD COLUMN IF NOT EXISTS reposted_by_json TEXT DEFAULT '[]';
       ALTER TABLE stories ADD COLUMN IF NOT EXISTS comments_json TEXT DEFAULT '[]';
       ALTER TABLE highlights ADD COLUMN IF NOT EXISTS comments_json TEXT DEFAULT '[]';
     `);
@@ -738,8 +742,10 @@ function createPgDb(connectionString) {
         pinnedAt: Number(p.pinned_at || 0),
         dateKey: p.date_key,
         createdAt: p.created_at_label,
+        createdTs: Number(p.created_ts || 0),
         reactions: parseJson(p.reactions_json, { resonates: [], insightful: [], curious: [] }),
         savedBy: parseJson(p.saved_by_json, []),
+        repostedBy: parseJson(p.reposted_by_json, []),
         comments: parseJson(p.comments_json, [])
       }));
 
@@ -758,8 +764,10 @@ function createPgDb(connectionString) {
           edited: Boolean(r.edited),
           pinned: Boolean(r.pinned),
           pinnedAt: Number(r.pinned_at || 0),
+          createdTs: Number(r.created_ts || 0),
           likes: parseJson(r.likes_json, []),
           savedBy: parseJson(r.saved_by_json, []),
+          repostedBy: parseJson(r.reposted_by_json, []),
           comments: parseJson(r.comments_json, [])
         }));
 
@@ -930,12 +938,29 @@ function createPgDb(connectionString) {
       return !had;
     },
 
+    async repostPost(postId, userId) {
+      const r = await query('SELECT * FROM posts WHERE id = $1', [postId]);
+      const row = r.rows[0];
+      if (!row) return null;
+      let repostedBy = parseJson(row.reposted_by_json, []);
+      const had = repostedBy.includes(userId);
+      repostedBy = had ? repostedBy.filter((id) => id !== userId) : [...repostedBy, userId];
+      await query('UPDATE posts SET reposted_by_json = $1 WHERE id = $2', [JSON.stringify(repostedBy), postId]);
+      if (!had && row.author_id !== userId) {
+        await query(
+          'INSERT INTO notifications (id, user_id, from_id, type, text, time_label, read, created_ts) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+          ['n-' + Date.now() + '-' + Math.floor(Math.random() * 1000), row.author_id, userId, 'repost', 'reposted your post', 'Just now', 0, Date.now()]
+        );
+      }
+      return { reposted: !had, repostedBy };
+    },
+
     async addPostComment(postId, comment, notifyAuthor = true) {
       const r = await query('SELECT * FROM posts WHERE id = $1', [postId]);
       const row = r.rows[0];
       if (!row) return null;
       const comments = parseJson(row.comments_json, []);
-      comments.push(comment);
+      comments.push({ ...comment, createdTs: comment.createdTs || Date.now(), likes: Array.isArray(comment.likes) ? comment.likes : [], replies: Array.isArray(comment.replies) ? comment.replies : [] });
       await query('UPDATE posts SET comments_json = $1 WHERE id = $2', [JSON.stringify(comments), postId]);
       if (notifyAuthor && row.author_id !== comment.authorId && comment.authorId !== 'spici_ai') {
         await query(
@@ -946,13 +971,62 @@ function createPgDb(connectionString) {
       return comments;
     },
 
-    async deletePostComment(postId, commentId, actorId, isAdmin = false) {
+    async likePostComment(postId, commentId, userId, replyId = '') {
+      const r = await query('SELECT * FROM posts WHERE id = $1', [postId]);
+      const row = r.rows[0];
+      if (!row) return null;
+      const comments = parseJson(row.comments_json, []);
+      const target = comments.find((c) => c && c.id === commentId);
+      if (!target) return null;
+      if (replyId) {
+        const replies = Array.isArray(target.replies) ? target.replies : [];
+        const replyTarget = replies.find((x) => x && x.id === replyId);
+        if (!replyTarget) return null;
+        const likes = Array.isArray(replyTarget.likes) ? replyTarget.likes : [];
+        replyTarget.likes = likes.includes(userId) ? likes.filter((id) => id !== userId) : [...likes, userId];
+      } else {
+        const likes = Array.isArray(target.likes) ? target.likes : [];
+        target.likes = likes.includes(userId) ? likes.filter((id) => id !== userId) : [...likes, userId];
+      }
+      await query('UPDATE posts SET comments_json = $1 WHERE id = $2', [JSON.stringify(comments), postId]);
+      return comments;
+    },
+
+    async replyPostComment(postId, commentId, reply) {
+      const r = await query('SELECT * FROM posts WHERE id = $1', [postId]);
+      const row = r.rows[0];
+      if (!row) return null;
+      const comments = parseJson(row.comments_json, []);
+      const target = comments.find((c) => c && c.id === commentId);
+      if (!target) return null;
+      if (!Array.isArray(target.replies)) target.replies = [];
+      target.replies.push(reply);
+      await query('UPDATE posts SET comments_json = $1 WHERE id = $2', [JSON.stringify(comments), postId]);
+      if (target.authorId && target.authorId !== reply.authorId && target.authorId !== 'spici_ai') {
+        await query(
+          'INSERT INTO notifications (id, user_id, from_id, type, text, time_label, read, created_ts) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+          ['n-' + Date.now() + '-' + Math.floor(Math.random() * 1000), target.authorId, reply.authorId, 'comment', 'replied to your comment', 'Just now', 0, Date.now()]
+        );
+      }
+      return comments;
+    },
+
+    async deletePostComment(postId, commentId, actorId, isAdmin = false, replyId = '') {
       const r = await query('SELECT * FROM posts WHERE id = $1', [postId]);
       const row = r.rows[0];
       if (!row) return { status: 'not_found' };
       const comments = parseJson(row.comments_json, []);
       const target = comments.find((c) => c && c.id === commentId);
       if (!target) return { status: 'not_found' };
+      if (replyId) {
+        const replies = Array.isArray(target.replies) ? target.replies : [];
+        const replyTarget = replies.find((x) => x && x.id === replyId);
+        if (!replyTarget) return { status: 'not_found' };
+        if (!isAdmin && row.author_id !== actorId && target.authorId !== actorId && replyTarget.authorId !== actorId) return { status: 'forbidden' };
+        target.replies = replies.filter((x) => x && x.id !== replyId);
+        await query('UPDATE posts SET comments_json = $1 WHERE id = $2', [JSON.stringify(comments), postId]);
+        return { status: 'ok', comments };
+      }
       if (!isAdmin && row.author_id !== actorId && target.authorId !== actorId) return { status: 'forbidden' };
       const next = comments.filter((c) => c && c.id !== commentId);
       await query('UPDATE posts SET comments_json = $1 WHERE id = $2', [JSON.stringify(next), postId]);
@@ -1032,23 +1106,89 @@ function createPgDb(connectionString) {
       return !had;
     },
 
+    async repostReel(reelId, userId) {
+      const r = await query('SELECT * FROM reels WHERE id = $1', [reelId]);
+      const row = r.rows[0];
+      if (!row) return null;
+      let repostedBy = parseJson(row.reposted_by_json, []);
+      const had = repostedBy.includes(userId);
+      repostedBy = had ? repostedBy.filter((id) => id !== userId) : [...repostedBy, userId];
+      await query('UPDATE reels SET reposted_by_json = $1 WHERE id = $2', [JSON.stringify(repostedBy), reelId]);
+      if (!had && row.author_id !== userId) {
+        await query(
+          'INSERT INTO notifications (id, user_id, from_id, type, text, time_label, read, created_ts) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+          ['n-' + Date.now() + '-' + Math.floor(Math.random() * 1000), row.author_id, userId, 'repost', 'reposted your reel', 'Just now', 0, Date.now()]
+        );
+      }
+      return { reposted: !had, repostedBy };
+    },
+
     async commentReel(reelId, comment) {
       const r = await query('SELECT * FROM reels WHERE id = $1', [reelId]);
       const row = r.rows[0];
       if (!row) return null;
       const comments = parseJson(row.comments_json, []);
-      comments.push(comment);
+      comments.push({ ...comment, createdTs: comment.createdTs || Date.now(), likes: Array.isArray(comment.likes) ? comment.likes : [], replies: Array.isArray(comment.replies) ? comment.replies : [] });
       await query('UPDATE reels SET comments_json = $1 WHERE id = $2', [JSON.stringify(comments), reelId]);
       return comments;
     },
 
-    async deleteReelComment(reelId, commentId, actorId, isAdmin = false) {
+    async likeReelComment(reelId, commentId, userId, replyId = '') {
+      const r = await query('SELECT * FROM reels WHERE id = $1', [reelId]);
+      const row = r.rows[0];
+      if (!row) return null;
+      const comments = parseJson(row.comments_json, []);
+      const target = comments.find((c) => c && c.id === commentId);
+      if (!target) return null;
+      if (replyId) {
+        const replies = Array.isArray(target.replies) ? target.replies : [];
+        const replyTarget = replies.find((x) => x && x.id === replyId);
+        if (!replyTarget) return null;
+        const likes = Array.isArray(replyTarget.likes) ? replyTarget.likes : [];
+        replyTarget.likes = likes.includes(userId) ? likes.filter((id) => id !== userId) : [...likes, userId];
+      } else {
+        const likes = Array.isArray(target.likes) ? target.likes : [];
+        target.likes = likes.includes(userId) ? likes.filter((id) => id !== userId) : [...likes, userId];
+      }
+      await query('UPDATE reels SET comments_json = $1 WHERE id = $2', [JSON.stringify(comments), reelId]);
+      return comments;
+    },
+
+    async replyReelComment(reelId, commentId, reply) {
+      const r = await query('SELECT * FROM reels WHERE id = $1', [reelId]);
+      const row = r.rows[0];
+      if (!row) return null;
+      const comments = parseJson(row.comments_json, []);
+      const target = comments.find((c) => c && c.id === commentId);
+      if (!target) return null;
+      if (!Array.isArray(target.replies)) target.replies = [];
+      target.replies.push(reply);
+      await query('UPDATE reels SET comments_json = $1 WHERE id = $2', [JSON.stringify(comments), reelId]);
+      if (target.authorId && target.authorId !== reply.authorId && target.authorId !== 'spici_ai') {
+        await query(
+          'INSERT INTO notifications (id, user_id, from_id, type, text, time_label, read, created_ts) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+          ['n-' + Date.now() + '-' + Math.floor(Math.random() * 1000), target.authorId, reply.authorId, 'comment', 'replied to your comment', 'Just now', 0, Date.now()]
+        );
+      }
+      return comments;
+    },
+
+    async deleteReelComment(reelId, commentId, actorId, isAdmin = false, replyId = '') {
       const r = await query('SELECT * FROM reels WHERE id = $1', [reelId]);
       const row = r.rows[0];
       if (!row) return { status: 'not_found' };
       const comments = parseJson(row.comments_json, []);
       const target = comments.find((c) => c && c.id === commentId);
       if (!target) return { status: 'not_found' };
+      if (replyId) {
+        const replies = Array.isArray(target.replies) ? target.replies : [];
+        const replyTarget = replies.find((x) => x && x.id === replyId);
+        if (!replyTarget) return { status: 'not_found' };
+        if (!isAdmin && row.author_id !== actorId && target.authorId !== actorId && replyTarget.authorId !== actorId) return { status: 'forbidden' };
+        target.replies = replies.filter((x) => x && x.id !== replyId);
+        await query('UPDATE reels SET comments_json = $1 WHERE id = $2', [JSON.stringify(comments), reelId]);
+        return { status: 'ok', comments };
+      }
       if (!isAdmin && row.author_id !== actorId && target.authorId !== actorId) return { status: 'forbidden' };
       const next = comments.filter((c) => c && c.id !== commentId);
       await query('UPDATE reels SET comments_json = $1 WHERE id = $2', [JSON.stringify(next), reelId]);

@@ -5,6 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>SPICI — Spirituality &amp; Science | Research &amp; Development</title>
   <meta name="description" content="SPICI (Est. 27/11/2026, India) by Vanam Shiva Kumar — Research & Development platform uniting Spirituality and Science through the Ramayana, Mahabharata, Bhagavatam, and Bhagavad Gita." />
+  <meta name="theme-color" content="#0C0E12" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Spici" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/spici-icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/manifest.webmanifest" />
   <style>
     :root {
       --bg: #f8fafc;
@@ -1664,8 +1670,94 @@
         posts = [...customServerPosts, ...STARTER_FEED_POSTS];
         document.getElementById("authBtn").textContent = currentUser ? "@" + currentUser.username : "Login";
         renderFeed();
+        if (typeof updateMergedDownloadBanner === "function") updateMergedDownloadBanner();
       } catch (_) {}
     }
+
+    // Logged-in Home Website App Download Banner Pop-up (hidden if running inside installed app)
+    let mergedDeferredPrompt = null;
+    let mergedRelatedInstalled = false;
+    function isMergedAppInstalled() {
+      try {
+        if (window.matchMedia) {
+          if (window.matchMedia("(display-mode: standalone)").matches) return true;
+          if (window.matchMedia("(display-mode: fullscreen)").matches) return true;
+          if (window.matchMedia("(display-mode: minimal-ui)").matches) return true;
+        }
+        if (window.navigator.standalone === true) return true;
+        if (document.referrer && document.referrer.startsWith("android-app://")) return true;
+      } catch (_) {}
+      return false;
+    }
+    function updateMergedDownloadBanner() {
+      const el = document.getElementById("mergedAppDownloadBanner");
+      if (!el) return;
+      let hasDevice = false;
+      let dismissed = false;
+      try {
+        hasDevice = Boolean(localStorage.getItem("spici_device_auth"));
+        dismissed = sessionStorage.getItem("spici_banner_dismissed") === "1";
+      } catch (_) {}
+      const loggedIn = Boolean(currentUser || hasDevice);
+      const inApp = isMergedAppInstalled() || mergedRelatedInstalled;
+      el.style.display = (loggedIn && !inApp && !dismissed) ? "flex" : "none";
+    }
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      mergedDeferredPrompt = e;
+      updateMergedDownloadBanner();
+    });
+    window.addEventListener("appinstalled", () => {
+      mergedDeferredPrompt = null;
+      mergedRelatedInstalled = true;
+      updateMergedDownloadBanner();
+    });
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+    if (navigator.getInstalledRelatedApps) {
+      navigator.getInstalledRelatedApps().then((apps) => {
+        if (Array.isArray(apps) && apps.length > 0) {
+          mergedRelatedInstalled = true;
+          updateMergedDownloadBanner();
+        }
+      }).catch(() => {});
+    }
+    (function mountMergedDownloadBanner() {
+      const banner = document.createElement("div");
+      banner.id = "mergedAppDownloadBanner";
+      banner.style.cssText = "display:none;position:fixed;bottom:18px;right:18px;left:18px;max-width:380px;margin-left:auto;z-index:60;background:#0f172a;color:#fff;border:1px solid rgba(56,189,248,.4);border-radius:18px;padding:12px 14px;box-shadow:0 14px 36px rgba(15,23,42,.28);align-items:center;gap:12px;";
+      banner.innerHTML = `
+        <img src="/spici-icon-192.png" alt="Spici App" style="width:44px;height:44px;border-radius:12px;flex-shrink:0;" />
+        <div style="min-width:0;flex:1;">
+          <div style="font-size:12.5px;font-weight:800;">Download Spici App</div>
+          <div style="font-size:11px;color:#cbd5e1;line-height:1.3;">Open full-screen Reels, Feed &amp; Spici AI from your home screen.</div>
+        </div>
+        <button type="button" id="mergedDownloadNowBtn" style="background:linear-gradient(90deg,#F5B041,#22D3EE);color:#0f172a;border:none;border-radius:999px;padding:7px 13px;font-size:11.5px;font-weight:800;cursor:pointer;white-space:nowrap;">Download</button>
+        <button type="button" id="mergedDownloadCloseBtn" aria-label="Close" style="background:transparent;border:none;color:#94a3b8;font-size:16px;cursor:pointer;padding:2px 4px;">&times;</button>
+      `;
+      document.body.appendChild(banner);
+      document.getElementById("mergedDownloadNowBtn").addEventListener("click", async () => {
+        if (mergedDeferredPrompt) {
+          try {
+            mergedDeferredPrompt.prompt();
+            await mergedDeferredPrompt.userChoice;
+            mergedDeferredPrompt = null;
+            updateMergedDownloadBanner();
+            return;
+          } catch (_) {}
+        }
+        const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || "");
+        alert(isIos
+          ? 'In Safari, tap Share (↑) → "Add to Home Screen" to install the Spici App.'
+          : 'In Chrome/Edge, tap the Install icon in the address bar or Menu (⋮) → "Install Spici".');
+      });
+      document.getElementById("mergedDownloadCloseBtn").addEventListener("click", () => {
+        try { sessionStorage.setItem("spici_banner_dismissed", "1"); } catch (_) {}
+        updateMergedDownloadBanner();
+      });
+      updateMergedDownloadBanner();
+    })();
 
     document.querySelectorAll("[data-nav]").forEach((el) => {
       el.addEventListener("click", (e) => {

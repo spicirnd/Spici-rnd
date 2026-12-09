@@ -48,6 +48,36 @@
         return dateKey || 'Earlier';
       }
 
+      function parseItemTimestamp(item) {
+        if (!item) return 0;
+        if (item.createdTs && Number(item.createdTs) > 0) return Number(item.createdTs);
+        const m = String(item.id || '').match(/(\d{12,})$/);
+        if (m) return Number(m[1]);
+        if (item.dateKey && /^\d{4}-\d{2}-\d{2}$/.test(item.dateKey)) {
+          const t = Date.parse(item.dateKey + 'T09:00:00');
+          if (!Number.isNaN(t)) return t;
+        }
+        return 0;
+      }
+
+      function formatRelativeTime(itemOrTs, fallbackLabel = '') {
+        const ts = typeof itemOrTs === 'number' ? itemOrTs : parseItemTimestamp(itemOrTs);
+        if (!ts || ts <= 0) return fallbackLabel || 'Just now';
+        const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+        if (diffSec < 60) return 'Just now';
+        const mins = Math.floor(diffSec / 60);
+        if (mins < 60) return `${mins}m`;
+        const hrs = Math.floor(mins / 60);
+        if (hrs < 24) return `${hrs}hr`;
+        const days = Math.floor(hrs / 24);
+        if (days < 7) return `${days}d`;
+        const weeks = Math.floor(days / 7);
+        if (weeks < 5) return `${weeks}w`;
+        const months = Math.floor(days / 30);
+        if (months < 12) return `${months}mo`;
+        return `${Math.floor(days / 365)}y`;
+      }
+
       const FOUNDER_MESSAGES = {
         en: '"Spici is my contribution to the world — not from a throne of perfection, but from the honest path of learning both spirituality and science every day."',
         te: '"స్పిసి (Spici) ప్రపంచానికి నా చిరు కానుక — పరిపూర్ణత అనే సింహాసనం నుండి కాదు, ప్రతిరోజూ ఆధ్యాత్మికత మరియు విజ్ఞాన శాస్త్రాన్ని నిజాయితీగా నేర్చుకునే మార్గం నుండి."',
@@ -179,6 +209,8 @@
         currentReelIndex: 0,
         reelPaused: false,
         activeDmPartnerId: 'ananya_cosmos',
+        messagesSearchQuery: '',
+        messagesMobileChatOpen: false,
         newsletterSubscribers: ['spicirnd@gmail.com'],
         mutedUsers: [],
         blockedUsers: [],
@@ -894,11 +926,11 @@
 
       function getOpenModalId() {
         const ids = [
-          'profile-settings-modal', 'reel-comments-modal', 'follow-list-modal', 'edit-reel-modal', 'reel-create-modal',
+          'profile-feed-modal', 'profile-settings-modal', 'reel-comments-modal', 'follow-list-modal', 'edit-reel-modal', 'reel-create-modal',
           'post-modal', 'edit-post-modal', 'create-post-modal', 'create-menu-modal',
           'go-live-modal',
           'notifications-modal', 'dms-modal', 'edit-profile-modal',
-          'policy-modal', 'delete-account-modal', 'member-profile-modal', 'blog-modal'
+          'policy-modal', 'delete-account-modal', 'member-profile-modal', 'blog-modal', 'install-app-modal'
         ];
         return ids.find((id) => {
           const el = document.getElementById(id);
@@ -908,11 +940,11 @@
 
       function closeAllAppModals() {
         [
-          'profile-settings-modal', 'reel-comments-modal', 'follow-list-modal', 'edit-reel-modal', 'reel-create-modal',
+          'profile-feed-modal', 'profile-settings-modal', 'reel-comments-modal', 'follow-list-modal', 'edit-reel-modal', 'reel-create-modal',
           'post-modal', 'edit-post-modal', 'create-post-modal', 'create-menu-modal',
           'go-live-modal',
           'notifications-modal', 'dms-modal', 'edit-profile-modal',
-          'policy-modal', 'delete-account-modal', 'member-profile-modal', 'blog-modal'
+          'policy-modal', 'delete-account-modal', 'member-profile-modal', 'blog-modal', 'install-app-modal'
         ].forEach((id) => closeModal(id));
       }
 
@@ -940,6 +972,13 @@
         }
         if (snap.appTab === 'reels' && snap.currentReelId) {
           return '#/reel/' + encodeURIComponent(snap.currentReelId);
+        }
+        if (snap.appTab === 'messages') {
+          if (state.messagesMobileChatOpen && state.activeDmPartnerId) {
+            const p = getUserById(state.activeDmPartnerId);
+            if (p && p.username) return '#/messages/' + encodeURIComponent(p.username);
+          }
+          return '#/messages';
         }
         return '#app';
       }
@@ -991,6 +1030,7 @@
             image: resolveVisualUrl(p.image),
             reactions: p.reactions || { resonates: [], insightful: [], curious: [] },
             savedBy: Array.isArray(p.savedBy) ? p.savedBy : [],
+            repostedBy: Array.isArray(p.repostedBy) ? p.repostedBy : [],
             comments: Array.isArray(p.comments) ? p.comments : []
           }));
         }
@@ -1002,6 +1042,7 @@
               image: resolveVisualUrl(r.image),
               likes: Array.isArray(r.likes) ? r.likes : [],
               savedBy: Array.isArray(r.savedBy) ? r.savedBy : [],
+              repostedBy: Array.isArray(r.repostedBy) ? r.repostedBy : [],
               comments: Array.isArray(r.comments) ? r.comments : []
             }));
         }
@@ -1050,17 +1091,14 @@
         if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
           const cf = active.closest('.comment-form');
           const rf = active.closest('.reel-comment-form');
-          const df = active.closest('#dm-send-form');
+          const df = active.closest('#messages-send-form') || active.closest('#dm-send-form');
           if (cf) savedDraftFocus = { kind: 'comment', key: cf.dataset.commentPost, val: active.value, pos: active.selectionStart };
           else if (rf) savedDraftFocus = { kind: 'reel', key: rf.dataset.reelComment, val: active.value, pos: active.selectionStart };
           else if (df) savedDraftFocus = { kind: 'dm', key: df.dataset.dmKey, val: active.value, pos: active.selectionStart };
           else if (active.id) savedDraftFocus = { kind: 'id', id: active.id, val: active.value, pos: active.selectionStart };
         }
         renderAll();
-        const dmsModal = document.getElementById('dms-modal');
-        if (dmsModal && !dmsModal.classList.contains('hidden')) {
-          openDmsModal(state.activeDmPartnerId);
-        }
+        renderProfileFeedModalIfOpen();
         const postModal = document.getElementById('post-modal');
         if (postModal && !postModal.classList.contains('hidden')) {
           const pmForm = postModal.querySelector('.comment-form');
@@ -1078,7 +1116,7 @@
           let el = null;
           if (savedDraftFocus.kind === 'comment') el = document.querySelector(`.comment-form[data-comment-post="${savedDraftFocus.key}"] input`);
           else if (savedDraftFocus.kind === 'reel') el = document.querySelector(`.reel-comment-form[data-reel-comment="${savedDraftFocus.key}"] input`);
-          else if (savedDraftFocus.kind === 'dm') el = document.getElementById('dm-input');
+          else if (savedDraftFocus.kind === 'dm') el = document.getElementById('messages-chat-input') || document.getElementById('dm-input');
           else if (savedDraftFocus.kind === 'id') el = document.getElementById(savedDraftFocus.id);
           if (el) {
             el.value = savedDraftFocus.val;
@@ -1233,6 +1271,26 @@
               state.appTab = 'reels';
               showToast('Shared reel not found.', 'error');
             }
+          } else if (resolvedHash && (resolvedHash.startsWith('#/messages') || resolvedHash.startsWith('#messages'))) {
+            const uname = decodeURIComponent(resolvedHash.replace(/^#\/?messages\/?/, '').trim()).replace(/^@/, '').toLowerCase();
+            if (!data.currentUser) {
+              try { sessionStorage.setItem('spici_pending_hash', resolvedHash); } catch (e) {}
+              state.mode = 'website';
+              state.webPage = 'signin';
+            } else {
+              state.mode = 'app';
+              state.appViewState = 'workspace';
+              state.appTab = 'messages';
+              if (uname) {
+                const matched = state.users.find((u) => u.username.toLowerCase() === uname);
+                if (matched && matched.id !== data.currentUser.id) {
+                  state.activeDmPartnerId = matched.id;
+                  state.messagesMobileChatOpen = true;
+                }
+              } else {
+                state.messagesMobileChatOpen = false;
+              }
+            }
           } else if (resolvedHash && (resolvedHash.startsWith('#/profile/') || resolvedHash.startsWith('#profile/'))) {
             const uname = decodeURIComponent(resolvedHash.replace(/^#\/?profile\//, '').trim()).replace(/^@/, '').toLowerCase();
             const matched = state.users.find((u) => u.username.toLowerCase() === uname);
@@ -1326,7 +1384,7 @@
       }
 
       function copyTextSafe(text) {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
+        if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
         } else {
           fallbackCopy(text);
@@ -1446,17 +1504,33 @@
         if (!me) { showToast('Log in to follow members.'); switchMode('website', 'signin'); return; }
         const target = getUserById(targetId);
         if (!target || target.id === me.id) return;
+        const wasFollowing = me.following.includes(target.id);
+        if (wasFollowing) {
+          me.following = me.following.filter((id) => id !== target.id);
+          target.followers = target.followers.filter((id) => id !== me.id);
+        } else {
+          if (!me.following.includes(target.id)) me.following.push(target.id);
+          if (!target.followers.includes(me.id)) target.followers.push(me.id);
+        }
+        const nowMutual = !wasFollowing && target.following.includes(me.id);
+        saveState();
+        refreshVisibleViewsAfterMutation();
+        showToast(!wasFollowing ? (nowMutual ? `Mutual with @${target.username}!` : `Following @${target.username}`) : `Unfollowed @${target.username}`);
         try {
           const data = await spiciApi(`/api/users/${encodeURIComponent(target.id)}/follow`, { method: 'POST' });
           applyServerSnapshot(data.state);
           saveState();
-          renderAll();
-          if (data.nowFollowing) {
-            showToast(data.isMutual ? `Mutual with @${target.username}! DMs unlocked.` : `Following @${target.username}`);
-          } else {
-            showToast(`Unfollowed @${target.username}`);
-          }
+          refreshVisibleViewsAfterMutation();
         } catch (err) {
+          if (wasFollowing) {
+            if (!me.following.includes(target.id)) me.following.push(target.id);
+            if (!target.followers.includes(me.id)) target.followers.push(me.id);
+          } else {
+            me.following = me.following.filter((id) => id !== target.id);
+            target.followers = target.followers.filter((id) => id !== me.id);
+          }
+          saveState();
+          refreshVisibleViewsAfterMutation();
           showToast(err.message || 'Could not update follow status.', 'error');
         }
       }
@@ -1609,7 +1683,9 @@
         if (body) {
           body.classList.remove('canvas-bg', 'realm-spirit-bg', 'realm-science-bg');
           const isBotTabActive = state.mode === 'app' && state.appViewState === 'workspace' && state.appTab === 'bot';
+          const isReelsTabActive = state.mode === 'app' && state.appViewState === 'workspace' && state.appTab === 'reels';
           body.classList.toggle('spici-bot-mobile-lock', isBotTabActive);
+          body.classList.toggle('spici-reels-fullscreen', isReelsTabActive);
           if (isBotTabActive && typeof syncAgentVisualViewport === 'function') syncAgentVisualViewport();
           if (state.mode === 'app' && state.appViewState === 'workspace' && state.activeRealm === 'Spirituality') {
             body.classList.add('realm-spirit-bg');
@@ -1676,9 +1752,11 @@
             if (activeView) activeView.classList.remove('hidden');
 
             const isFullCanvasTab = state.appTab === 'bot' || state.appTab === 'reels';
-            if (mobileBar) mobileBar.classList.toggle('hidden', isFullCanvasTab);
-            appShell.classList.toggle('pb-24', !isFullCanvasTab);
-            appShell.classList.toggle('pb-3', isFullCanvasTab);
+            const isMessagesTab = state.appTab === 'messages';
+            const hideMobileBar = isFullCanvasTab || (isMessagesTab && state.messagesMobileChatOpen);
+            if (mobileBar) mobileBar.classList.toggle('hidden', hideMobileBar);
+            appShell.classList.toggle('pb-24', !hideMobileBar);
+            appShell.classList.toggle('pb-3', hideMobileBar);
             if (state.appTab !== 'reels') {
               const activeReelVid = document.getElementById('active-reel-video');
               if (activeReelVid && !activeReelVid.paused) {
@@ -1691,10 +1769,12 @@
             if (wsGrid) {
               wsGrid.className = isFullCanvasTab
                 ? 'grid grid-cols-1 items-start'
-                : 'grid grid-cols-1 gap-5 lg:grid-cols-[220px_minmax(0,1fr)_260px] xl:grid-cols-[240px_minmax(0,1fr)_280px] items-start';
+                : isMessagesTab
+                  ? 'grid grid-cols-1 gap-5 lg:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[240px_minmax(0,1fr)] items-start'
+                  : 'grid grid-cols-1 gap-5 lg:grid-cols-[220px_minmax(0,1fr)_260px] xl:grid-cols-[240px_minmax(0,1fr)_280px] items-start';
             }
             if (leftRail) leftRail.classList.toggle('lg:hidden', isFullCanvasTab);
-            if (rightRail) rightRail.classList.toggle('lg:hidden', isFullCanvasTab);
+            if (rightRail) rightRail.classList.toggle('lg:hidden', isFullCanvasTab || isMessagesTab);
 
             document.querySelectorAll('.app-nav-btn').forEach((btn) => {
               const active = btn.dataset.appTab === state.appTab;
@@ -1896,65 +1976,150 @@
           .join('') : '<p class="text-[11px] text-slate-400">Share Spici so other members can join and connect!</p>';
       }
 
-      /** Renders a single comment row with three-dot options menu (Delete when authorized + Copy). */
+      const activeCommentReplyTargets = {};
+
+      function getReplyTarget(targetType, targetId) {
+        return activeCommentReplyTargets[`${targetType}:${targetId}`] || null;
+      }
+
+      function setReplyTarget(targetType, targetId, commentId, username) {
+        activeCommentReplyTargets[`${targetType}:${targetId}`] = { commentId, username };
+      }
+
+      function clearReplyTarget(targetType, targetId) {
+        delete activeCommentReplyTargets[`${targetType}:${targetId}`];
+      }
+
+      /** Renders a single comment row with Like, Reply, nested replies, and three-dot options menu. */
       function renderCommentItemHTML({ comment, targetType, targetId, ownerId, darkSurface = false, openUp = false }) {
         const me = getCurrentUser();
         const cu = getUserById(comment.authorId) || { id: '', username: 'member', name: 'Member' };
         const isBot = comment.authorId === 'spici_ai';
         const isAdmin = Boolean(me && (me.role === 'founder' || me.role === 'admin'));
         const canDelete = Boolean(me && (isAdmin || me.id === comment.authorId || me.id === ownerId));
+        const likes = Array.isArray(comment.likes) ? comment.likes : [];
+        const liked = Boolean(me && likes.includes(me.id));
+        const replies = Array.isArray(comment.replies) ? comment.replies : [];
+        const timeStr = formatRelativeTime(comment, comment.time || 'Just now');
         const rowTone = isBot
           ? 'rounded-xl border border-cyan-400/25 bg-cyan-400/10 p-2 text-slate-200'
           : (darkSurface ? 'text-slate-200' : 'text-slate-300');
         const posCls = openUp ? 'bottom-full mb-1' : 'top-full mt-1';
+        const canEngage = targetType === 'post' || targetType === 'reel';
+
+        const repliesHTML = replies.length ? `
+          <div class="mt-2 ml-3 border-l border-white/15 pl-3 space-y-2">
+            ${replies.map((rep) => {
+              const ru = getUserById(rep.authorId) || { id: '', username: 'member', name: 'Member' };
+              const repLikes = Array.isArray(rep.likes) ? rep.likes : [];
+              const repLiked = Boolean(me && repLikes.includes(me.id));
+              const repTime = formatRelativeTime(rep, rep.time || 'Just now');
+              const canDelRep = Boolean(me && (isAdmin || me.id === rep.authorId || me.id === comment.authorId || me.id === ownerId));
+              return `
+                <div class="flex items-start justify-between gap-2 text-[11.5px] ${darkSurface ? 'text-slate-200' : 'text-slate-300'}">
+                  <div class="min-w-0 flex-1 break-words leading-snug">
+                    <button type="button" data-open-member="${esc(ru.id)}" class="font-bold text-white hover:text-amber-300">@${esc(ru.username)}</button>
+                    ${rep.replyToUsername ? `<span class="ml-1 text-[10.5px] font-semibold text-cyan-300">@${esc(rep.replyToUsername)}</span>` : ''}
+                    <span class="ml-1">${esc(rep.text)}</span>
+                    <div class="mt-1 flex items-center gap-3 text-[10.5px] text-slate-400">
+                      <span>${esc(repTime)}</span>
+                      <button type="button" data-like-comment="${esc(comment.id)}" data-reply-id="${esc(rep.id)}" data-comment-target-type="${esc(targetType)}" data-comment-target-id="${esc(targetId)}" class="inline-flex items-center gap-1 font-semibold transition active:scale-90 ${repLiked ? 'text-rose-400' : 'hover:text-white'}" title="Like reply">
+                        <i data-lucide="heart" class="h-3 w-3 ${repLiked ? 'fill-rose-400 text-rose-400' : ''}"></i>
+                        <span>${repLikes.length || ''}</span>
+                      </button>
+                      <button type="button" data-reply-comment="${esc(comment.id)}" data-reply-username="${esc(ru.username)}" data-comment-target-type="${esc(targetType)}" data-comment-target-id="${esc(targetId)}" class="font-semibold hover:text-cyan-300 transition">Reply</button>
+                    </div>
+                  </div>
+                  <details class="relative shrink-0 comment-options-menu">
+                    <summary class="cursor-pointer list-none rounded-lg p-1 text-slate-400 transition hover:bg-white/10 hover:text-white" title="Reply options" aria-label="Reply options">
+                      <i data-lucide="more-horizontal" class="h-3 w-3"></i>
+                    </summary>
+                    <div class="comment-options-dropdown absolute right-0 ${posCls} w-28 rounded-xl border border-white/15 bg-[#060913] p-1 shadow-2xl z-30 space-y-0.5 text-[11px]">
+                      ${(canDelRep && rep.id) ? `
+                        <button type="button" data-delete-comment="${esc(comment.id)}" data-reply-id="${esc(rep.id)}" data-comment-target-type="${esc(targetType)}" data-comment-target-id="${esc(targetId)}" class="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left font-semibold text-rose-400 hover:bg-white/10">
+                          <i data-lucide="trash-2" class="h-3 w-3 shrink-0"></i><span>Delete</span>
+                        </button>
+                      ` : ''}
+                      <button type="button" data-copy-comment-text="${esc(rep.text || '')}" class="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-slate-300 hover:bg-white/10">
+                        <i data-lucide="copy" class="h-3 w-3 shrink-0"></i><span>Copy</span>
+                      </button>
+                    </div>
+                  </details>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : '';
+
         return `
-          <div class="flex items-start justify-between gap-2 text-xs ${rowTone}">
-            <div class="min-w-0 flex-1 break-words leading-snug">
-              ${isBot
-                ? `<span class="font-bold text-cyan-300">✨ Spici AI</span>`
-                : `<button type="button" data-open-member="${esc(cu.id)}" class="font-bold text-white hover:text-amber-300">@${esc(cu.username)}</button>`}
-              <span class="ml-1">${esc(comment.text)}</span>
-              ${comment.time && darkSurface ? `<p class="mt-0.5 text-[10px] text-slate-400">${esc(comment.time)}</p>` : ''}
-            </div>
-            <details class="relative shrink-0 comment-options-menu">
-              <summary class="cursor-pointer list-none rounded-lg p-1 text-slate-400 transition hover:bg-white/10 hover:text-white" title="Comment options" aria-label="Comment options">
-                <i data-lucide="more-horizontal" class="h-3.5 w-3.5"></i>
-              </summary>
-              <div class="comment-options-dropdown absolute right-0 ${posCls} w-32 rounded-xl border border-white/15 bg-[#060913] p-1 shadow-2xl z-30 space-y-0.5 text-[11px]">
-                ${(canDelete && comment.id) ? `
-                  <button type="button" data-delete-comment="${esc(comment.id)}" data-comment-target-type="${esc(targetType)}" data-comment-target-id="${esc(targetId)}" class="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left font-semibold text-rose-400 hover:bg-white/10">
-                    <i data-lucide="trash-2" class="h-3 w-3 shrink-0"></i><span>Delete</span>
-                  </button>
-                ` : ''}
-                <button type="button" data-copy-comment-text="${esc(comment.text || '')}" class="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-slate-300 hover:bg-white/10">
-                  <i data-lucide="copy" class="h-3 w-3 shrink-0"></i><span>Copy</span>
-                </button>
+          <div class="space-y-1">
+            <div class="flex items-start justify-between gap-2 text-xs ${rowTone}">
+              <div class="min-w-0 flex-1 break-words leading-snug">
+                ${isBot
+                  ? `<span class="font-bold text-cyan-300">✨ Spici AI</span>`
+                  : `<button type="button" data-open-member="${esc(cu.id)}" class="font-bold text-white hover:text-amber-300">@${esc(cu.username)}</button>`}
+                <span class="ml-1">${esc(comment.text)}</span>
+                <div class="mt-1 flex items-center gap-3 text-[10.5px] text-slate-400">
+                  <span>${esc(timeStr)}</span>
+                  ${canEngage ? `
+                    <button type="button" data-like-comment="${esc(comment.id)}" data-comment-target-type="${esc(targetType)}" data-comment-target-id="${esc(targetId)}" class="inline-flex items-center gap-1 font-semibold transition active:scale-90 ${liked ? 'text-rose-400' : 'hover:text-white'}" title="Like comment">
+                      <i data-lucide="heart" class="h-3 w-3 ${liked ? 'fill-rose-400 text-rose-400' : ''}"></i>
+                      <span>${likes.length || ''}</span>
+                    </button>
+                    <button type="button" data-reply-comment="${esc(comment.id)}" data-reply-username="${esc(cu.username)}" data-comment-target-type="${esc(targetType)}" data-comment-target-id="${esc(targetId)}" class="font-semibold hover:text-cyan-300 transition">Reply</button>
+                  ` : ''}
+                </div>
               </div>
-            </details>
+              <details class="relative shrink-0 comment-options-menu">
+                <summary class="cursor-pointer list-none rounded-lg p-1 text-slate-400 transition hover:bg-white/10 hover:text-white" title="Comment options" aria-label="Comment options">
+                  <i data-lucide="more-horizontal" class="h-3.5 w-3.5"></i>
+                </summary>
+                <div class="comment-options-dropdown absolute right-0 ${posCls} w-32 rounded-xl border border-white/15 bg-[#060913] p-1 shadow-2xl z-30 space-y-0.5 text-[11px]">
+                  ${(canDelete && comment.id) ? `
+                    <button type="button" data-delete-comment="${esc(comment.id)}" data-comment-target-type="${esc(targetType)}" data-comment-target-id="${esc(targetId)}" class="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left font-semibold text-rose-400 hover:bg-white/10">
+                      <i data-lucide="trash-2" class="h-3 w-3 shrink-0"></i><span>Delete</span>
+                    </button>
+                  ` : ''}
+                  <button type="button" data-copy-comment-text="${esc(comment.text || '')}" class="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-slate-300 hover:bg-white/10">
+                    <i data-lucide="copy" class="h-3 w-3 shrink-0"></i><span>Copy</span>
+                  </button>
+                </div>
+              </details>
+            </div>
+            ${repliesHTML}
           </div>
         `;
       }
 
-      function buildPostCardHTML(post) {
+      function buildPostCardHTML(post, options = {}) {
         const me = getCurrentUser();
         const author = getUserById(post.authorId) || { id: 'x', name: 'Member', username: 'member', avatarColor: 'from-slate-500 to-slate-400' };
         if (!post.reactions) post.reactions = { resonates: [], insightful: [], curious: [] };
+        if (!Array.isArray(post.repostedBy)) post.repostedBy = [];
         const rRes = me && post.reactions.resonates.includes(me.id);
-        const rIns = me && post.reactions.insightful.includes(me.id);
-        const rCur = me && post.reactions.curious.includes(me.id);
         const saved = me && post.savedBy.includes(me.id);
+        const reposted = me && post.repostedBy.includes(me.id);
         const isOwn = me && me.id === post.authorId;
         const isSci = String(post.category).includes('Science') && !String(post.category).includes('Spirituality');
         const badgeTone = isSci ? 'bg-cyan-400/15 text-cyan-300' : 'bg-amber-400/15 text-amber-300';
+        const timelineLabel = formatRelativeTime(post, post.createdAt || 'Just now');
+        const replyTarget = getReplyTarget('post', post.id);
+        const totalCommentCount = (post.comments || []).reduce((acc, c) => acc + 1 + (Array.isArray(c && c.replies) ? c.replies.length : 0), 0);
 
         return `
           <article class="surface rounded-3xl overflow-hidden" data-post-id="${esc(post.id)}">
+            ${options.repostedByUsername ? `
+              <div class="flex items-center gap-1.5 border-b border-white/[0.06] bg-emerald-400/5 px-4 py-1.5 text-[11px] font-semibold text-emerald-300">
+                <i data-lucide="repeat-2" class="h-3.5 w-3.5"></i>
+                <span>Reposted by @${esc(options.repostedByUsername)}</span>
+              </div>
+            ` : ''}
             <div class="flex items-center justify-between gap-2 p-4 pb-2.5">
               <button type="button" data-open-member="${esc(author.id)}" class="flex min-w-0 items-center gap-2.5 text-left">
                 ${renderAvatarHTML(author, 'h-9 w-9 text-xs')}
                 <div class="min-w-0">
                   <p class="flex items-center gap-1 truncate text-xs font-bold text-white hover:text-amber-300">${esc(author.name)} ${renderUserBadgeHTML(author, true)}</p>
-                  <p class="truncate text-[11px] text-slate-400">@${esc(author.username)} • ${esc(post.createdAt)} ${post.edited ? '<span class="italic text-slate-500">(edited)</span>' : ''}</p>
+                  <p class="truncate text-[11px] text-slate-400">@${esc(author.username)} • ${esc(timelineLabel)} ${post.edited ? '<span class="italic text-slate-500">(edited)</span>' : ''}</p>
                 </div>
               </button>
               <div class="flex items-center gap-1.5">
@@ -1998,28 +2163,32 @@
                   : `<img src="${esc(post.image)}" loading="lazy" alt="Post visual" class="max-h-96 w-full object-cover" />`)
               : ''}
 
-            <!-- Instagram-Style Actions: Like, Comment, Share Link, Save -->
+            <!-- Actions: Like, Comment, Repost, Share Link, Save -->
             <div class="flex items-center justify-between gap-2 border-t border-white/[0.06] px-4 py-2.5 text-xs">
               <div class="flex items-center gap-4">
-                <button type="button" data-react-post="${esc(post.id)}" data-react-type="resonates" class="inline-flex items-center gap-1.5 font-semibold transition ${rRes ? 'text-rose-400' : 'text-slate-300 hover:text-white'}" title="Like">
+                <button type="button" data-react-post="${esc(post.id)}" data-react-type="resonates" class="inline-flex items-center gap-1.5 font-semibold transition active:scale-90 ${rRes ? 'text-rose-400' : 'text-slate-300 hover:text-white'}" title="Like">
                   <i data-lucide="heart" class="h-4 w-4 ${rRes ? 'fill-rose-400 text-rose-400' : ''}"></i>
                   <span>${post.reactions.resonates.length}</span>
                 </button>
-                <button type="button" data-focus-post-comment="${esc(post.id)}" class="inline-flex items-center gap-1.5 font-semibold text-slate-300 transition hover:text-white" title="Comment">
+                <button type="button" data-focus-post-comment="${esc(post.id)}" class="inline-flex items-center gap-1.5 font-semibold text-slate-300 transition active:scale-90 hover:text-white" title="Comment">
                   <i data-lucide="message-circle" class="h-4 w-4"></i>
-                  <span>${post.comments.length}</span>
+                  <span>${totalCommentCount}</span>
                 </button>
-                <button type="button" data-share-post="${esc(post.id)}" class="inline-flex items-center gap-1.5 font-semibold text-slate-300 transition hover:text-white" title="Share Link">
+                <button type="button" data-repost-post="${esc(post.id)}" class="inline-flex items-center gap-1.5 font-semibold transition active:scale-90 ${reposted ? 'text-emerald-400' : 'text-slate-300 hover:text-white'}" title="${reposted ? 'Reposted' : 'Repost'}">
+                  <i data-lucide="repeat-2" class="h-4 w-4 ${reposted ? 'text-emerald-400' : ''}"></i>
+                  <span>${post.repostedBy.length}</span>
+                </button>
+                <button type="button" data-share-post="${esc(post.id)}" class="inline-flex items-center gap-1.5 font-semibold text-slate-300 transition active:scale-90 hover:text-white" title="Share Link">
                   <i data-lucide="share-2" class="h-4 w-4"></i>
                   <span class="hidden sm:inline">Share</span>
                 </button>
               </div>
-              <button type="button" data-save-post="${esc(post.id)}" class="inline-flex items-center gap-1 font-semibold transition ${saved ? 'text-amber-300' : 'text-slate-300 hover:text-white'}" title="${saved ? 'Saved' : 'Save'}">
+              <button type="button" data-save-post="${esc(post.id)}" class="inline-flex items-center gap-1 font-semibold transition active:scale-90 ${saved ? 'text-amber-300' : 'text-slate-300 hover:text-white'}" title="${saved ? 'Saved' : 'Save'}">
                 <i data-lucide="bookmark" class="h-4 w-4 ${saved ? 'fill-amber-300 text-amber-300' : ''}"></i>
               </button>
             </div>
 
-            <div class="border-t border-white/[0.05] bg-black/20 px-4 py-2.5 space-y-2">
+            <div class="border-t border-white/[0.05] bg-black/20 px-4 py-2.5 space-y-2.5">
               ${(post.comments || []).map((c, idx) => renderCommentItemHTML({
                 comment: c,
                 targetType: 'post',
@@ -2028,9 +2197,15 @@
                 darkSurface: false,
                 openUp: (post.comments || []).length > 1 && idx === post.comments.length - 1
               })).join('')}
+              ${replyTarget ? `
+                <div class="flex items-center justify-between gap-2 rounded-xl border border-cyan-400/30 bg-cyan-400/10 px-3 py-1 text-[11px] text-cyan-200">
+                  <span>Replying to <strong>@${esc(replyTarget.username)}</strong></span>
+                  <button type="button" data-cancel-reply="post:${esc(post.id)}" class="font-bold text-slate-300 hover:text-white" aria-label="Cancel reply">&times;</button>
+                </div>
+              ` : ''}
               <form class="comment-form flex gap-2" data-comment-post="${esc(post.id)}" autocomplete="off">
-                <input type="text" autocomplete="off" aria-autocomplete="none" placeholder="Add a comment..." class="min-w-0 flex-1 rounded-full border border-white/10 bg-[#05070E] px-3 py-1 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
-                <button type="submit" class="shrink-0 rounded-full bg-white/10 px-3 py-1 text-[11px] font-bold text-white hover:bg-cyan-400 hover:text-slate-950">Post</button>
+                <input type="text" autocomplete="off" aria-autocomplete="none" placeholder="${replyTarget ? `Reply to @${esc(replyTarget.username)}...` : 'Add a comment...'}" class="min-w-0 flex-1 rounded-full border border-white/10 bg-[#05070E] px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
+                <button type="submit" class="shrink-0 rounded-full bg-white/10 px-3.5 py-1 text-[11px] font-bold text-white hover:bg-cyan-400 hover:text-slate-950">${replyTarget ? 'Reply' : 'Post'}</button>
               </form>
             </div>
           </article>
@@ -2053,15 +2228,57 @@
 
       function renderSearch() {
         const box = document.getElementById('search-results-container');
+        const usersBox = document.getElementById('search-users-container');
         const countEl = document.getElementById('search-results-count');
         const inpEl = document.getElementById('app-search-input');
         if (inpEl && inpEl.value !== (state.searchQuery || '')) {
           inpEl.value = state.searchQuery || '';
         }
         if (!box) return;
-        const q = (state.searchQuery || '').trim().toLowerCase().replace(/^#/, '');
+        const rawQ = (state.searchQuery || '').trim().toLowerCase();
+        const q = rawQ.replace(/^[@#]+/, '');
+
+        // Matching User Accounts (Username & Name search)
+        const matchedUsers = q
+          ? (state.users || []).filter((u) => {
+              if (!u || state.blockedUsers.includes(u.id)) return false;
+              const uname = String(u.username || '').toLowerCase();
+              const dname = String(u.name || '').toLowerCase();
+              const focus = String(u.focus || '').toLowerCase();
+              return uname.includes(q) || dname.includes(q) || focus.includes(q);
+            })
+          : [];
+
+        if (usersBox) {
+          if (matchedUsers.length) {
+            usersBox.classList.remove('hidden');
+            usersBox.innerHTML = `
+              <div class="surface rounded-2xl p-3 space-y-2">
+                <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Accounts (${matchedUsers.length})</p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  ${matchedUsers.slice(0, 12).map((u) => `
+                    <div class="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#05070E] p-2.5">
+                      <button type="button" data-open-member="${esc(u.id)}" class="flex min-w-0 flex-1 items-center gap-2.5 text-left">
+                        ${renderAvatarHTML(u, 'h-9 w-9 text-xs')}
+                        <div class="min-w-0">
+                          <p class="flex items-center gap-1 truncate text-xs font-bold text-white hover:text-amber-300">${esc(u.name)} ${renderUserBadgeHTML(u, true)}</p>
+                          <p class="truncate text-[11px] text-cyan-300">@${esc(u.username)}</p>
+                        </div>
+                      </button>
+                      ${renderFollowButton(u.id, true)}
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            `;
+          } else {
+            usersBox.classList.add('hidden');
+            usersBox.innerHTML = '';
+          }
+        }
 
         const extractOrderScore = (item, fallbackIdx) => {
+          if (item && item.createdTs) return Number(item.createdTs);
           const m = String(item.id || '').match(/(\d{10,})$/);
           if (m) return Number(m[1]);
           return Math.max(0, 100000 - fallbackIdx);
@@ -2089,16 +2306,19 @@
 
         const combined = [...postItems, ...reelItems].sort((a, b) => b.score - a.score);
         if (countEl) {
-          countEl.textContent = `${postItems.length} posts • ${reelItems.length} reels`;
+          countEl.textContent = `${q ? `${matchedUsers.length} users • ` : ''}${postItems.length} posts • ${reelItems.length} reels`;
         }
 
         if (!combined.length) {
-          box.innerHTML = `<p class="col-span-full py-10 text-center text-xs text-slate-400">No posts or reels found${q ? ` for "${esc(state.searchQuery)}"` : ''}.</p>`;
+          box.innerHTML = matchedUsers.length
+            ? `<p class="col-span-full py-6 text-center text-xs text-slate-400">No posts or reels yet for "${esc(state.searchQuery)}". Tap an account above to view their profile.</p>`
+            : `<p class="col-span-full py-10 text-center text-xs text-slate-400">No users, posts, or reels found${q ? ` for "${esc(state.searchQuery)}"` : ''}.</p>`;
           return;
         }
 
         box.innerHTML = combined.map(({ kind, item }) => {
           const author = getUserById(item.authorId) || state.users[0] || { name: 'Member', username: 'member' };
+          const relTime = formatRelativeTime(item, '');
           if (kind === 'reel') {
             const likesCount = Array.isArray(item.likes) ? item.likes.length : 0;
             return `
@@ -2111,7 +2331,7 @@
                 </div>
                 <div class="p-2.5 space-y-1">
                   <div class="flex items-center justify-between gap-1 text-[10px]">
-                    <span class="truncate font-bold text-amber-300">${esc(item.realm || 'Spirituality')}</span>
+                    <span class="truncate font-bold text-amber-300">${esc(item.realm || 'Spirituality')}${relTime ? ` • ${esc(relTime)}` : ''}</span>
                     <span class="shrink-0 text-slate-400">♥ ${likesCount}</span>
                   </div>
                   <p class="truncate text-xs font-semibold text-white">${esc(item.title || item.caption || 'Reel')}</p>
@@ -2133,7 +2353,7 @@
               </div>
               <div class="p-2.5 space-y-1">
                 <div class="flex items-center justify-between gap-1 text-[10px]">
-                  <span class="truncate font-bold text-cyan-300">${esc(item.category || 'Spirituality')}</span>
+                  <span class="truncate font-bold text-cyan-300">${esc(item.category || 'Spirituality')}${relTime ? ` • ${esc(relTime)}` : ''}</span>
                   <span class="shrink-0 text-slate-400">♥ ${totalLikes}</span>
                 </div>
                 <p class="truncate text-xs text-slate-200">${esc(item.text || '')}</p>
@@ -2152,8 +2372,29 @@
         const titleEl = document.getElementById('reel-comments-title');
         const listEl = document.getElementById('reel-comments-list');
         const formEl = document.getElementById('reel-comments-modal-form');
-        if (titleEl) titleEl.textContent = `Comments (${reel.comments.length})`;
+        const inpEl = document.getElementById('reel-comments-modal-input');
+        const totalComments = reel.comments.reduce((acc, c) => acc + 1 + (Array.isArray(c && c.replies) ? c.replies.length : 0), 0);
+        if (titleEl) titleEl.textContent = `Comments (${totalComments})`;
         if (formEl) formEl.dataset.reelComment = reel.id;
+        const replyTarget = getReplyTarget('reel', reel.id);
+        let replyBar = document.getElementById('reel-reply-target-bar');
+        if (!replyBar && formEl && formEl.parentNode) {
+          replyBar = document.createElement('div');
+          replyBar.id = 'reel-reply-target-bar';
+          formEl.parentNode.insertBefore(replyBar, formEl);
+        }
+        if (replyBar) {
+          if (replyTarget) {
+            replyBar.className = 'flex items-center justify-between gap-2 rounded-xl border border-cyan-400/30 bg-cyan-400/10 px-3 py-1 text-[11px] text-cyan-200';
+            replyBar.innerHTML = `<span>Replying to <strong>@${esc(replyTarget.username)}</strong></span><button type="button" data-cancel-reply="reel:${esc(reel.id)}" class="font-bold text-slate-300 hover:text-white" aria-label="Cancel reply">&times;</button>`;
+          } else {
+            replyBar.className = 'hidden';
+            replyBar.innerHTML = '';
+          }
+        }
+        if (inpEl) {
+          inpEl.placeholder = replyTarget ? `Reply to @${replyTarget.username}...` : 'Add a comment...';
+        }
         if (listEl) {
           listEl.innerHTML = reel.comments.length
             ? reel.comments.map((c, idx) => renderCommentItemHTML({
@@ -2205,77 +2446,125 @@
         if (!Array.isArray(reel.comments)) reel.comments = [];
         if (!Array.isArray(reel.likes)) reel.likes = [];
         if (!Array.isArray(reel.savedBy)) reel.savedBy = [];
+        if (!Array.isArray(reel.repostedBy)) reel.repostedBy = [];
+        const author = getUserById(reel.authorId) || state.users[0] || { id: 'x', name: 'Member', username: 'member' };
+        const me = getCurrentUser();
+        const liked = Boolean(me && reel.likes.includes(me.id));
+        const saved = Boolean(me && reel.savedBy.includes(me.id));
+        const reposted = Boolean(me && reel.repostedBy.includes(me.id));
+        const isOwnReel = Boolean(me && me.id === reel.authorId);
+        const totalCommentCount = reel.comments.reduce((acc, c) => acc + 1 + (Array.isArray(c && c.replies) ? c.replies.length : 0), 0);
+        const reelTimeLabel = formatRelativeTime(reel, 'Recently');
+
         const reelVideoSrc = reel.videoUrl || (isVideoMediaUrl(reel.image) ? reel.image : '');
         const existingVid = document.getElementById('active-reel-video');
         if (preservePlayback && existingVid && existingVid.dataset.reelId === reel.id && existingVid.dataset.videoSrc === reelVideoSrc) {
-          const likeCountEl = stageEl.querySelector('[data-like-reel] span');
-          if (likeCountEl) likeCountEl.textContent = String(reel.likes.length);
-          const commentCountEl = stageEl.querySelector('[data-open-reel-comments] span');
-          if (commentCountEl) commentCountEl.textContent = String(reel.comments.length);
+          const likeBtn = stageEl.querySelector('[data-like-reel]');
+          if (likeBtn) {
+            likeBtn.classList.toggle('text-rose-400', liked);
+            likeBtn.classList.toggle('text-white', !liked);
+            const lc = likeBtn.querySelector('.reel-like-count');
+            if (lc) lc.textContent = String(reel.likes.length);
+            const li = likeBtn.querySelector('svg, i');
+            if (li) {
+              li.classList.toggle('fill-rose-400', liked);
+              li.classList.toggle('text-rose-400', liked);
+            }
+          }
+          const cc = stageEl.querySelector('.reel-comment-count');
+          if (cc) cc.textContent = String(totalCommentCount);
+          const repBtn = stageEl.querySelector('[data-repost-reel]');
+          if (repBtn) {
+            repBtn.classList.toggle('text-emerald-400', reposted);
+            repBtn.classList.toggle('text-white', !reposted);
+            const rc = repBtn.querySelector('.reel-repost-count');
+            if (rc) rc.textContent = String(reel.repostedBy.length);
+          }
+          const saveBtn = stageEl.querySelector('[data-save-reel]');
+          if (saveBtn) {
+            saveBtn.classList.toggle('text-amber-300', saved);
+            saveBtn.classList.toggle('text-white', !saved);
+            const sl = saveBtn.querySelector('.reel-save-label');
+            if (sl) sl.textContent = saved ? 'Saved' : 'Save';
+            const si = saveBtn.querySelector('svg, i');
+            if (si) {
+              si.classList.toggle('fill-amber-300', saved);
+              si.classList.toggle('text-amber-300', saved);
+            }
+          }
           return;
         }
-        const author = getUserById(reel.authorId) || state.users[0] || { id: 'x', name: 'Member', username: 'member' };
-        const me = getCurrentUser();
-        const liked = me && reel.likes.includes(me.id);
-        const saved = me && reel.savedBy.includes(me.id);
-        const isOwnReel = me && me.id === reel.authorId;
 
         stageEl.innerHTML = `
           <div class="relative h-full w-full overflow-hidden bg-black select-none">
             ${reelVideoSrc
-              ? `<video id="active-reel-video" data-reel-id="${esc(reel.id)}" data-video-src="${esc(reelVideoSrc)}" src="${esc(reelVideoSrc)}" class="h-full w-full bg-black object-contain" autoplay loop playsinline preload="auto"></video>`
+              ? `<video id="active-reel-video" data-reel-id="${esc(reel.id)}" data-video-src="${esc(reelVideoSrc)}" src="${esc(reelVideoSrc)}" class="h-full w-full bg-black object-cover sm:object-contain" autoplay loop playsinline preload="auto"></video>`
               : reel.image
                 ? `<img src="${esc(reel.image)}" alt="${esc(reel.title)}" class="h-full w-full object-cover opacity-85" />`
                 : `<div class="flex h-full w-full items-center justify-center bg-gradient-to-b from-slate-900 via-[#0b1020] to-black p-8 text-center"><div class="space-y-2"><h3 class="font-display text-2xl font-bold text-white">${esc(reel.title)}</h3><p class="text-sm text-slate-300">${esc(reel.caption)}</p></div></div>`}
-            <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-transparent to-black/35 px-4 pb-5 pt-14 flex flex-col justify-end">
+            <div class="reel-bottom-overlay pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/15 to-black/40 px-4 pb-5 pt-16 flex flex-col justify-end">
               <div class="flex items-end justify-between gap-3">
-                <div class="pointer-events-auto space-y-1.5 flex-1 min-w-0 pr-2">
+                <div class="pointer-events-auto space-y-2 flex-1 min-w-0 pr-2">
                   <div class="flex flex-wrap items-center gap-2">
                     ${reel.pinned ? '<span class="inline-flex items-center gap-1 rounded-full bg-amber-400/90 px-2 py-0.5 text-[10px] font-bold text-slate-950"><i data-lucide="pin" class="h-2.5 w-2.5"></i>Pinned</span>' : ''}
-                    <span class="rounded-full bg-black/60 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-300 backdrop-blur">${esc(reel.realm)} • ${idx + 1}/${pool.length}</span>
+                    <span class="rounded-full bg-black/60 border border-white/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-300 backdrop-blur">${esc(reel.realm)} • ${esc(reelTimeLabel)} • ${idx + 1}/${pool.length}</span>
                     ${pool.length > 1 ? '<span class="text-[10px] text-slate-300/80">Swipe ↑↓</span>' : ''}
                   </div>
                   <div class="flex items-center gap-2">
-                    <button type="button" data-open-member="${esc(author.id)}" class="flex items-center gap-1.5 text-xs font-bold text-white hover:text-amber-300">
-                      ${renderAvatarHTML(author, 'h-6 w-6 text-[9px]')}
+                    <button type="button" data-open-member="${esc(author.id)}" class="flex items-center gap-2 text-xs font-bold text-white hover:text-amber-300">
+                      ${renderAvatarHTML(author, 'h-7 w-7 text-[10px] ring-1 ring-white/30')}
                       <span>@${esc(author.username)}</span>
                       ${renderUserBadgeHTML(author, true)}
                     </button>
                     ${renderFollowButton(author.id, true)}
                   </div>
-                  <h3 class="font-display text-base font-bold text-white truncate">${esc(reel.title)}</h3>
-                  <p class="text-xs text-slate-200 line-clamp-2">${esc(reel.caption)}</p>
+                  <h3 class="font-display text-base font-bold text-white truncate drop-shadow">${esc(reel.title)}</h3>
+                  <p class="text-xs text-slate-200 line-clamp-2 drop-shadow">${esc(reel.caption)}</p>
                   ${reel.credit ? `<p class="text-[10px] text-cyan-300">Credit: ${esc(reel.credit)}</p>` : ''}
                 </div>
-                <div class="pointer-events-auto flex flex-col items-center gap-3.5 shrink-0 pb-1">
-                  <button type="button" data-like-reel="${esc(reel.id)}" class="flex flex-col items-center gap-0.5 text-[11px] font-bold ${liked ? 'text-rose-400' : 'text-white'} drop-shadow" title="Like">
-                    <span class="flex h-10 w-10 items-center justify-center rounded-full bg-black/55 backdrop-blur hover:bg-black/75">
+
+                <!-- Glassmorphic Vertical Action Rail: Like, Comment, Repost, Share, Save, Pin -->
+                <div class="pointer-events-auto flex flex-col items-center gap-3 shrink-0 pb-1">
+                  ${pool.length > 1 ? `
+                    <div class="hidden sm:flex flex-col gap-1.5 mb-1">
+                      <button type="button" data-step-reel="-1" class="reel-action-orb flex h-8 w-8 items-center justify-center rounded-full text-white/90 hover:text-white" title="Previous Reel" aria-label="Previous Reel"><i data-lucide="chevron-up" class="h-4 w-4"></i></button>
+                      <button type="button" data-step-reel="1" class="reel-action-orb flex h-8 w-8 items-center justify-center rounded-full text-white/90 hover:text-white" title="Next Reel" aria-label="Next Reel"><i data-lucide="chevron-down" class="h-4 w-4"></i></button>
+                    </div>
+                  ` : ''}
+                  <button type="button" data-like-reel="${esc(reel.id)}" class="reel-action-btn flex flex-col items-center gap-1 text-[11px] font-bold ${liked ? 'text-rose-400' : 'text-white'} drop-shadow" title="Like">
+                    <span class="reel-action-orb flex h-11 w-11 items-center justify-center rounded-full ${liked ? 'border-rose-400/60 bg-rose-500/20' : ''}">
                       <i data-lucide="heart" class="h-5 w-5 ${liked ? 'fill-rose-400 text-rose-400' : ''}"></i>
                     </span>
-                    <span>${reel.likes.length}</span>
+                    <span class="reel-like-count">${reel.likes.length}</span>
                   </button>
-                  <button type="button" data-open-reel-comments="${esc(reel.id)}" class="flex flex-col items-center gap-0.5 text-[11px] font-bold text-white drop-shadow" title="Comments">
-                    <span class="flex h-10 w-10 items-center justify-center rounded-full bg-black/55 backdrop-blur hover:bg-black/75">
+                  <button type="button" data-open-reel-comments="${esc(reel.id)}" class="reel-action-btn flex flex-col items-center gap-1 text-[11px] font-bold text-white drop-shadow" title="Comments">
+                    <span class="reel-action-orb flex h-11 w-11 items-center justify-center rounded-full">
                       <i data-lucide="message-circle" class="h-5 w-5"></i>
                     </span>
-                    <span>${reel.comments.length}</span>
+                    <span class="reel-comment-count">${totalCommentCount}</span>
                   </button>
-                  <button type="button" data-share-reel="${esc(reel.id)}" class="flex flex-col items-center gap-0.5 text-[11px] font-bold text-white drop-shadow" title="Share Reel">
-                    <span class="flex h-10 w-10 items-center justify-center rounded-full bg-black/55 backdrop-blur hover:bg-black/75">
+                  <button type="button" data-repost-reel="${esc(reel.id)}" class="reel-action-btn flex flex-col items-center gap-1 text-[11px] font-bold ${reposted ? 'text-emerald-400' : 'text-white'} drop-shadow" title="${reposted ? 'Reposted' : 'Repost'}">
+                    <span class="reel-action-orb flex h-11 w-11 items-center justify-center rounded-full ${reposted ? 'border-emerald-400/60 bg-emerald-500/20' : ''}">
+                      <i data-lucide="repeat-2" class="h-5 w-5 ${reposted ? 'text-emerald-400' : ''}"></i>
+                    </span>
+                    <span class="reel-repost-count">${reel.repostedBy.length}</span>
+                  </button>
+                  <button type="button" data-share-reel="${esc(reel.id)}" class="reel-action-btn flex flex-col items-center gap-1 text-[11px] font-bold text-white drop-shadow" title="Share Link">
+                    <span class="reel-action-orb flex h-11 w-11 items-center justify-center rounded-full">
                       <i data-lucide="share-2" class="h-5 w-5"></i>
                     </span>
                     <span>Share</span>
                   </button>
-                  <button type="button" data-save-reel="${esc(reel.id)}" class="flex flex-col items-center gap-0.5 text-[11px] font-bold ${saved ? 'text-amber-300' : 'text-white'} drop-shadow" title="${saved ? 'Saved' : 'Save'}">
-                    <span class="flex h-10 w-10 items-center justify-center rounded-full bg-black/55 backdrop-blur hover:bg-black/75">
+                  <button type="button" data-save-reel="${esc(reel.id)}" class="reel-action-btn flex flex-col items-center gap-1 text-[11px] font-bold ${saved ? 'text-amber-300' : 'text-white'} drop-shadow" title="${saved ? 'Saved' : 'Save'}">
+                    <span class="reel-action-orb flex h-11 w-11 items-center justify-center rounded-full ${saved ? 'border-amber-400/60 bg-amber-500/20' : ''}">
                       <i data-lucide="bookmark" class="h-5 w-5 ${saved ? 'fill-amber-300 text-amber-300' : ''}"></i>
                     </span>
-                    <span>${saved ? 'Saved' : 'Save'}</span>
+                    <span class="reel-save-label">${saved ? 'Saved' : 'Save'}</span>
                   </button>
                   ${isOwnReel ? `
-                    <button type="button" data-pin-reel="${esc(reel.id)}" class="flex flex-col items-center gap-0.5 text-[11px] font-bold ${reel.pinned ? 'text-amber-300' : 'text-white'} drop-shadow" title="${reel.pinned ? 'Unpin from Profile' : 'Pin to Profile'}">
-                      <span class="flex h-10 w-10 items-center justify-center rounded-full bg-black/55 backdrop-blur hover:bg-black/75">
-                        <i data-lucide="${reel.pinned ? 'pin-off' : 'pin'}" class="h-5 w-5 ${reel.pinned ? 'text-amber-300' : ''}"></i>
+                    <button type="button" data-pin-reel="${esc(reel.id)}" class="reel-action-btn flex flex-col items-center gap-1 text-[11px] font-bold ${reel.pinned ? 'text-amber-300' : 'text-white'} drop-shadow" title="${reel.pinned ? 'Unpin from Profile' : 'Pin to Profile'}">
+                      <span class="reel-action-orb flex h-10 w-10 items-center justify-center rounded-full">
+                        <i data-lucide="${reel.pinned ? 'pin-off' : 'pin'}" class="h-4 w-4 ${reel.pinned ? 'text-amber-300' : ''}"></i>
                       </span>
                       <span>${reel.pinned ? 'Pinned' : 'Pin'}</span>
                     </button>
@@ -2376,6 +2665,95 @@
         }
       }
 
+      function getProfilePostsSequence(profileUserId, listKind = 'posts') {
+        const me = getCurrentUser();
+        const profileUser = getUserById(profileUserId);
+        if (!profileUser) return [];
+        if (listKind === 'saved') {
+          return (state.posts || [])
+            .filter((p) => !p.archived && me && p.savedBy.includes(me.id))
+            .map((p) => ({ post: p, repostedByUsername: '' }));
+        }
+        if (listKind === 'archived') {
+          return (state.posts || [])
+            .filter((p) => me && p.authorId === me.id && p.archived)
+            .map((p) => ({ post: p, repostedByUsername: '' }));
+        }
+        if (listKind === 'tagged') {
+          return (state.posts || [])
+            .filter((p) => !p.archived && (
+              p.text.toLowerCase().includes('@' + profileUser.username.toLowerCase()) ||
+              (p.comments && p.comments.some((c) => c.authorId === profileUser.id || c.text.toLowerCase().includes('@' + profileUser.username.toLowerCase())))
+            ))
+            .map((p) => ({ post: p, repostedByUsername: '' }));
+        }
+        const authored = (state.posts || []).filter((p) => p.authorId === profileUser.id && !p.archived);
+        const reposted = (state.posts || []).filter((p) => p.authorId !== profileUser.id && !p.archived && Array.isArray(p.repostedBy) && p.repostedBy.includes(profileUser.id));
+        const merged = [
+          ...authored.map((p) => ({ post: p, repostedByUsername: '' })),
+          ...reposted.map((p) => ({ post: p, repostedByUsername: profileUser.username }))
+        ];
+        merged.sort((a, b) => {
+          const pinDiff = (b.post.pinned && !b.repostedByUsername ? 1 : 0) - (a.post.pinned && !a.repostedByUsername ? 1 : 0);
+          if (pinDiff !== 0) return pinDiff;
+          return parseItemTimestamp(b.post) - parseItemTimestamp(a.post);
+        });
+        return merged;
+      }
+
+      let activeProfileFeedState = { userId: '', listKind: 'posts', postId: '' };
+
+      function openProfilePostSequence(postId, profileUserId, listKind = 'posts', pushHist = true) {
+        const seq = getProfilePostsSequence(profileUserId, listKind);
+        if (!seq.length) { openPostModal(postId, pushHist); return; }
+        activeProfileFeedState = { userId: profileUserId, listKind, postId };
+        const profileUser = getUserById(profileUserId);
+        const titleEl = document.getElementById('profile-feed-modal-title');
+        const subEl = document.getElementById('profile-feed-modal-sub');
+        const listEl = document.getElementById('profile-feed-list');
+        const scrollEl = document.getElementById('profile-feed-scroll');
+        if (titleEl) {
+          const labelMap = { posts: 'Posts', saved: 'Saved Posts', tagged: 'Tagged Posts', archived: 'Archived Posts' };
+          titleEl.textContent = `${profileUser ? '@' + profileUser.username + ' · ' : ''}${labelMap[listKind] || 'Posts'}`;
+        }
+        if (subEl) subEl.textContent = `${seq.length} ${seq.length === 1 ? 'post' : 'posts'} · Swipe down in sequential order`;
+        if (listEl) {
+          listEl.innerHTML = seq.map(({ post, repostedByUsername }) => buildPostCardHTML(post, { repostedByUsername })).join('');
+        }
+        const modal = document.getElementById('profile-feed-modal');
+        if (modal) {
+          modal.classList.remove('hidden');
+          if (pushHist) pushNavHistory();
+        }
+        if (window.lucide) window.lucide.createIcons();
+        if (scrollEl && postId) {
+          requestAnimationFrame(() => {
+            const targetCard = listEl && listEl.querySelector(`[data-post-id="${CSS.escape(postId)}"]`);
+            if (targetCard) {
+              targetCard.scrollIntoView({ behavior: 'auto', block: 'start' });
+            } else {
+              scrollEl.scrollTop = 0;
+            }
+          });
+        }
+      }
+
+      function renderProfileFeedModalIfOpen() {
+        const modal = document.getElementById('profile-feed-modal');
+        if (!modal || modal.classList.contains('hidden') || !activeProfileFeedState.userId) return;
+        const scrollEl = document.getElementById('profile-feed-scroll');
+        const prevScrollTop = scrollEl ? scrollEl.scrollTop : 0;
+        const seq = getProfilePostsSequence(activeProfileFeedState.userId, activeProfileFeedState.listKind);
+        const listEl = document.getElementById('profile-feed-list');
+        if (listEl) {
+          listEl.innerHTML = seq.length
+            ? seq.map(({ post, repostedByUsername }) => buildPostCardHTML(post, { repostedByUsername })).join('')
+            : '<p class="py-10 text-center text-xs text-slate-400">No posts remaining.</p>';
+        }
+        if (window.lucide) window.lucide.createIcons();
+        if (scrollEl) scrollEl.scrollTop = prevScrollTop;
+      }
+
       function renderDashboard() {
         const box = document.getElementById('dashboard-content');
         const me = getCurrentUser();
@@ -2395,13 +2773,13 @@
         }
 
         const profilePosts = state.posts.filter((p) => p.authorId === profileUser.id && !p.archived);
+        const profileFeedSeq = getProfilePostsSequence(profileUser.id, 'posts');
         const archivedPosts = isOwnProfile ? state.posts.filter((p) => p.authorId === me.id && p.archived) : [];
         const profileReels = state.reels.filter((r) => r.authorId === profileUser.id);
         const pinnedItems = [
           ...profilePosts.filter((p) => p.pinned).map((p) => ({ kind: 'post', item: p, pinnedAt: Number(p.pinnedAt || 0) })),
           ...profileReels.filter((r) => r.pinned).map((r) => ({ kind: 'reel', item: r, pinnedAt: Number(r.pinnedAt || 0) }))
         ].sort((a, b) => b.pinnedAt - a.pinnedAt).slice(0, 3);
-        const sortedProfilePosts = [...profilePosts].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
         const sortedProfileReels = [...profileReels].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
         const savedPosts = isOwnProfile ? state.posts.filter((p) => !p.archived && p.savedBy.includes(me.id)) : [];
         const savedReels = isOwnProfile ? state.reels.filter((r) => Array.isArray(r.savedBy) && r.savedBy.includes(me.id)) : [];
@@ -2490,21 +2868,18 @@
                 <button type="button" id="share-profile-btn" class="rounded-xl border border-white/15 bg-[#05070E] py-2 text-xs font-bold text-white transition hover:border-amber-400">Share Profile</button>
               </div>
             ` : `
-              <div class="grid grid-cols-2 gap-2.5">
+              <div class="grid grid-cols-3 gap-2">
                 ${
                   followStatus === 'follow-back'
                     ? `<button type="button" data-follow-user="${esc(profileUser.id)}" class="rounded-xl bg-gradient-to-r from-[#F5B041] to-[#22D3EE] py-2 text-xs font-bold text-slate-950 transition hover:brightness-110">Follow Back</button>`
                     : followStatus === 'follow'
                     ? `<button type="button" data-follow-user="${esc(profileUser.id)}" class="rounded-xl bg-gradient-to-r from-[#22D3EE] to-[#F5B041] py-2 text-xs font-bold text-slate-950 transition hover:brightness-110">Follow</button>`
                     : followStatus === 'mutual'
-                    ? `<button type="button" data-follow-user="${esc(profileUser.id)}" class="rounded-xl border border-emerald-400/40 bg-emerald-400/10 py-2 text-xs font-bold text-emerald-300 transition hover:border-rose-400 hover:text-rose-300">Mutual ✓ (Following)</button>`
+                    ? `<button type="button" data-follow-user="${esc(profileUser.id)}" class="rounded-xl border border-emerald-400/40 bg-emerald-400/10 py-2 text-xs font-bold text-emerald-300 transition hover:border-rose-400 hover:text-rose-300">Mutual ✓</button>`
                     : `<button type="button" data-follow-user="${esc(profileUser.id)}" class="rounded-xl border border-white/15 bg-white/[0.06] py-2 text-xs font-bold text-white transition hover:border-rose-400 hover:text-rose-300">Following ✓</button>`
                 }
-                ${
-                  followStatus === 'mutual'
-                    ? `<button type="button" data-open-dm-with="${esc(profileUser.id)}" class="rounded-xl border border-cyan-400/40 bg-cyan-400/15 py-2 text-xs font-bold text-cyan-200 transition hover:bg-cyan-400 hover:text-slate-950">Message</button>`
-                    : `<button type="button" id="share-profile-btn" class="rounded-xl border border-white/15 bg-[#05070E] py-2 text-xs font-bold text-white transition hover:border-amber-400">Share Profile</button>`
-                }
+                <button type="button" data-open-dm-with="${esc(profileUser.id)}" class="rounded-xl border border-cyan-400/40 bg-cyan-400/15 py-2 text-xs font-bold text-cyan-200 transition hover:bg-cyan-400 hover:text-slate-950">Message</button>
+                <button type="button" id="share-profile-btn" class="rounded-xl border border-white/15 bg-[#05070E] py-2 text-xs font-bold text-white transition hover:border-amber-400">Share</button>
               </div>
               ${
                 followStatus === 'follow-back'
@@ -2574,13 +2949,13 @@
                   }
                   return `
                     <div class="relative aspect-square overflow-hidden rounded-xl border border-amber-400/35 bg-[#080D1C]">
-                      <button type="button" data-open-post="${esc(item.id)}" class="block h-full w-full text-left">
+                      <button type="button" data-open-profile-post="${esc(item.id)}" data-profile-uid="${esc(profileUser.id)}" data-profile-list="posts" class="block h-full w-full text-left">
                         ${item.image
                           ? (/\.(mp4|webm|mov)(\?|$)/i.test(item.image) || item.image.startsWith('data:video/')
                               ? `<video src="${esc(item.image)}" muted playsinline preload="metadata" class="h-full w-full bg-black object-cover"></video>`
                               : `<img src="${esc(item.image)}" alt="Pinned post" class="h-full w-full object-cover" />`)
                           : `<div class="flex h-full w-full items-center justify-center p-2 text-[10.5px] leading-snug text-slate-200 line-clamp-4">${esc(item.text)}</div>`}
-                        <span class="absolute bottom-1.5 left-1.5 rounded-full bg-black/70 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">${esc(item.category)}</span>
+                        <span class="absolute bottom-1.5 left-1.5 rounded-full bg-black/70 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">${esc(item.category)} • ${esc(formatRelativeTime(item, ''))}</span>
                       </button>
                       <span class="pointer-events-none absolute left-1.5 top-1.5 inline-flex items-center gap-0.5 rounded-full bg-amber-400 px-1.5 py-0.5 text-[9px] font-bold text-slate-950">
                         <i data-lucide="pin" class="h-2.5 w-2.5"></i>Pinned
@@ -2610,20 +2985,20 @@
           <div class="space-y-4">
             ${
               state.dashboardTab === 'posts'
-                ? sortedProfilePosts.length ? `
+                ? profileFeedSeq.length ? `
                     <div class="grid grid-cols-3 gap-1.5">
-                      ${sortedProfilePosts.map((p) => `
-                        <div class="group relative aspect-square overflow-hidden rounded-xl border ${p.pinned ? 'border-amber-400/60' : 'border-white/10'} bg-[#080D1C]">
-                          <button type="button" data-open-post="${esc(p.id)}" class="block h-full w-full text-left">
+                      ${profileFeedSeq.map(({ post: p, repostedByUsername }) => `
+                        <div class="group relative aspect-square overflow-hidden rounded-xl border ${p.pinned && !repostedByUsername ? 'border-amber-400/60' : 'border-white/10'} bg-[#080D1C]">
+                          <button type="button" data-open-profile-post="${esc(p.id)}" data-profile-uid="${esc(profileUser.id)}" data-profile-list="posts" class="block h-full w-full text-left">
                             ${p.image
                               ? (/\.(mp4|webm|mov)(\?|$)/i.test(p.image) || p.image.startsWith('data:video/')
                                   ? `<video src="${esc(p.image)}" muted playsinline preload="metadata" class="h-full w-full bg-black object-cover"></video>`
                                   : `<img src="${esc(p.image)}" alt="Post" class="h-full w-full object-cover transition group-hover:scale-105" />`)
                               : `<div class="flex h-full w-full items-center justify-center p-2.5 text-[11px] leading-snug text-slate-200 line-clamp-4">${esc(p.text)}</div>`}
-                            <span class="absolute bottom-1.5 left-1.5 rounded-full bg-black/70 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">${esc(p.category)}</span>
+                            <span class="absolute bottom-1.5 left-1.5 rounded-full bg-black/75 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">${esc(p.category)} • ${esc(formatRelativeTime(p, ''))}</span>
                           </button>
-                          ${p.pinned ? `<span class="pointer-events-none absolute left-1.5 top-1.5 inline-flex items-center gap-0.5 rounded-full bg-amber-400 px-1.5 py-0.5 text-[9px] font-bold text-slate-950"><i data-lucide="pin" class="h-2.5 w-2.5"></i>Pinned</span>` : ''}
-                          ${isOwnProfile ? `
+                          ${repostedByUsername ? `<span class="pointer-events-none absolute left-1.5 top-1.5 inline-flex items-center gap-0.5 rounded-full bg-emerald-500/90 px-1.5 py-0.5 text-[9px] font-bold text-slate-950"><i data-lucide="repeat-2" class="h-2.5 w-2.5"></i>Repost</span>` : (p.pinned ? `<span class="pointer-events-none absolute left-1.5 top-1.5 inline-flex items-center gap-0.5 rounded-full bg-amber-400 px-1.5 py-0.5 text-[9px] font-bold text-slate-950"><i data-lucide="pin" class="h-2.5 w-2.5"></i>Pinned</span>` : '')}
+                          ${isOwnProfile && !repostedByUsername ? `
                             <button type="button" data-pin-post="${esc(p.id)}" class="absolute right-1.5 top-1.5 z-10 rounded-full bg-black/75 p-1.5 ${p.pinned ? 'text-amber-300' : 'text-slate-200'} hover:bg-amber-400 hover:text-slate-950 transition" title="${p.pinned ? 'Unpin Post' : 'Pin Post to Top'}" aria-label="${p.pinned ? 'Unpin Post' : 'Pin Post to Top'}">
                               <i data-lucide="${p.pinned ? 'pin-off' : 'pin'}" class="h-3.5 w-3.5"></i>
                             </button>
@@ -2649,7 +3024,7 @@
                                   : `<div class="flex h-full w-full items-center justify-center bg-gradient-to-b from-slate-900 to-black p-3 text-center text-xs font-semibold text-slate-200">${esc(r.title)}</div>`}
                               <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/70 to-transparent p-2.5">
                                 <p class="truncate text-xs font-bold text-white">${esc(r.title)}</p>
-                                <p class="text-[10px] text-cyan-300">${esc(r.realm)} • ♥ ${(r.likes || []).length} ${r.edited ? '• edited' : ''}</p>
+                                <p class="text-[10px] text-cyan-300">${esc(r.realm)} • ${esc(formatRelativeTime(r, 'Recently'))} • ♥ ${(r.likes || []).length}</p>
                               </div>
                             </button>
                             ${r.pinned ? `<span class="pointer-events-none absolute left-1.5 top-1.5 inline-flex items-center gap-0.5 rounded-full bg-amber-400 px-1.5 py-0.5 text-[9px] font-bold text-slate-950"><i data-lucide="pin" class="h-2.5 w-2.5"></i>Pinned</span>` : ''}
@@ -5156,6 +5531,36 @@
         syncBotComposerActionButtons();
       }
 
+      function refreshVisibleViewsAfterMutation(postIdHint = '', reelIdHint = '') {
+        renderHeader();
+        if (state.mode === 'app' && state.appViewState === 'workspace') {
+          renderSidebarAccount();
+          renderRightRailSuggestions();
+          if (state.appTab === 'feed') renderFeed();
+          if (state.appTab === 'search') renderSearch();
+          if (state.appTab === 'reels') renderReels(true);
+          if (state.appTab === 'dashboard') renderDashboard();
+          if (state.appTab === 'messages') renderMessagesView();
+          if (state.appTab === 'admin') renderAdminPanel();
+        }
+        const postModal = document.getElementById('post-modal');
+        if (postModal && !postModal.classList.contains('hidden')) {
+          const pid = postIdHint || (postModal.querySelector('.comment-form') && postModal.querySelector('.comment-form').dataset.commentPost);
+          if (pid) openPostModal(pid, false);
+        }
+        renderProfileFeedModalIfOpen();
+        const reelCommentsModal = document.getElementById('reel-comments-modal');
+        if (reelCommentsModal && !reelCommentsModal.classList.contains('hidden')) {
+          const rid = reelIdHint || activeReelCommentsId;
+          if (rid) openReelCommentsModal(rid, false);
+        }
+        const followListModal = document.getElementById('follow-list-modal');
+        if (followListModal && !followListModal.classList.contains('hidden') && activeFollowListState.userId) {
+          renderFollowListModalBody();
+        }
+        if (window.lucide && typeof window.lucide.createIcons === 'function') window.lucide.createIcons();
+      }
+
       function renderAll() {
         renderHeader();
         if (PAGE_KIND !== 'home') {
@@ -5174,8 +5579,10 @@
           if (state.appTab === 'search') renderSearch();
           if (state.appTab === 'reels') renderReels(true);
           if (state.appTab === 'dashboard') renderDashboard();
+          if (state.appTab === 'messages') renderMessagesView();
           if (state.appTab === 'admin') renderAdminPanel();
         }
+        if (typeof updateAppDownloadBanner === 'function') updateAppDownloadBanner();
         if (window.lucide && typeof window.lucide.createIcons === 'function') window.lucide.createIcons();
       }
 
@@ -5288,44 +5695,213 @@
         pushNavHistory();
       }
 
-      function openDmsModal(partnerId) {
-        const me = requireAuth('open Mutual Direct Messages');
-        if (!me) return;
-        const mutuals = state.users.filter((u) => u.id !== me.id && getFollowStatus(u.id) === 'mutual');
-        if (partnerId && mutuals.some((m) => m.id === partnerId)) state.activeDmPartnerId = partnerId;
-        else if (!mutuals.some((m) => m.id === state.activeDmPartnerId)) state.activeDmPartnerId = mutuals[0] ? mutuals[0].id : null;
+      function getRecentChatPartners(me) {
+        if (!me) return [];
+        const partnerMap = new Map();
+        Object.entries(state.dms || {}).forEach(([dmKey, msgs]) => {
+          const parts = String(dmKey || '').split('::');
+          if (!parts.includes(me.id)) return;
+          const peerId = parts.find((id) => id !== me.id);
+          if (!peerId) return;
+          const user = getUserById(peerId);
+          if (!user) return;
+          const list = Array.isArray(msgs) ? msgs : [];
+          const lastMsg = list.length ? list[list.length - 1] : null;
+          partnerMap.set(peerId, {
+            user,
+            lastMsg,
+            msgCount: list.length,
+            isMutual: getFollowStatus(peerId) === 'mutual'
+          });
+        });
+        // Also include mutual followers who don't have messages yet at the bottom of recent chats
+        (state.users || []).forEach((u) => {
+          if (!u || u.id === me.id || state.blockedUsers.includes(u.id)) return;
+          if (!partnerMap.has(u.id) && getFollowStatus(u.id) === 'mutual') {
+            partnerMap.set(u.id, { user: u, lastMsg: null, msgCount: 0, isMutual: true });
+          }
+        });
+        return Array.from(partnerMap.values()).sort((a, b) => {
+          if (a.lastMsg && !b.lastMsg) return -1;
+          if (!a.lastMsg && b.lastMsg) return 1;
+          return b.msgCount - a.msgCount;
+        });
+      }
 
-        const body = document.getElementById('dms-body');
-        if (!mutuals.length) {
-          body.innerHTML = `<div class="rounded-2xl bg-[#05070E] p-6 text-center text-xs text-slate-400">You have no mutual followers yet. Follow back someone who follows you to unlock Direct Messages!</div>`;
-        } else {
-          const active = getUserById(state.activeDmPartnerId) || mutuals[0];
-          const key = [me.id, active.id].sort().join('::');
-          const msgs = state.dms[key] || [];
-          body.innerHTML = `
-            <div class="flex flex-wrap gap-1.5">
-              ${mutuals.map((m) => `<button type="button" data-select-dm="${esc(m.id)}" class="rounded-full px-3 py-1 text-xs font-bold ${m.id === active.id ? 'bg-cyan-400 text-slate-950' : 'border border-white/10 text-slate-300'}">@${esc(m.username)}</button>`).join('')}
-            </div>
-            <div class="rounded-2xl bg-[#05070E] p-3.5 space-y-2 max-h-60 overflow-y-auto">
-              ${msgs.length ? msgs.map((m) => `
-                <div class="flex ${m.fromId === me.id ? 'justify-end' : 'justify-start'}">
-                  <div class="max-w-[80%] rounded-2xl px-3 py-2 text-xs ${m.fromId === me.id ? 'bg-amber-400/20 text-amber-100' : 'bg-white/10 text-slate-200'}">
-                    <p>${esc(m.text)}</p>
-                    <p class="mt-0.5 text-[9px] text-slate-400">${esc(m.time)}</p>
+      function renderMessagesView() {
+        const box = document.getElementById('messages-view-content');
+        if (!box) return;
+        const me = getCurrentUser();
+        if (!me) {
+          box.innerHTML = `<div class="surface rounded-3xl p-8 text-center space-y-3"><h2 class="font-display text-xl font-bold text-white">Messages</h2><p class="text-xs text-slate-400">Log in to search usernames and chat directly with members.</p><button type="button" data-web-page="signin" class="rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-5 py-2 text-xs font-bold text-slate-950">Login / Register</button></div>`;
+          return;
+        }
+
+        const q = String(state.messagesSearchQuery || '').trim().toLowerCase().replace(/^@+/, '');
+        const recentEntries = getRecentChatPartners(me);
+        const recentIds = new Set(recentEntries.map((e) => e.user.id));
+
+        const filteredRecent = q
+          ? recentEntries.filter((e) => e.user.username.toLowerCase().includes(q) || e.user.name.toLowerCase().includes(q))
+          : recentEntries;
+
+        const searchOtherUsers = q
+          ? (state.users || []).filter((u) => {
+              if (!u || u.id === me.id || state.blockedUsers.includes(u.id) || recentIds.has(u.id)) return false;
+              return u.username.toLowerCase().includes(q) || u.name.toLowerCase().includes(q);
+            })
+          : [];
+
+        const suggestedPeople = !q && recentEntries.length < 4
+          ? (state.users || []).filter((u) => u && u.id !== me.id && !state.blockedUsers.includes(u.id) && !recentIds.has(u.id)).slice(0, 6)
+          : [];
+
+        let activePartner = state.activeDmPartnerId ? getUserById(state.activeDmPartnerId) : null;
+        if (activePartner && activePartner.id === me.id) activePartner = null;
+        if (!activePartner && recentEntries.length) activePartner = recentEntries[0].user;
+
+        const dmKey = activePartner ? [me.id, activePartner.id].sort().join('::') : '';
+        const activeMsgs = dmKey ? (state.dms[dmKey] || []) : [];
+        const showChatOnMobile = Boolean(state.messagesMobileChatOpen && activePartner);
+
+        const renderPartnerRow = ({ user, lastMsg }, labelFallback = 'Tap to chat') => {
+          const isSelected = activePartner && activePartner.id === user.id;
+          const preview = lastMsg
+            ? `${lastMsg.fromId === me.id ? 'You: ' : ''}${lastMsg.text}`
+            : labelFallback;
+          const timeLabel = lastMsg ? (lastMsg.time || '') : '';
+          return `
+            <button type="button" data-select-dm="${esc(user.id)}" class="flex w-full items-center gap-3 rounded-2xl border p-2.5 text-left transition ${isSelected ? 'border-cyan-400/50 bg-cyan-400/10' : 'border-transparent hover:border-white/10 hover:bg-white/[0.04]'}">
+              ${renderAvatarHTML(user, 'h-11 w-11 text-xs')}
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center justify-between gap-1.5">
+                  <p class="flex items-center gap-1 truncate text-xs font-bold text-white">${esc(user.name)} ${renderUserBadgeHTML(user, true)}</p>
+                  ${timeLabel ? `<span class="shrink-0 text-[10px] text-slate-400">${esc(timeLabel)}</span>` : ''}
+                </div>
+                <p class="truncate text-[11px] font-semibold text-cyan-300">@${esc(user.username)}</p>
+                <p class="truncate text-[11px] text-slate-400">${esc(preview)}</p>
+              </div>
+            </button>
+          `;
+        };
+
+        box.innerHTML = `
+          <div class="surface messages-shell flex overflow-hidden rounded-3xl">
+            <!-- Left Pane: Search Username + Recent Chats -->
+            <div class="${showChatOnMobile ? 'hidden lg:flex' : 'flex'} w-full lg:w-[320px] xl:w-[350px] shrink-0 flex-col border-r border-white/10">
+              <div class="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
+                <div class="flex items-center gap-2 min-w-0">
+                  <button type="button" data-app-tab="feed" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-[#05070E] text-slate-200 hover:border-cyan-400" title="Back to Home">
+                    <i data-lucide="arrow-left" class="h-4 w-4"></i>
+                  </button>
+                  <div class="min-w-0">
+                    <h2 class="font-display truncate text-base font-bold text-white">Messages</h2>
+                    <p class="truncate text-[11px] text-slate-400">@${esc(me.username)}</p>
                   </div>
                 </div>
-              `).join('') : `<p class="text-center text-xs text-slate-500 py-4">Start a mutual conversation with @${esc(active.username)}.</p>`}
+              </div>
+              <div class="p-3 border-b border-white/10">
+                <div class="relative">
+                  <i data-lucide="search" class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"></i>
+                  <input id="messages-user-search" type="search" value="${esc(state.messagesSearchQuery || '')}" autocomplete="off" aria-autocomplete="none" placeholder="Search username or name..." class="w-full rounded-full border border-white/10 bg-[#05070E] py-2 pl-9 pr-3 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
+                </div>
+              </div>
+              <div class="flex-1 overflow-y-auto p-2.5 space-y-1.5">
+                ${filteredRecent.length ? `
+                  <p class="px-2 pt-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Recent Chats</p>
+                  ${filteredRecent.map((entry) => renderPartnerRow(entry, 'Mutual • Tap to start chatting')).join('')}
+                ` : (!q ? `<p class="px-3 py-6 text-center text-xs text-slate-400">No recent conversations yet. Search a username above to start chatting!</p>` : '')}
+                ${searchOtherUsers.length ? `
+                  <p class="px-2 pt-2 text-[10px] font-bold uppercase tracking-wider text-cyan-300">Users Matching "${esc(state.messagesSearchQuery)}"</p>
+                  ${searchOtherUsers.map((u) => renderPartnerRow({ user: u, lastMsg: null }, 'Start a new conversation')).join('')}
+                ` : ''}
+                ${suggestedPeople.length ? `
+                  <p class="px-2 pt-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">People on Spici</p>
+                  ${suggestedPeople.map((u) => renderPartnerRow({ user: u, lastMsg: null }, 'Tap to message')).join('')}
+                ` : ''}
+                ${q && !filteredRecent.length && !searchOtherUsers.length ? `
+                  <p class="px-3 py-8 text-center text-xs text-slate-400">No users found for "${esc(state.messagesSearchQuery)}".</p>
+                ` : ''}
+              </div>
             </div>
-            <form id="dm-send-form" data-dm-key="${esc(key)}" autocomplete="off" class="flex gap-2">
-              <input id="dm-input" type="text" required autocomplete="off" aria-autocomplete="none" placeholder="Message @${esc(active.username)}..." class="flex-1 rounded-full border border-white/10 bg-[#05070E] px-3.5 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none" />
-              <button type="submit" class="rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-4 py-2 text-xs font-bold text-slate-950">Send</button>
-            </form>
-          `;
+
+            <!-- Right Pane: Active Individual Conversation -->
+            <div class="${showChatOnMobile ? 'flex' : 'hidden lg:flex'} flex-1 min-w-0 flex-col bg-black/10">
+              ${activePartner ? `
+                <div class="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <button type="button" id="messages-back-to-list-btn" class="lg:hidden inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-[#05070E] text-slate-200" aria-label="Back to recent chats">
+                      <i data-lucide="arrow-left" class="h-4 w-4"></i>
+                    </button>
+                    <button type="button" data-open-member="${esc(activePartner.id)}" class="flex items-center gap-2.5 min-w-0 text-left">
+                      ${renderAvatarHTML(activePartner, 'h-9 w-9 text-xs')}
+                      <div class="min-w-0">
+                        <p class="flex items-center gap-1 truncate text-xs font-bold text-white hover:text-amber-300">${esc(activePartner.name)} ${renderUserBadgeHTML(activePartner, true)}</p>
+                        <p class="truncate text-[11px] text-cyan-300">@${esc(activePartner.username)}</p>
+                      </div>
+                    </button>
+                  </div>
+                  <button type="button" data-open-member="${esc(activePartner.id)}" class="shrink-0 rounded-full border border-white/15 bg-[#05070E] px-3 py-1 text-[11px] font-semibold text-slate-200 hover:border-cyan-400">View Profile</button>
+                </div>
+                <div id="messages-thread-scroll" class="flex-1 overflow-y-auto p-4 space-y-2.5">
+                  ${activeMsgs.length ? activeMsgs.map((m) => `
+                    <div class="flex ${m.fromId === me.id ? 'justify-end' : 'justify-start'}">
+                      <div class="max-w-[78%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed ${m.fromId === me.id ? 'bg-gradient-to-r from-[#F5B041]/25 to-[#22D3EE]/25 border border-cyan-400/25 text-white' : 'surface-subtle text-slate-200'}">
+                        <p class="whitespace-pre-wrap break-words">${esc(m.text)}</p>
+                        <p class="mt-1 text-[9.5px] text-slate-400 text-right">${esc(m.time || 'Just now')}</p>
+                      </div>
+                    </div>
+                  `).join('') : `
+                    <div class="flex h-full flex-col items-center justify-center text-center space-y-2 py-8">
+                      ${renderAvatarHTML(activePartner, 'h-14 w-14 text-base')}
+                      <p class="text-xs font-bold text-white">${esc(activePartner.name)}</p>
+                      <p class="text-[11px] text-cyan-300">@${esc(activePartner.username)}</p>
+                      <p class="text-xs text-slate-400 max-w-xs">Say hello to start your conversation with @${esc(activePartner.username)}.</p>
+                    </div>
+                  `}
+                </div>
+                <form id="messages-send-form" data-peer-id="${esc(activePartner.id)}" data-dm-key="${esc(dmKey)}" autocomplete="off" class="flex items-center gap-2 border-t border-white/10 p-3">
+                  <input id="messages-chat-input" type="text" required autocomplete="off" aria-autocomplete="none" placeholder="Message @${esc(activePartner.username)}..." class="min-w-0 flex-1 rounded-full border border-white/10 bg-[#05070E] px-4 py-2 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
+                  <button type="submit" class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-4 py-2 text-xs font-bold text-slate-950 hover:brightness-110">
+                    <i data-lucide="send" class="h-3.5 w-3.5"></i>
+                    <span>Send</span>
+                  </button>
+                </form>
+              ` : `
+                <div class="flex flex-1 flex-col items-center justify-center p-8 text-center space-y-2">
+                  <span class="flex h-12 w-12 items-center justify-center rounded-full bg-cyan-400/15 text-cyan-300"><i data-lucide="mail" class="h-6 w-6"></i></span>
+                  <h3 class="font-display text-base font-bold text-white">Your Messages</h3>
+                  <p class="text-xs text-slate-400 max-w-xs">Search a username or select a recent chat on the left to open your conversation.</p>
+                </div>
+              `}
+            </div>
+          </div>
+        `;
+        const threadEl = document.getElementById('messages-thread-scroll');
+        if (threadEl) threadEl.scrollTop = threadEl.scrollHeight;
+      }
+
+      function openMessagesPage(partnerId = null, openMobileChat = false) {
+        const me = requireAuth('open Messages');
+        if (!me) return;
+        closeAllAppModals();
+        if (partnerId) {
+          state.activeDmPartnerId = partnerId;
+          state.messagesMobileChatOpen = true;
+        } else {
+          state.messagesMobileChatOpen = Boolean(openMobileChat);
         }
-        const dmsModalEl = document.getElementById('dms-modal');
-        const wasHidden = dmsModalEl && dmsModalEl.classList.contains('hidden');
-        if (dmsModalEl) dmsModalEl.classList.remove('hidden');
-        if (wasHidden) pushNavHistory();
+        state.mode = 'app';
+        state.appViewState = 'workspace';
+        state.appTab = 'messages';
+        saveState();
+        pushNavHistory();
+        renderAll();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+
+      function openDmsModal(partnerId) {
+        openMessagesPage(partnerId || null, Boolean(partnerId));
       }
 
       function openPolicyModal(kind) {
@@ -5946,13 +6522,35 @@
         if (openBlogBtn) { openBlogModal(openBlogBtn.dataset.openBlog); return; }
 
         const openMemberBtn = t.closest('[data-open-member]');
-        if (openMemberBtn) { closeModal('notifications-modal'); openMemberProfile(openMemberBtn.dataset.openMember); return; }
+        if (openMemberBtn) { closeAllAppModals(); openMemberProfile(openMemberBtn.dataset.openMember); return; }
 
         const openDmWith = t.closest('[data-open-dm-with]');
-        if (openDmWith) { closeModal('member-profile-modal'); openDmsModal(openDmWith.dataset.openDmWith); return; }
+        if (openDmWith) { openMessagesPage(openDmWith.dataset.openDmWith, true); return; }
 
         const selectDm = t.closest('[data-select-dm]');
-        if (selectDm) { openDmsModal(selectDm.dataset.selectDm); return; }
+        if (selectDm) {
+          state.activeDmPartnerId = selectDm.dataset.selectDm;
+          state.messagesMobileChatOpen = true;
+          state.mode = 'app';
+          state.appViewState = 'workspace';
+          state.appTab = 'messages';
+          saveState();
+          pushNavHistory();
+          renderHeader();
+          renderMessagesView();
+          if (window.lucide) window.lucide.createIcons();
+          const chatInp = document.getElementById('messages-chat-input');
+          if (chatInp && window.innerWidth >= 1024) chatInp.focus();
+          return;
+        }
+        if (t.closest('#messages-back-to-list-btn')) {
+          state.messagesMobileChatOpen = false;
+          saveState();
+          renderHeader();
+          renderMessagesView();
+          if (window.lucide) window.lucide.createIcons();
+          return;
+        }
 
         const followBtn = t.closest('[data-follow-user]');
         if (followBtn) { toggleFollow(followBtn.dataset.followUser); return; }
@@ -5977,20 +6575,60 @@
         const dashTabBtn = t.closest('[data-dash-tab]');
         if (dashTabBtn) { state.dashboardTab = dashTabBtn.dataset.dashTab; pushNavHistory(); renderDashboard(); if (window.lucide) window.lucide.createIcons(); return; }
 
-        // Thoughtful Reactions
+        // Thoughtful Reactions (Optimistic Instant Update)
         const reactBtn = t.closest('[data-react-post]');
         if (reactBtn) {
           const me = requireAuth('react to posts'); if (!me) return;
           const postId = reactBtn.dataset.reactPost;
           const rType = reactBtn.dataset.reactType;
-          try {
-            const data = await spiciApi(`/api/posts/${encodeURIComponent(postId)}/react`, { method: 'POST', body: { type: rType } });
-            applyServerSnapshot(data.state);
-            saveState(); renderAll();
-            if (!document.getElementById('post-modal').classList.contains('hidden')) openPostModal(postId, false);
-          } catch (err) {
-            showToast(err.message || 'Could not react.', 'error');
-          }
+          const post = state.posts.find((x) => x.id === postId);
+          if (!post) return;
+          if (!post.reactions) post.reactions = { resonates: [], insightful: [], curious: [] };
+          const prevList = [...(post.reactions[rType] || [])];
+          const had = prevList.includes(me.id);
+          post.reactions[rType] = had ? prevList.filter((id) => id !== me.id) : [...prevList, me.id];
+          saveState();
+          refreshVisibleViewsAfterMutation(postId);
+          spiciApi(`/api/posts/${encodeURIComponent(postId)}/react`, { method: 'POST', body: { type: rType } })
+            .then((data) => {
+              applyServerSnapshot(data.state);
+              saveState();
+              refreshVisibleViewsAfterMutation(postId);
+            })
+            .catch((err) => {
+              post.reactions[rType] = prevList;
+              saveState();
+              refreshVisibleViewsAfterMutation(postId);
+              showToast(err.message || 'Could not react.', 'error');
+            });
+          return;
+        }
+
+        const repostPostBtn = t.closest('[data-repost-post]');
+        if (repostPostBtn) {
+          const me = requireAuth('repost'); if (!me) return;
+          const postId = repostPostBtn.dataset.repostPost;
+          const post = state.posts.find((x) => x.id === postId);
+          if (!post) return;
+          if (!Array.isArray(post.repostedBy)) post.repostedBy = [];
+          const prevReposted = [...post.repostedBy];
+          const had = prevReposted.includes(me.id);
+          post.repostedBy = had ? prevReposted.filter((id) => id !== me.id) : [...prevReposted, me.id];
+          saveState();
+          showToast(had ? 'Removed repost' : 'Reposted!');
+          refreshVisibleViewsAfterMutation(postId);
+          spiciApi(`/api/posts/${encodeURIComponent(postId)}/repost`, { method: 'POST' })
+            .then((data) => {
+              applyServerSnapshot(data.state);
+              saveState();
+              refreshVisibleViewsAfterMutation(postId);
+            })
+            .catch((err) => {
+              post.repostedBy = prevReposted;
+              saveState();
+              refreshVisibleViewsAfterMutation(postId);
+              showToast(err.message || 'Could not repost.', 'error');
+            });
           return;
         }
 
@@ -6015,6 +6653,7 @@
         // Edit Post
         const editPostBtn = t.closest('[data-edit-post]');
         if (editPostBtn) {
+          const det = editPostBtn.closest('details'); if (det) det.removeAttribute('open');
           const p = state.posts.find((x) => x.id === editPostBtn.dataset.editPost); if (!p) return;
           document.getElementById('edit-post-id').value = p.id;
           document.getElementById('edit-post-text').value = p.text;
@@ -6083,10 +6722,14 @@
         }
         const delDraft = t.closest('[data-delete-draft]');
         if (delDraft) {
-          try {
-            const data = await spiciApi(`/api/drafts/${encodeURIComponent(delDraft.dataset.deleteDraft)}`, { method: 'DELETE' });
-            applyServerSnapshot(data.state); saveState(); renderDashboard();
-          } catch (err) { showToast(err.message || 'Could not delete draft.', 'error'); }
+          const did = delDraft.dataset.deleteDraft;
+          const prevDrafts = [...(state.drafts || [])];
+          state.drafts = prevDrafts.filter((d) => d.id !== did);
+          saveState(); showToast('Draft deleted'); renderDashboard();
+          if (window.lucide) window.lucide.createIcons();
+          spiciApi(`/api/drafts/${encodeURIComponent(did)}`, { method: 'DELETE' })
+            .then((data) => { applyServerSnapshot(data.state); saveState(); renderDashboard(); if (window.lucide) window.lucide.createIcons(); })
+            .catch((err) => { state.drafts = prevDrafts; saveState(); renderDashboard(); showToast(err.message || 'Could not delete draft.', 'error'); });
           return;
         }
 
@@ -6096,11 +6739,28 @@
         const savePostBtn = t.closest('[data-save-post]');
         if (savePostBtn) {
           const me = requireAuth('save posts'); if (!me) return;
-          try {
-            const data = await spiciApi(`/api/posts/${encodeURIComponent(savePostBtn.dataset.savePost)}/save`, { method: 'POST' });
-            applyServerSnapshot(data.state);
-            saveState(); showToast(data.saved ? 'Saved to Dashboard' : 'Removed from Saved'); renderAll();
-          } catch (err) { showToast(err.message || 'Failed to save post.', 'error'); }
+          const pid = savePostBtn.dataset.savePost;
+          const post = state.posts.find((x) => x.id === pid);
+          if (!post) return;
+          if (!Array.isArray(post.savedBy)) post.savedBy = [];
+          const prevSaved = [...post.savedBy];
+          const had = prevSaved.includes(me.id);
+          post.savedBy = had ? prevSaved.filter((id) => id !== me.id) : [...prevSaved, me.id];
+          saveState();
+          showToast(!had ? 'Saved to Dashboard' : 'Removed from Saved');
+          refreshVisibleViewsAfterMutation(pid);
+          spiciApi(`/api/posts/${encodeURIComponent(pid)}/save`, { method: 'POST' })
+            .then((data) => {
+              applyServerSnapshot(data.state);
+              saveState();
+              refreshVisibleViewsAfterMutation(pid);
+            })
+            .catch((err) => {
+              post.savedBy = prevSaved;
+              saveState();
+              refreshVisibleViewsAfterMutation(pid);
+              showToast(err.message || 'Failed to save post.', 'error');
+            });
           return;
         }
 
@@ -6117,69 +6777,200 @@
         const pinPostBtn = t.closest('[data-pin-post]');
         if (pinPostBtn) {
           const me = requireAuth('pin posts'); if (!me) return;
+          const det = pinPostBtn.closest('details'); if (det) det.removeAttribute('open');
           const pid = pinPostBtn.dataset.pinPost;
-          try {
-            const data = await spiciApi(`/api/posts/${encodeURIComponent(pid)}/pin`, { method: 'POST' });
-            applyServerSnapshot(data.state); saveState();
-            showToast(data.pinned ? 'Pinned post to top of Profile!' : 'Unpinned post from Profile');
-            renderAll();
-            if (!document.getElementById('post-modal').classList.contains('hidden')) openPostModal(pid, false);
-          } catch (err) { showToast(err.message || 'Could not update pin status.', 'error'); }
+          const post = state.posts.find((x) => x.id === pid);
+          const prevPinned = post ? Boolean(post.pinned) : false;
+          if (post) { post.pinned = !prevPinned; post.pinnedAt = post.pinned ? Date.now() : 0; }
+          saveState();
+          refreshVisibleViewsAfterMutation(pid);
+          spiciApi(`/api/posts/${encodeURIComponent(pid)}/pin`, { method: 'POST' })
+            .then((data) => {
+              applyServerSnapshot(data.state); saveState();
+              showToast(data.pinned ? 'Pinned post to top of Profile!' : 'Unpinned post from Profile');
+              refreshVisibleViewsAfterMutation(pid);
+            })
+            .catch((err) => {
+              if (post) { post.pinned = prevPinned; }
+              saveState();
+              refreshVisibleViewsAfterMutation(pid);
+              showToast(err.message || 'Could not update pin status.', 'error');
+            });
           return;
         }
 
         const archivePostBtn = t.closest('[data-archive-post]');
         if (archivePostBtn) {
+          const det = archivePostBtn.closest('details'); if (det) det.removeAttribute('open');
           const pid = archivePostBtn.dataset.archivePost;
-          try {
-            const data = await spiciApi(`/api/posts/${encodeURIComponent(pid)}/archive`, { method: 'POST' });
-            applyServerSnapshot(data.state); saveState();
-            showToast(data.archived ? 'Post archived to your Profile!' : 'Post unarchived and restored!');
-            renderAll();
-            if (!document.getElementById('post-modal').classList.contains('hidden')) openPostModal(pid, false);
-          } catch (err) { showToast(err.message || 'Failed to update archive status.', 'error'); }
+          const post = state.posts.find((x) => x.id === pid);
+          const prevArchived = post ? Boolean(post.archived) : false;
+          if (post) { post.archived = !prevArchived; if (post.archived) post.pinned = false; }
+          saveState();
+          showToast(post && post.archived ? 'Post archived to your Profile!' : 'Post unarchived and restored!');
+          refreshVisibleViewsAfterMutation(pid);
+          spiciApi(`/api/posts/${encodeURIComponent(pid)}/archive`, { method: 'POST' })
+            .then((data) => {
+              applyServerSnapshot(data.state); saveState();
+              refreshVisibleViewsAfterMutation(pid);
+            })
+            .catch((err) => {
+              if (post) post.archived = prevArchived;
+              saveState();
+              refreshVisibleViewsAfterMutation(pid);
+              showToast(err.message || 'Failed to update archive status.', 'error');
+            });
           return;
         }
 
         const delPostBtn = t.closest('[data-delete-post]');
         if (delPostBtn) {
+          const det = delPostBtn.closest('details'); if (det) det.removeAttribute('open');
           const pid = delPostBtn.dataset.deletePost;
-          try {
-            const data = await spiciApi(`/api/posts/${encodeURIComponent(pid)}`, { method: 'DELETE' });
-            applyServerSnapshot(data.state); saveState(); closeModal('post-modal'); showToast('Post deleted'); renderAll();
-          } catch (err) { showToast(err.message || 'Failed to delete post.', 'error'); }
+          const prevPosts = [...(state.posts || [])];
+          state.posts = prevPosts.filter((x) => x.id !== pid);
+          saveState();
+          closeModal('post-modal');
+          showToast('Post deleted');
+          refreshVisibleViewsAfterMutation();
+          spiciApi(`/api/posts/${encodeURIComponent(pid)}`, { method: 'DELETE' })
+            .then((data) => {
+              applyServerSnapshot(data.state); saveState();
+              refreshVisibleViewsAfterMutation();
+            })
+            .catch((err) => {
+              state.posts = prevPosts;
+              saveState();
+              refreshVisibleViewsAfterMutation();
+              showToast(err.message || 'Failed to delete post.', 'error');
+            });
+          return;
+        }
+
+        const openProfilePostBtn = t.closest('[data-open-profile-post]');
+        if (openProfilePostBtn) {
+          openProfilePostSequence(
+            openProfilePostBtn.dataset.openProfilePost,
+            openProfilePostBtn.dataset.profileUid,
+            openProfilePostBtn.dataset.profileList || 'posts'
+          );
           return;
         }
 
         const openPostBtn = t.closest('[data-open-post]');
         if (openPostBtn) { openPostModal(openPostBtn.dataset.openPost); return; }
 
+        const likeCommentBtn = t.closest('[data-like-comment]');
+        if (likeCommentBtn) {
+          const me = requireAuth('like comments'); if (!me) return;
+          const cid = likeCommentBtn.dataset.likeComment;
+          const replyId = likeCommentBtn.dataset.replyId || '';
+          const targetType = likeCommentBtn.dataset.commentTargetType;
+          const targetId = likeCommentBtn.dataset.commentTargetId;
+          const list = targetType === 'reel' ? (state.reels || []) : (state.posts || []);
+          const item = list.find((x) => x.id === targetId);
+          if (!item) return;
+          const comment = (item.comments || []).find((c) => c && c.id === cid);
+          if (!comment) return;
+          let targetObj = comment;
+          if (replyId) {
+            targetObj = (comment.replies || []).find((r) => r && r.id === replyId);
+            if (!targetObj) return;
+          }
+          const prevLikes = Array.isArray(targetObj.likes) ? [...targetObj.likes] : [];
+          const had = prevLikes.includes(me.id);
+          targetObj.likes = had ? prevLikes.filter((id) => id !== me.id) : [...prevLikes, me.id];
+          saveState();
+          refreshVisibleViewsAfterMutation(targetType === 'post' ? targetId : '', targetType === 'reel' ? targetId : '');
+          const url = targetType === 'reel'
+            ? `/api/reels/${encodeURIComponent(targetId)}/comments/${encodeURIComponent(cid)}/like`
+            : `/api/posts/${encodeURIComponent(targetId)}/comments/${encodeURIComponent(cid)}/like`;
+          spiciApi(url, { method: 'POST', body: { replyId } })
+            .then((data) => {
+              applyServerSnapshot(data.state);
+              saveState();
+              refreshVisibleViewsAfterMutation(targetType === 'post' ? targetId : '', targetType === 'reel' ? targetId : '');
+            })
+            .catch((err) => {
+              targetObj.likes = prevLikes;
+              saveState();
+              refreshVisibleViewsAfterMutation(targetType === 'post' ? targetId : '', targetType === 'reel' ? targetId : '');
+              showToast(err.message || 'Could not like comment.', 'error');
+            });
+          return;
+        }
+
+        const replyCommentBtn = t.closest('[data-reply-comment]');
+        if (replyCommentBtn) {
+          const me = requireAuth('reply to comments'); if (!me) return;
+          const cid = replyCommentBtn.dataset.replyComment;
+          const uname = replyCommentBtn.dataset.replyUsername || 'member';
+          const targetType = replyCommentBtn.dataset.commentTargetType;
+          const targetId = replyCommentBtn.dataset.commentTargetId;
+          setReplyTarget(targetType, targetId, cid, uname);
+          refreshVisibleViewsAfterMutation(targetType === 'post' ? targetId : '', targetType === 'reel' ? targetId : '');
+          setTimeout(() => {
+            const inp = targetType === 'reel'
+              ? document.getElementById('reel-comments-modal-input')
+              : (document.querySelector(`#profile-feed-modal:not(.hidden) .comment-form[data-comment-post="${CSS.escape(targetId)}"] input`)
+                || document.querySelector(`#post-modal:not(.hidden) .comment-form[data-comment-post="${CSS.escape(targetId)}"] input`)
+                || document.querySelector(`.comment-form[data-comment-post="${CSS.escape(targetId)}"] input`));
+            if (inp) { inp.focus(); inp.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+          }, 20);
+          return;
+        }
+
+        const cancelReplyBtn = t.closest('[data-cancel-reply]');
+        if (cancelReplyBtn) {
+          const [targetType, targetId] = String(cancelReplyBtn.dataset.cancelReply || '').split(':');
+          if (targetType && targetId) {
+            clearReplyTarget(targetType, targetId);
+            refreshVisibleViewsAfterMutation(targetType === 'post' ? targetId : '', targetType === 'reel' ? targetId : '');
+          }
+          return;
+        }
+
         const delCommentBtn = t.closest('[data-delete-comment]');
         if (delCommentBtn) {
           const me = requireAuth('delete comments'); if (!me) return;
           const cid = delCommentBtn.dataset.deleteComment;
+          const replyId = delCommentBtn.dataset.replyId || '';
           const targetType = delCommentBtn.dataset.commentTargetType;
           const targetId = delCommentBtn.dataset.commentTargetId;
           const routeMap = {
-            post: `/api/posts/${encodeURIComponent(targetId)}/comments/${encodeURIComponent(cid)}`,
-            reel: `/api/reels/${encodeURIComponent(targetId)}/comments/${encodeURIComponent(cid)}`
+            post: `/api/posts/${encodeURIComponent(targetId)}/comments/${encodeURIComponent(cid)}${replyId ? `?replyId=${encodeURIComponent(replyId)}` : ''}`,
+            reel: `/api/reels/${encodeURIComponent(targetId)}/comments/${encodeURIComponent(cid)}${replyId ? `?replyId=${encodeURIComponent(replyId)}` : ''}`
           };
           const url = routeMap[targetType];
           if (!url) return;
-          try {
-            const data = await spiciApi(url, { method: 'DELETE' });
-            applyServerSnapshot(data.state);
-            saveState();
-            showToast('Comment deleted');
-            renderAll();
-            if (targetType === 'post' && !document.getElementById('post-modal').classList.contains('hidden')) {
-              openPostModal(targetId, false);
-            } else if (targetType === 'reel' && !document.getElementById('reel-comments-modal').classList.contains('hidden')) {
-              openReelCommentsModal(targetId, false);
+          const list = targetType === 'reel' ? (state.reels || []) : (state.posts || []);
+          const item = list.find((x) => x.id === targetId);
+          const prevComments = item ? structuredClone(item.comments || []) : null;
+          if (item) {
+            if (replyId) {
+              const parentC = (item.comments || []).find((c) => c && c.id === cid);
+              if (parentC && Array.isArray(parentC.replies)) {
+                parentC.replies = parentC.replies.filter((r) => r && r.id !== replyId);
+              }
+            } else {
+              item.comments = (item.comments || []).filter((c) => c && c.id !== cid);
             }
-          } catch (err) {
-            showToast(err.message || 'Could not delete comment.', 'error');
           }
+          saveState();
+          showToast(replyId ? 'Reply deleted' : 'Comment deleted');
+          refreshVisibleViewsAfterMutation(targetType === 'post' ? targetId : '', targetType === 'reel' ? targetId : '');
+          spiciApi(url, { method: 'DELETE' })
+            .then((data) => {
+              applyServerSnapshot(data.state);
+              saveState();
+              refreshVisibleViewsAfterMutation(targetType === 'post' ? targetId : '', targetType === 'reel' ? targetId : '');
+            })
+            .catch((err) => {
+              if (item && prevComments) item.comments = prevComments;
+              saveState();
+              refreshVisibleViewsAfterMutation(targetType === 'post' ? targetId : '', targetType === 'reel' ? targetId : '');
+              showToast(err.message || 'Could not delete comment.', 'error');
+            });
           return;
         }
         const copyCommentBtn = t.closest('[data-copy-comment-text]');
@@ -6205,14 +6996,61 @@
           return;
         }
 
+        const stepReelBtn = t.closest('[data-step-reel]');
+        if (stepReelBtn) {
+          stepReelIndex(Number(stepReelBtn.dataset.stepReel || 1));
+          return;
+        }
+
         const likeReelBtn = t.closest('[data-like-reel]');
         if (likeReelBtn) {
           const me = requireAuth('like reels'); if (!me) return;
-          try {
-            const data = await spiciApi(`/api/reels/${encodeURIComponent(likeReelBtn.dataset.likeReel)}/like`, { method: 'POST' });
-            applyServerSnapshot(data.state);
-            saveState(); renderReels(true); if (window.lucide) window.lucide.createIcons();
-          } catch (err) { showToast(err.message || 'Failed to like reel.', 'error'); }
+          const rid = likeReelBtn.dataset.likeReel;
+          const reel = (state.reels || []).find((r) => r.id === rid);
+          if (!reel) return;
+          if (!Array.isArray(reel.likes)) reel.likes = [];
+          const prevLikes = [...reel.likes];
+          const had = prevLikes.includes(me.id);
+          reel.likes = had ? prevLikes.filter((id) => id !== me.id) : [...prevLikes, me.id];
+          saveState();
+          renderReels(true);
+          if (window.lucide) window.lucide.createIcons();
+          spiciApi(`/api/reels/${encodeURIComponent(rid)}/like`, { method: 'POST' })
+            .then((data) => {
+              applyServerSnapshot(data.state);
+              saveState(); renderReels(true); if (window.lucide) window.lucide.createIcons();
+            })
+            .catch((err) => {
+              reel.likes = prevLikes;
+              saveState(); renderReels(true);
+              showToast(err.message || 'Failed to like reel.', 'error');
+            });
+          return;
+        }
+        const repostReelBtn = t.closest('[data-repost-reel]');
+        if (repostReelBtn) {
+          const me = requireAuth('repost reels'); if (!me) return;
+          const rid = repostReelBtn.dataset.repostReel;
+          const reel = (state.reels || []).find((r) => r.id === rid);
+          if (!reel) return;
+          if (!Array.isArray(reel.repostedBy)) reel.repostedBy = [];
+          const prevReposted = [...reel.repostedBy];
+          const had = prevReposted.includes(me.id);
+          reel.repostedBy = had ? prevReposted.filter((id) => id !== me.id) : [...prevReposted, me.id];
+          saveState();
+          showToast(had ? 'Removed repost' : 'Reel reposted!');
+          renderReels(true);
+          if (window.lucide) window.lucide.createIcons();
+          spiciApi(`/api/reels/${encodeURIComponent(rid)}/repost`, { method: 'POST' })
+            .then((data) => {
+              applyServerSnapshot(data.state);
+              saveState(); renderReels(true); if (window.lucide) window.lucide.createIcons();
+            })
+            .catch((err) => {
+              reel.repostedBy = prevReposted;
+              saveState(); renderReels(true);
+              showToast(err.message || 'Failed to repost reel.', 'error');
+            });
           return;
         }
         const openReelCommentsBtn = t.closest('[data-open-reel-comments]');
@@ -6233,14 +7071,29 @@
         const saveReelBtn = t.closest('[data-save-reel]');
         if (saveReelBtn) {
           const me = requireAuth('save reels'); if (!me) return;
-          try {
-            const data = await spiciApi(`/api/reels/${encodeURIComponent(saveReelBtn.dataset.saveReel)}/save`, { method: 'POST' });
-            applyServerSnapshot(data.state);
-            saveState();
-            showToast(data.saved ? 'Reel saved!' : 'Removed from Saved');
-            renderReels(true);
-            if (window.lucide) window.lucide.createIcons();
-          } catch (err) { showToast(err.message || 'Failed to save reel.', 'error'); }
+          const rid = saveReelBtn.dataset.saveReel;
+          const reel = (state.reels || []).find((r) => r.id === rid);
+          if (!reel) return;
+          if (!Array.isArray(reel.savedBy)) reel.savedBy = [];
+          const prevSaved = [...reel.savedBy];
+          const had = prevSaved.includes(me.id);
+          reel.savedBy = had ? prevSaved.filter((id) => id !== me.id) : [...prevSaved, me.id];
+          saveState();
+          showToast(!had ? 'Reel saved!' : 'Removed from Saved');
+          renderReels(true);
+          if (window.lucide) window.lucide.createIcons();
+          spiciApi(`/api/reels/${encodeURIComponent(rid)}/save`, { method: 'POST' })
+            .then((data) => {
+              applyServerSnapshot(data.state);
+              saveState();
+              renderReels(true);
+              if (window.lucide) window.lucide.createIcons();
+            })
+            .catch((err) => {
+              reel.savedBy = prevSaved;
+              saveState(); renderReels(true);
+              showToast(err.message || 'Failed to save reel.', 'error');
+            });
           return;
         }
         const editReelBtn = t.closest('[data-edit-reel]');
@@ -6265,13 +7118,23 @@
         const delReelBtn = t.closest('[data-delete-reel]');
         if (delReelBtn) {
           const rid = delReelBtn.dataset.deleteReel;
-          try {
-            const data = await spiciApi(`/api/reels/${encodeURIComponent(rid)}`, { method: 'DELETE' });
-            applyServerSnapshot(data.state);
-            saveState();
-            showToast('Reel deleted');
-            renderAll();
-          } catch (err) { showToast(err.message || 'Failed to delete reel.', 'error'); }
+          const prevReels = [...(state.reels || [])];
+          state.reels = prevReels.filter((r) => r.id !== rid);
+          saveState();
+          showToast('Reel deleted');
+          refreshVisibleViewsAfterMutation();
+          spiciApi(`/api/reels/${encodeURIComponent(rid)}`, { method: 'DELETE' })
+            .then((data) => {
+              applyServerSnapshot(data.state);
+              saveState();
+              refreshVisibleViewsAfterMutation();
+            })
+            .catch((err) => {
+              state.reels = prevReels;
+              saveState();
+              refreshVisibleViewsAfterMutation();
+              showToast(err.message || 'Failed to delete reel.', 'error');
+            });
           return;
         }
         const followListBtn = t.closest('[data-open-follow-list]');
@@ -7322,6 +8185,15 @@
           if (el) { el.focus(); try { el.setSelectionRange(cur, cur); } catch (_) {} }
           return;
         }
+        if (e.target.id === 'messages-user-search') {
+          state.messagesSearchQuery = e.target.value || '';
+          const cur = e.target.selectionStart || state.messagesSearchQuery.length;
+          renderMessagesView();
+          if (window.lucide) window.lucide.createIcons();
+          const el = document.getElementById('messages-user-search');
+          if (el) { el.focus(); try { el.setSelectionRange(cur, cur); } catch (_) {} }
+          return;
+        }
         if (e.target.id === 'bot-set-voice-speed') {
           if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
           state.spiciSettings.behavior.voiceSpeed = Number(e.target.value) || 1.03;
@@ -7934,22 +8806,38 @@
           }
           return;
         }
-        // DM Send
-        const dmForm = e.target.closest('#dm-send-form');
-        if (dmForm) {
+        // DM Send (Messages Page + Modal fallback, Optimistic Instant Send)
+        const msgForm = e.target.closest('#messages-send-form') || e.target.closest('#dm-send-form');
+        if (msgForm) {
           e.preventDefault();
           const me = getCurrentUser(); if (!me) return;
-          const inp = document.getElementById('dm-input');
-          const txt = inp.value.trim(); if (!txt) return;
-          const peerId = state.activeDmPartnerId || (dmForm.dataset.dmKey || '').split('::').find((id) => id !== me.id);
+          const inp = msgForm.querySelector('input');
+          const txt = inp ? inp.value.trim() : ''; if (!txt) return;
+          const peerId = msgForm.dataset.peerId || state.activeDmPartnerId || (msgForm.dataset.dmKey || '').split('::').find((id) => id !== me.id);
           if (!peerId) return;
+          const key = [me.id, peerId].sort().join('::');
+          if (!state.dms) state.dms = {};
+          if (!Array.isArray(state.dms[key])) state.dms[key] = [];
+          const timeLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          state.dms[key].push({ fromId: me.id, text: txt, time: timeLabel });
+          if (inp) inp.value = '';
+          saveState();
+          renderMessagesView();
+          if (window.lucide) window.lucide.createIcons();
+          const chatInp = document.getElementById('messages-chat-input');
+          if (chatInp) chatInp.focus();
           spiciApi('/api/dms', { method: 'POST', body: { peerId, text: txt } })
             .then((data) => {
               applyServerSnapshot(data.state);
               saveState();
-              openDmsModal(peerId);
+              if (state.appTab === 'messages') {
+                renderMessagesView();
+                if (window.lucide) window.lucide.createIcons();
+                const ci = document.getElementById('messages-chat-input');
+                if (ci) ci.focus();
+              }
             })
-            .catch((err) => showToast(err.message || 'Failed to send DM.', 'error'));
+            .catch((err) => showToast(err.message || 'Failed to send message.', 'error'));
           return;
         }
 
@@ -8007,19 +8895,70 @@
           const txt = inp.value.trim(); if (!txt) return;
           const flag = checkContentSafety(txt); if (flag) { showToast(flag, 'error'); return; }
           const rid = reelForm.dataset.reelComment;
-          spiciApi(`/api/reels/${encodeURIComponent(rid)}/comment`, { method: 'POST', body: { text: txt } })
-            .then((data) => {
-              applyServerSnapshot(data.state);
-              inp.value = '';
-              saveState();
-              renderReels(true);
-              const commentsModal = document.getElementById('reel-comments-modal');
-              if (commentsModal && !commentsModal.classList.contains('hidden')) {
-                openReelCommentsModal(rid, false);
-              }
-              if (window.lucide) window.lucide.createIcons();
+          const reel = (state.reels || []).find((r) => r.id === rid);
+          if (!reel) return;
+          if (!Array.isArray(reel.comments)) reel.comments = [];
+          const replyTarget = getReplyTarget('reel', rid);
+          const prevComments = structuredClone(reel.comments);
+          inp.value = '';
+
+          if (replyTarget && replyTarget.commentId) {
+            const parentC = reel.comments.find((c) => c && c.id === replyTarget.commentId);
+            if (parentC) {
+              if (!Array.isArray(parentC.replies)) parentC.replies = [];
+              parentC.replies.push({
+                id: 'tmp-rcr-' + Date.now(),
+                authorId: me.id,
+                text: txt,
+                replyToUsername: replyTarget.username || '',
+                time: 'Just now',
+                createdTs: Date.now(),
+                likes: []
+              });
+            }
+            clearReplyTarget('reel', rid);
+            saveState();
+            refreshVisibleViewsAfterMutation('', rid);
+            spiciApi(`/api/reels/${encodeURIComponent(rid)}/comments/${encodeURIComponent(replyTarget.commentId)}/reply`, {
+              method: 'POST',
+              body: { text: txt, replyToUsername: replyTarget.username || '' }
             })
-            .catch((err) => showToast(err.message || 'Failed to comment.', 'error'));
+              .then((data) => {
+                applyServerSnapshot(data.state);
+                saveState();
+                refreshVisibleViewsAfterMutation('', rid);
+              })
+              .catch((err) => {
+                reel.comments = prevComments;
+                saveState();
+                refreshVisibleViewsAfterMutation('', rid);
+                showToast(err.message || 'Failed to post reply.', 'error');
+              });
+          } else {
+            reel.comments.push({
+              id: 'tmp-rc-' + Date.now(),
+              authorId: me.id,
+              text: txt,
+              time: 'Just now',
+              createdTs: Date.now(),
+              likes: [],
+              replies: []
+            });
+            saveState();
+            refreshVisibleViewsAfterMutation('', rid);
+            spiciApi(`/api/reels/${encodeURIComponent(rid)}/comment`, { method: 'POST', body: { text: txt } })
+              .then((data) => {
+                applyServerSnapshot(data.state);
+                saveState();
+                refreshVisibleViewsAfterMutation('', rid);
+              })
+              .catch((err) => {
+                reel.comments = prevComments;
+                saveState();
+                refreshVisibleViewsAfterMutation('', rid);
+                showToast(err.message || 'Failed to comment.', 'error');
+              });
+          }
           return;
         }
 
@@ -8027,19 +8966,70 @@
         if (!form) return;
         e.preventDefault();
         const me = requireAuth('reply'); if (!me) return;
-        if (!checkRateLimit('comments', 20)) { showToast('Rate limit reached (max 20 replies/hour).', 'error'); return; }
+        if (!checkRateLimit('comments', 120)) { showToast('Rate limit reached. Please pause briefly.', 'error'); return; }
         const input = form.querySelector('input');
         const text = input.value.trim(); if (!text) return;
         const flag = checkContentSafety(text); if (flag) { showToast(flag, 'error'); return; }
         const postId = form.dataset.commentPost;
         const p = state.posts.find((x) => x.id === postId); if (!p) return;
+        if (!Array.isArray(p.comments)) p.comments = [];
+        const replyTarget = getReplyTarget('post', postId);
+        const prevComments = structuredClone(p.comments);
+        input.value = '';
+
+        if (replyTarget && replyTarget.commentId) {
+          const parentC = p.comments.find((c) => c && c.id === replyTarget.commentId);
+          if (parentC) {
+            if (!Array.isArray(parentC.replies)) parentC.replies = [];
+            parentC.replies.push({
+              id: 'tmp-cr-' + Date.now(),
+              authorId: me.id,
+              text,
+              replyToUsername: replyTarget.username || '',
+              time: 'Just now',
+              createdTs: Date.now(),
+              likes: []
+            });
+          }
+          clearReplyTarget('post', postId);
+          saveState();
+          refreshVisibleViewsAfterMutation(postId);
+          spiciApi(`/api/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(replyTarget.commentId)}/reply`, {
+            method: 'POST',
+            body: { text, replyToUsername: replyTarget.username || '' }
+          })
+            .then((data) => {
+              applyServerSnapshot(data.state);
+              saveState();
+              refreshVisibleViewsAfterMutation(postId);
+            })
+            .catch((err) => {
+              p.comments = prevComments;
+              saveState();
+              refreshVisibleViewsAfterMutation(postId);
+              showToast(err.message || 'Could not post reply.', 'error');
+            });
+          return;
+        }
+
+        p.comments.push({
+          id: 'tmp-c-' + Date.now(),
+          authorId: me.id,
+          text,
+          time: 'Just now',
+          createdTs: Date.now(),
+          likes: [],
+          replies: []
+        });
+        saveState();
+        refreshVisibleViewsAfterMutation(postId);
+
         spiciApi(`/api/posts/${encodeURIComponent(postId)}/comment`, { method: 'POST', body: { text } })
           .then(async (data) => {
             applyServerSnapshot(data.state);
             if (/@spici\b/i.test(text)) {
               showToast('@spici is analyzing this post...');
-              renderAll();
-              if (!document.getElementById('post-modal').classList.contains('hidden')) openPostModal(postId, false);
+              refreshVisibleViewsAfterMutation(postId);
               try {
                 const d2 = await spiciApi(`/api/posts/${encodeURIComponent(postId)}/ask-spici`, { method: 'POST', body: { prompt: text } });
                 applyServerSnapshot(d2.state);
@@ -8051,35 +9041,72 @@
                 applyServerSnapshot(d2.state);
               }
             }
-            input.value = '';
-            saveState(); renderAll();
-            if (!document.getElementById('post-modal').classList.contains('hidden')) openPostModal(postId, false);
+            saveState();
+            refreshVisibleViewsAfterMutation(postId);
           })
-          .catch((err) => showToast(err.message || 'Could not post reply.', 'error'));
+          .catch((err) => {
+            p.comments = prevComments;
+            saveState();
+            refreshVisibleViewsAfterMutation(postId);
+            showToast(err.message || 'Could not post comment.', 'error');
+          });
       });
 
       // ---------- DIRECT ELEMENT LISTENERS ----------
       let deferredInstallPrompt = null;
+      let relatedAppInstalled = false;
       if (typeof window !== 'undefined') {
         window.addEventListener('beforeinstallprompt', (e) => {
           e.preventDefault();
           deferredInstallPrompt = e;
+          updateAppDownloadBanner();
         });
         window.addEventListener('appinstalled', () => {
           deferredInstallPrompt = null;
+          relatedAppInstalled = true;
           closeModal('install-app-modal');
+          updateAppDownloadBanner();
           showToast('Spici App installed!');
         });
         if ('serviceWorker' in navigator) {
           navigator.serviceWorker.register('/sw.js').catch(() => {});
         }
+        if (navigator.getInstalledRelatedApps) {
+          navigator.getInstalledRelatedApps()
+            .then((apps) => {
+              if (Array.isArray(apps) && apps.length > 0) {
+                relatedAppInstalled = true;
+                updateAppDownloadBanner();
+              }
+            })
+            .catch(() => {});
+        }
       }
 
       function isSpiciInstalled() {
-        return Boolean(
-          (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
-          window.navigator.standalone === true
-        );
+        try {
+          if (window.matchMedia) {
+            if (window.matchMedia('(display-mode: standalone)').matches) return true;
+            if (window.matchMedia('(display-mode: fullscreen)').matches) return true;
+            if (window.matchMedia('(display-mode: minimal-ui)').matches) return true;
+          }
+          if (window.navigator.standalone === true) return true;
+          if (document.referrer && document.referrer.startsWith('android-app://')) return true;
+        } catch {}
+        return false;
+      }
+
+      function updateAppDownloadBanner() {
+        const banner = document.getElementById('app-download-banner');
+        if (!banner) return;
+        const me = getCurrentUser();
+        let dismissed = false;
+        try { dismissed = sessionStorage.getItem('spici_banner_dismissed') === '1'; } catch {}
+        const inApp = isSpiciInstalled() || relatedAppInstalled;
+        const onHomeView = (state.mode === 'app' && state.appViewState === 'workspace' && state.appTab === 'feed')
+          || (state.mode === 'website' && state.webPage === 'home');
+        const shouldShow = Boolean(me && !inApp && !dismissed && onHomeView);
+        banner.classList.toggle('hidden', !shouldShow);
       }
 
       function openInstallAppModal() {
@@ -8136,9 +9163,17 @@
 
       on('brand-home-btn', 'click', (e) => { e.preventDefault(); window.location.href = 'spici-merged.html'; });
       on('feed-spici-icon-btn', 'click', openInstallAppModal);
+      on('app-download-banner-btn', 'click', () => {
+        if (deferredInstallPrompt) triggerInstallApp();
+        else openInstallAppModal();
+      });
+      on('app-download-banner-close', 'click', () => {
+        try { sessionStorage.setItem('spici_banner_dismissed', '1'); } catch {}
+        updateAppDownloadBanner();
+      });
       on('install-app-confirm-btn', 'click', triggerInstallApp);
       on('open-notifications-btn', 'click', openNotificationsModal);
-      on('open-dms-btn', 'click', () => openDmsModal());
+      on('open-dms-btn', 'click', () => openMessagesPage(null, false));
       on('header-user-btn', 'click', () => {
         if (getCurrentUser()) { state.viewingProfileId = null; state.mode = 'app'; state.appViewState = 'workspace'; state.appTab = 'dashboard'; state.dashboardTab = 'posts'; saveState(); pushNavHistory(); renderAll(); }
         else switchMode('website', 'signin');
@@ -9332,7 +10367,7 @@
 
       on('publish-post-btn', 'click', async () => {
         const me = requireAuth('post'); if (!me) return;
-        if (!checkRateLimit('posts', 5)) { showToast('Calm pace limit reached (max 5 posts/hour).', 'error'); return; }
+        if (!checkRateLimit('posts', 30)) { showToast('Calm pace limit reached (max 30 posts/hour).', 'error'); return; }
         const textEl = document.getElementById('post-text-input');
         const text = textEl.value.trim(); if (!text) { showToast('Write something first.', 'error'); return; }
         const flag = checkContentSafety(text); if (flag) { showToast(flag, 'error'); return; }
@@ -9342,15 +10377,39 @@
         const v = visSel ? visSel.value : 'none';
         let img = v === 'upload' ? pendingUploadedImage : (v && v !== 'none' ? 'visual:' + v : '');
         const pubBtn = document.getElementById('publish-post-btn');
+        if (pubBtn) pubBtn.disabled = true;
         try {
           if (v === 'upload' && (pendingUploadedImageFile || pendingUploadedImage)) {
-            if (pubBtn) pubBtn.disabled = true;
             showToast('Uploading media...');
             img = await uploadMediaToServer(pendingUploadedImageFile || pendingUploadedImage, pendingUploadedImageFile ? pendingUploadedImageFile.name : 'post.png');
+          }
+          const tempId = 'post-' + Date.now();
+          if (v !== 'upload') {
+            state.posts.unshift({
+              id: tempId,
+              authorId: me.id,
+              category: cat,
+              mood,
+              text,
+              image: img,
+              sourceUrl,
+              plainSummary: cat === 'Science' ? text.slice(0, 140) : '',
+              dateKey: getDateKeyOffset(0),
+              createdAt: 'Just now',
+              createdTs: Date.now(),
+              reactions: { resonates: [], insightful: [], curious: [] },
+              savedBy: [],
+              repostedBy: [],
+              comments: []
+            });
+            textEl.value = ''; document.getElementById('post-source-input').value = '';
+            closeModal('create-post-modal');
+            saveState(); showToast('Post published for everyone!'); renderAll();
           }
           const data = await spiciApi('/api/posts', {
             method: 'POST',
             body: {
+              id: v !== 'upload' ? tempId : undefined,
               category: cat,
               mood,
               text,
@@ -9365,7 +10424,9 @@
           const vEl = document.getElementById('post-upload-video'); if (vEl) { vEl.src = ''; vEl.classList.add('hidden'); }
           const prev = document.getElementById('post-upload-preview'); if (prev) prev.classList.add('hidden');
           closeModal('create-post-modal');
-          saveState(); showToast('Post published for everyone!'); renderAll();
+          saveState();
+          if (v === 'upload') showToast('Post published for everyone!');
+          renderAll();
         } catch (err) {
           showToast(err.message || 'Failed to publish post.', 'error');
         } finally {

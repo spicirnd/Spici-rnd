@@ -984,6 +984,18 @@ router.post('/posts/:id/save', requireAuth, async (req, res) => {
   }
 });
 
+router.post('/posts/:id/repost', requireAuth, async (req, res) => {
+  try {
+    const result = await db.repostPost(req.params.id, req.currentUser.uuid);
+    if (!result) return res.status(404).json({ success: false, error: 'Post not found.' });
+    realtime.broadcast('sync', { event: 'post_reposted', postId: req.params.id });
+    return await sendSnapshot(res, req.currentUser.uuid, result);
+  } catch (err) {
+    console.error('Repost post error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to repost.' });
+  }
+});
+
 router.post('/posts/:id/comment', requireAuth, async (req, res) => {
   try {
     const text = String(req.body.text || '').trim();
@@ -993,7 +1005,10 @@ router.post('/posts/:id/comment', requireAuth, async (req, res) => {
       id: 'c-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
       authorId: asAi ? 'spici_ai' : req.currentUser.uuid,
       text,
-      time: asAi ? 'Spici AI • Just now' : 'Just now'
+      time: asAi ? 'Spici AI • Just now' : 'Just now',
+      createdTs: Date.now(),
+      likes: [],
+      replies: []
     };
     const comments = await db.addPostComment(req.params.id, comment, !asAi);
     if (!comments) return res.status(404).json({ success: false, error: 'Post not found.' });
@@ -1005,10 +1020,47 @@ router.post('/posts/:id/comment', requireAuth, async (req, res) => {
   }
 });
 
+router.post('/posts/:id/comments/:commentId/like', requireAuth, async (req, res) => {
+  try {
+    const replyId = String((req.body && req.body.replyId) || '').trim();
+    const comments = await db.likePostComment(req.params.id, req.params.commentId, req.currentUser.uuid, replyId);
+    if (!comments) return res.status(404).json({ success: false, error: 'Comment not found.' });
+    realtime.broadcast('sync', { event: 'post_comment_liked', postId: req.params.id });
+    return await sendSnapshot(res, req.currentUser.uuid, { comments });
+  } catch (err) {
+    console.error('Like post comment error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to like comment.' });
+  }
+});
+
+router.post('/posts/:id/comments/:commentId/reply', requireAuth, async (req, res) => {
+  try {
+    const text = String((req.body && req.body.text) || '').trim();
+    if (!text) return res.status(400).json({ success: false, error: 'Reply text is required.' });
+    const reply = {
+      id: 'cr-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+      authorId: req.currentUser.uuid,
+      text,
+      replyToUsername: String((req.body && req.body.replyToUsername) || '').trim(),
+      time: 'Just now',
+      createdTs: Date.now(),
+      likes: []
+    };
+    const comments = await db.replyPostComment(req.params.id, req.params.commentId, reply);
+    if (!comments) return res.status(404).json({ success: false, error: 'Comment not found.' });
+    realtime.broadcast('sync', { event: 'post_comment_replied', postId: req.params.id });
+    return await sendSnapshot(res, req.currentUser.uuid, { comments }, 201);
+  } catch (err) {
+    console.error('Reply post comment error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to reply to comment.' });
+  }
+});
+
 router.delete('/posts/:id/comments/:commentId', requireAuth, async (req, res) => {
   try {
     const isAdmin = req.currentUser.role === 'founder' || req.currentUser.role === 'admin';
-    const result = await db.deletePostComment(req.params.id, req.params.commentId, req.currentUser.uuid, isAdmin);
+    const replyId = String((req.query && req.query.replyId) || (req.body && req.body.replyId) || '').trim();
+    const result = await db.deletePostComment(req.params.id, req.params.commentId, req.currentUser.uuid, isAdmin, replyId);
     if (result.status === 'not_found') return res.status(404).json({ success: false, error: 'Comment not found.' });
     if (result.status === 'forbidden') return res.status(403).json({ success: false, error: 'You can only delete your own comments.' });
     realtime.broadcast('sync', { event: 'post_comment_deleted', postId: req.params.id });
@@ -1160,6 +1212,18 @@ router.post('/reels/:id/save', requireAuth, async (req, res) => {
   }
 });
 
+router.post('/reels/:id/repost', requireAuth, async (req, res) => {
+  try {
+    const result = await db.repostReel(req.params.id, req.currentUser.uuid);
+    if (!result) return res.status(404).json({ success: false, error: 'Reel not found.' });
+    realtime.broadcast('sync', { event: 'reel_reposted', reelId: req.params.id });
+    return await sendSnapshot(res, req.currentUser.uuid, result);
+  } catch (err) {
+    console.error('Repost reel error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to repost reel.' });
+  }
+});
+
 router.post('/reels/:id/pin', requireAuth, async (req, res) => {
   try {
     const result = await db.togglePinReel(req.params.id, req.currentUser.uuid);
@@ -1179,10 +1243,13 @@ router.post('/reels/:id/comment', requireAuth, async (req, res) => {
     const text = String(req.body.text || '').trim();
     if (!text) return res.status(400).json({ success: false, error: 'Comment text is required.' });
     const comments = await db.commentReel(req.params.id, {
-      id: 'rc-' + Date.now(),
+      id: 'rc-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
       authorId: req.currentUser.uuid,
       text,
-      time: 'Just now'
+      time: 'Just now',
+      createdTs: Date.now(),
+      likes: [],
+      replies: []
     });
     if (!comments) return res.status(404).json({ success: false, error: 'Reel not found.' });
     realtime.broadcast('sync', { event: 'reel_commented', reelId: req.params.id });
@@ -1193,10 +1260,47 @@ router.post('/reels/:id/comment', requireAuth, async (req, res) => {
   }
 });
 
+router.post('/reels/:id/comments/:commentId/like', requireAuth, async (req, res) => {
+  try {
+    const replyId = String((req.body && req.body.replyId) || '').trim();
+    const comments = await db.likeReelComment(req.params.id, req.params.commentId, req.currentUser.uuid, replyId);
+    if (!comments) return res.status(404).json({ success: false, error: 'Comment not found.' });
+    realtime.broadcast('sync', { event: 'reel_comment_liked', reelId: req.params.id });
+    return await sendSnapshot(res, req.currentUser.uuid, { comments });
+  } catch (err) {
+    console.error('Like reel comment error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to like comment.' });
+  }
+});
+
+router.post('/reels/:id/comments/:commentId/reply', requireAuth, async (req, res) => {
+  try {
+    const text = String((req.body && req.body.text) || '').trim();
+    if (!text) return res.status(400).json({ success: false, error: 'Reply text is required.' });
+    const reply = {
+      id: 'rcr-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+      authorId: req.currentUser.uuid,
+      text,
+      replyToUsername: String((req.body && req.body.replyToUsername) || '').trim(),
+      time: 'Just now',
+      createdTs: Date.now(),
+      likes: []
+    };
+    const comments = await db.replyReelComment(req.params.id, req.params.commentId, reply);
+    if (!comments) return res.status(404).json({ success: false, error: 'Comment not found.' });
+    realtime.broadcast('sync', { event: 'reel_comment_replied', reelId: req.params.id });
+    return await sendSnapshot(res, req.currentUser.uuid, { comments }, 201);
+  } catch (err) {
+    console.error('Reply reel comment error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to reply to comment.' });
+  }
+});
+
 router.delete('/reels/:id/comments/:commentId', requireAuth, async (req, res) => {
   try {
     const isAdmin = req.currentUser.role === 'founder' || req.currentUser.role === 'admin';
-    const result = await db.deleteReelComment(req.params.id, req.params.commentId, req.currentUser.uuid, isAdmin);
+    const replyId = String((req.query && req.query.replyId) || (req.body && req.body.replyId) || '').trim();
+    const result = await db.deleteReelComment(req.params.id, req.params.commentId, req.currentUser.uuid, isAdmin, replyId);
     if (result.status === 'not_found') return res.status(404).json({ success: false, error: 'Comment not found.' });
     if (result.status === 'forbidden') return res.status(403).json({ success: false, error: 'You can only delete your own comments.' });
     realtime.broadcast('sync', { event: 'reel_comment_deleted', reelId: req.params.id });

@@ -104,14 +104,72 @@
       padding: 2px;
     }
     .reel-fullscreen-shell {
-      height: calc(100dvh - 36px);
+      height: calc(100dvh - 20px);
       min-height: 520px;
-      max-height: 920px;
+      max-height: none;
+    }
+    #app-body.spici-reels-fullscreen #app-shell {
+      padding: 0 !important;
     }
     @media (max-width: 1023px) {
-      .reel-fullscreen-shell {
-        height: calc(100dvh - 32px);
-        min-height: 460px;
+      #app-body.spici-reels-fullscreen {
+        overflow: hidden !important;
+        height: 100dvh;
+        background: #000000 !important;
+      }
+      #app-body.spici-reels-fullscreen #app-view-reels {
+        position: fixed;
+        inset: 0;
+        width: 100vw;
+        height: 100dvh;
+        z-index: 45;
+        background: #000000;
+      }
+      #app-body.spici-reels-fullscreen .reel-fullscreen-shell {
+        width: 100% !important;
+        max-width: 100% !important;
+        height: 100dvh !important;
+        min-height: 100dvh !important;
+        max-height: 100dvh !important;
+        border-radius: 0 !important;
+        border: none !important;
+      }
+      #app-body.spici-reels-fullscreen .reel-top-bar {
+        padding-top: max(0.85rem, env(safe-area-inset-top));
+      }
+      #app-body.spici-reels-fullscreen .reel-bottom-overlay {
+        padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+      }
+    }
+    .reel-action-btn {
+      transition: transform 0.14s ease;
+    }
+    .reel-action-btn:active {
+      transform: scale(0.88);
+    }
+    .reel-action-orb {
+      background: rgba(15, 23, 42, 0.56);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+      transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+    }
+    .reel-action-btn:hover .reel-action-orb {
+      background: rgba(15, 23, 42, 0.8);
+      border-color: rgba(255, 255, 255, 0.4);
+      transform: translateY(-1px);
+    }
+    .messages-shell {
+      height: calc(100dvh - 110px);
+      min-height: 480px;
+      max-height: 820px;
+    }
+    @media (max-width: 1023px) {
+      .messages-shell {
+        height: calc(100dvh - 88px);
+        min-height: 440px;
+        max-height: none;
       }
     }
     .fade-in { animation: fadeIn 0.22s ease-out; }
