@@ -1,7 +1,17 @@
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
+const multer = require('multer');
+const sharp = require('sharp');
 const db = require('../db/db');
+const r2 = require('../r2');
+const mailer = require('../services/mailer');
+
+sharp.cache(false);
+const uploadMem = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 }
+});
 const realtime = require('../services/realtime');
 const spiciBot = require('../agent/spiciBot');
 const spiciAgent = require('../agent/spiciAgent');
@@ -58,7 +68,7 @@ router.get('/events', (req, res) => {
   res.setHeader('X-Accel-Buffering', 'no');
   if (typeof res.flushHeaders === 'function') res.flushHeaders();
 
-  res.write(`data: ${JSON.stringify({ type: 'connected', ts: Date.now() })}\n\n`);
+  res.write(`data: ${JSON.stringify({ type: 'connected', count: realtime.getClientCount(), ts: Date.now() })}\n\n`);
   realtime.addClient(res);
 
   const keepAlive = setInterval(() => {
@@ -72,6 +82,161 @@ router.get('/events', (req, res) => {
   req.on('close', () => {
     clearInterval(keepAlive);
   });
+});
+
+// ── Daily Science × Spirituality Poll ──────────────────────────────────────
+const DAILY_POLLS = [
+  {
+    question: 'Does consciousness emerge from brain activity, or is it fundamental?',
+    optionA: 'Emerges from brain networks',
+    optionB: 'Fundamental to reality',
+    insight: 'Neuroscience maps how cortical synchrony shapes perception, while Upanishadic philosophy treats awareness (Chit) as primary. Both perspectives invite rigorous curiosity into how subjective experience arises.'
+  },
+  {
+    question: 'Which practice shifts your focus fastest before deep work?',
+    optionA: '5 min slow nasal breathing',
+    optionB: '5 min silent stillness',
+    insight: 'Extended-exhale breathing stimulates vagal tone to quiet physiological arousal, while silent observation reduces default-mode network chatter. Both train attentional stability.'
+  },
+  {
+    question: 'What inspires deeper awe in you?',
+    optionA: 'Quantum & cosmic scale',
+    optionB: 'Inner stillness & silence',
+    insight: 'Astrophysics reveals a universe governed by elegant symmetry, and contemplative traditions mirror that vastness inward. Research shows awe lowers ego-focus and boosts prosocial curiosity.'
+  },
+  {
+    question: 'Can AI ever possess genuine inner awareness?',
+    optionA: 'No, computation lacks qualia',
+    optionB: 'Yes, if complexity suffices',
+    insight: 'Computer science models intelligence through information processing, whereas Vedanta distinguishes mechanical mind (Manas) from witnessing consciousness (Sakshi). Studying AI sharpens what makes human awareness unique.'
+  },
+  {
+    question: 'How do you test a life philosophy?',
+    optionA: 'Measurable daily outcomes',
+    optionB: 'Direct inner observation',
+    insight: 'Empirical science demands repeatable observation, and Yoga Sutras likewise emphasize direct experience (Pratyaksha) over blind belief. Combining both keeps inquiry grounded and honest.'
+  },
+  {
+    question: 'What drives sustainable personal growth more?',
+    optionA: 'Tiny daily habit loops',
+    optionB: 'Sudden moments of insight',
+    insight: 'Behavioral neuroscience shows myelination and cue-routine loops rewire circuits over weeks, while contemplative breakthroughs reframe identity in an instant. Daily habits anchor fleeting insights.'
+  },
+  {
+    question: 'When facing uncertainty, what steadies you first?',
+    optionA: 'Data & first-principles logic',
+    optionB: 'Detachment & inner equanimity',
+    insight: 'Cognitive framing reduces amygdala reactivity, and the Bhagavad Gita teaches steadiness (Samatva) amid fluctuating outcomes. Clarity is sharpest when emotion and reason cooperate.'
+  },
+  {
+    question: 'Does digital silence improve creative problem-solving?',
+    optionA: 'Yes, boredom sparks ideas',
+    optionB: 'Input & collaboration spark ideas',
+    insight: 'Unstructured quiet lets the brain consolidate memory and form novel associations, while dialogue tests those ideas against reality. Alternating solitude with community optimizes discovery.'
+  },
+  {
+    question: 'Which lens explains human altruism better?',
+    optionA: 'Evolutionary cooperation',
+    optionB: 'Shared spiritual oneness',
+    insight: 'Biology observes kin selection and oxytocin-mediated bonding, while Dharma traditions speak of seeing oneself in all beings (Vasudhaiva Kutumbakam). Different languages pointing to the same compassionate reality.'
+  },
+  {
+    question: 'What shapes sleep and mental clarity more?',
+    optionA: 'Circadian light & biology',
+    optionB: 'Evening mental decluttering',
+    insight: 'Melatonin timing depends on morning sunlight and evening screen darkness, while journaling or gratitude lowers pre-sleep cortisol. Biology and mental hygiene work hand in hand.'
+  },
+  {
+    question: 'Is free will real or an illusion of neural firing?',
+    optionA: 'Real conscious agency',
+    optionB: 'Conditioned neural patterns',
+    insight: 'Physics and neuroscience show how deeply prior causes shape impulses, yet mindful awareness creates a pause between stimulus and response. That pause is where deliberate choice lives.'
+  },
+  {
+    question: 'How should science & spirituality relate?',
+    optionA: 'Separate domains, mutual respect',
+    optionB: 'One unified inquiry into truth',
+    insight: 'Science excels at measuring the objective world, while spirituality explores the subjective observer. Together they form a fuller picture than either lens alone.'
+  },
+  {
+    question: 'What builds deeper focus in a noisy world?',
+    optionA: 'Strict environment design',
+    optionB: 'Training attention from within',
+    insight: 'Removing phone cues cuts cognitive switching costs immediately, while meditation strengthens prefrontal executive control. Combining outer simplicity with inner training compounds focus.'
+  },
+  {
+    question: 'Does gratitude measurably alter the brain?',
+    optionA: 'Yes, rewires reward circuits',
+    optionB: 'Mostly a gentle mood shift',
+    insight: 'fMRI studies link consistent gratitude practice to lasting sensitivity in the medial prefrontal cortex, echoing ancient emphasis on Santosha (contentment). Small daily acknowledgments reshape baseline mood.'
+  },
+  {
+    question: 'What matters most in learning in public?',
+    optionA: 'Sharing honest experiments',
+    optionB: 'Sharing polished conclusions',
+    insight: 'Scientific progress relies on documenting failed hypotheses as openly as breakthroughs, and spiritual honesty values beginner’s mind. Sharing the process invites real community learning.'
+  }
+];
+
+function getTodaysPollMeta() {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), 0, 0);
+  const dayOfYear = Math.floor((now - start) / 86400000);
+  const index = Math.abs(dayOfYear) % DAILY_POLLS.length;
+  return {
+    pollDate: db.getDateKeyOffset(0),
+    index,
+    ...DAILY_POLLS[index]
+  };
+}
+
+router.get('/poll/today', async (req, res) => {
+  try {
+    const meta = getTodaysPollMeta();
+    const userId = (req.session && req.session.userUuid) || null;
+    const summary = typeof db.getDailyPollSummary === 'function'
+      ? await db.getDailyPollSummary(meta.pollDate, userId)
+      : { totalVotes: 0, countA: 0, countB: 0, pctA: 0, pctB: 0, userChoice: null };
+    return res.json({
+      success: true,
+      pollDate: meta.pollDate,
+      index: meta.index,
+      question: meta.question,
+      optionA: meta.optionA,
+      optionB: meta.optionB,
+      insight: summary.userChoice ? meta.insight : '',
+      ...summary
+    });
+  } catch (err) {
+    console.error('Get daily poll error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to load daily poll.' });
+  }
+});
+
+router.post('/poll/vote', requireAuth, async (req, res) => {
+  try {
+    const choice = String(req.body.choice || '').trim().toUpperCase();
+    if (choice !== 'A' && choice !== 'B') {
+      return res.status(400).json({ success: false, error: 'Choice must be A or B.' });
+    }
+    const meta = getTodaysPollMeta();
+    const summary = typeof db.voteDailyPoll === 'function'
+      ? await db.voteDailyPoll(meta.pollDate, req.currentUser.uuid, choice)
+      : { totalVotes: 1, countA: choice === 'A' ? 1 : 0, countB: choice === 'B' ? 1 : 0, pctA: choice === 'A' ? 100 : 0, pctB: choice === 'B' ? 100 : 0, userChoice: choice };
+    return res.json({
+      success: true,
+      pollDate: meta.pollDate,
+      index: meta.index,
+      question: meta.question,
+      optionA: meta.optionA,
+      optionB: meta.optionB,
+      insight: meta.insight,
+      ...summary
+    });
+  } catch (err) {
+    console.error('Vote daily poll error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to record vote.' });
+  }
 });
 
 // ── Health & Runtime Diagnostics (No secrets exposed) ───────────────────────
@@ -182,19 +347,80 @@ function resolveUploadKindAndExt(rawMime, rawFilename) {
   return { kind, ext, mimeType: resolvedMime };
 }
 
+const MAX_IMAGE_UPLOAD_BYTES = 5 * 1024 * 1024;
+const MAX_OTHER_UPLOAD_BYTES = 10 * 1024 * 1024;
+
 async function persistUploadedMedia({ buf, kind, ext, mimeType }) {
-  if (!buf || !buf.length || buf.length > 35 * 1024 * 1024) {
-    throw new Error('File must be under 35 MB.');
+  if (!buf || !buf.length) {
+    throw new Error('Empty media payload.');
   }
+  const isImage = String(mimeType || '').toLowerCase().startsWith('image/');
+  if (isImage && buf.length > MAX_IMAGE_UPLOAD_BYTES) {
+    throw new Error('Image must be 5 MB or smaller.');
+  }
+  if (!isImage && buf.length > MAX_OTHER_UPLOAD_BYTES) {
+    throw new Error('File must be 10 MB or smaller.');
+  }
+
+  let finalBuf = buf;
+  let finalExt = ext;
+  let finalMime = mimeType;
+
+  if (r2.isConfigured()) {
+    if (isImage) {
+      finalBuf = await sharp(buf)
+        .rotate()
+        .resize({ width: 1440, withoutEnlargement: true })
+        .webp({ quality: 80, effort: 6, smartSubsample: true })
+        .toBuffer();
+      finalExt = 'webp';
+      finalMime = 'image/webp';
+    }
+
+    const filename = `${kind}-${Date.now()}-${Math.floor(Math.random() * 10000)}.${finalExt}`;
+
+    if (typeof db.getR2Quota === 'function') {
+      const { totalBytes } = await db.getR2Quota();
+      if (totalBytes + finalBuf.length >= r2.MAX_R2_BYTES) {
+        const shouldAlert = typeof db.markR2AlertSentIfNeeded === 'function'
+          ? await db.markR2AlertSentIfNeeded()
+          : false;
+        if (shouldAlert && process.env.ADMIN_ALERT_EMAIL) {
+          mailer.sendR2QuotaAlert({
+            toEmail: process.env.ADMIN_ALERT_EMAIL,
+            totalBytes,
+            maxBytes: r2.MAX_R2_BYTES
+          }).catch((mailErr) => console.error('R2 quota alert email failed:', mailErr));
+        }
+        const limitErr = new Error('Media storage limit reached. Uploads are temporarily paused.');
+        limitErr.statusCode = 503;
+        throw limitErr;
+      }
+    }
+
+    const uploaded = await r2.uploadBuffer({
+      key: filename,
+      buffer: finalBuf,
+      contentType: finalMime,
+      cacheControl: 'public, max-age=31536000, immutable'
+    });
+    if (typeof db.incrementR2Bytes === 'function') {
+      await db.incrementR2Bytes(finalBuf.length);
+    }
+    return { url: uploaded.url, kind, filename };
+  }
+
+  const filename = `${kind}-${Date.now()}-${Math.floor(Math.random() * 10000)}.${finalExt}`;
   const uploadsDir = path.join(__dirname, '..', '..', 'uploads');
   fs.mkdirSync(uploadsDir, { recursive: true });
-  const filename = `${kind}-${Date.now()}-${Math.floor(Math.random() * 10000)}.${ext}`;
-  fs.writeFileSync(path.join(uploadsDir, filename), buf);
-  await db.saveMediaBlob({ filename, mimeType, buffer: buf });
+  fs.writeFileSync(path.join(uploadsDir, filename), finalBuf);
+  if (!db.isCloud && typeof db.saveMediaBlob === 'function') {
+    await db.saveMediaBlob({ filename, mimeType: finalMime, buffer: finalBuf });
+  }
   return { url: `/uploads/${filename}`, kind, filename };
 }
 
-router.post('/upload/raw', requireAuth, express.raw({ type: () => true, limit: '45mb' }), async (req, res) => {
+router.post('/upload/raw', requireAuth, express.raw({ type: () => true, limit: '11mb' }), async (req, res) => {
   try {
     const buf = Buffer.isBuffer(req.body) ? req.body : null;
     if (!buf || !buf.length) {
@@ -208,12 +434,30 @@ router.post('/upload/raw', requireAuth, express.raw({ type: () => true, limit: '
     return res.status(201).json({ success: true, ...saved });
   } catch (err) {
     console.error('Raw upload media error:', err);
+    if (err && err.statusCode === 503) {
+      return res.status(503).json({ error: err.message });
+    }
     return res.status(400).json({ success: false, error: err.message || 'Failed to upload media.' });
   }
 });
 
-router.post('/upload', requireAuth, async (req, res) => {
+function maybeMulterSingle(req, res, next) {
+  if (req.is('multipart/form-data')) {
+    return uploadMem.single('file')(req, res, next);
+  }
+  return next();
+}
+
+router.post('/upload', requireAuth, maybeMulterSingle, async (req, res) => {
   try {
+    if (req.file && req.file.buffer) {
+      const meta = resolveUploadKindAndExt(req.file.mimetype, req.file.originalname);
+      if (!meta) {
+        return res.status(400).json({ success: false, error: 'Unsupported image or video format.' });
+      }
+      const saved = await persistUploadedMedia({ buf: req.file.buffer, ...meta });
+      return res.status(201).json({ success: true, ...saved });
+    }
     const dataUrl = String(req.body.dataUrl || '').trim();
     const match = dataUrl.match(/^data:([^;,]+)(?:;[^,]*)?;base64,(.+)$/i);
     if (!match) {
@@ -228,6 +472,9 @@ router.post('/upload', requireAuth, async (req, res) => {
     return res.status(201).json({ success: true, ...saved });
   } catch (err) {
     console.error('Upload media error:', err);
+    if (err && err.statusCode === 503) {
+      return res.status(503).json({ error: err.message });
+    }
     return res.status(400).json({ success: false, error: err.message || 'Failed to upload media.' });
   }
 });
@@ -254,6 +501,7 @@ router.post('/posts', requireAuth, async (req, res) => {
       authorId: req.currentUser.uuid,
       category,
       mood,
+      topic: String(req.body.topic || '').trim().slice(0, 32),
       text,
       image,
       sourceUrl,
@@ -337,7 +585,44 @@ router.get('/agent/bootstrap', requireAuth, async (req, res) => {
   }
 });
 
+const AGENT_RATE_WINDOW_MS = 60 * 60 * 1000;
+const AGENT_RATE_MAX = 20;
+const GUEST_AGENT_RATE_MAX = 3;
+const agentRateBuckets = new Map();
+const guestAgentBuckets = new Map();
+
+function checkGuestAgentRateLimit(req, res) {
+  const key = req.ip || 'guest';
+  const now = Date.now();
+  const cutoff = now - AGENT_RATE_WINDOW_MS;
+  const recent = (guestAgentBuckets.get(key) || []).filter((ts) => ts > cutoff);
+  if (recent.length >= GUEST_AGENT_RATE_MAX) {
+    guestAgentBuckets.set(key, recent);
+    res.status(429).json({ error: "Sign in to join today's conversation", requireAuth: true });
+    return false;
+  }
+  recent.push(now);
+  guestAgentBuckets.set(key, recent);
+  return true;
+}
+
+function checkSpiciAgentRateLimit(req, res) {
+  const key = (req.currentUser && req.currentUser.uuid) || req.ip || 'guest';
+  const now = Date.now();
+  const cutoff = now - AGENT_RATE_WINDOW_MS;
+  const recent = (agentRateBuckets.get(key) || []).filter((ts) => ts > cutoff);
+  if (recent.length >= AGENT_RATE_MAX) {
+    agentRateBuckets.set(key, recent);
+    res.status(429).json({ error: 'Rate limit exceeded. Max 20 @spici requests per hour.' });
+    return false;
+  }
+  recent.push(now);
+  agentRateBuckets.set(key, recent);
+  return true;
+}
+
 router.post('/agent/chat', requireAuth, async (req, res) => {
+  if (!checkSpiciAgentRateLimit(req, res)) return;
   try {
     const message = String(req.body.message || '').trim();
     const media = req.body.media || null;
@@ -360,7 +645,8 @@ router.post('/agent/chat', requireAuth, async (req, res) => {
       skillSlug: String(req.body.skillSlug || ''),
       teamMode: Boolean(req.body.teamMode),
       approvalMode: req.body.approvalMode !== false,
-      preferredLang: String(req.body.preferredLang || '')
+      preferredLang: String(req.body.preferredLang || ''),
+      voiceMode: Boolean(req.body.voiceMode)
     });
     const uid = req.currentUser.uuid;
     const [sessions, memory, vault, workspaceFiles, approvalList] = await Promise.all([
@@ -390,6 +676,7 @@ router.post('/agent/chat', requireAuth, async (req, res) => {
 });
 
 router.post('/agent/chat/stream', requireAuth, async (req, res) => {
+  if (!checkSpiciAgentRateLimit(req, res)) return;
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
@@ -439,7 +726,9 @@ router.post('/agent/chat/stream', requireAuth, async (req, res) => {
       teamMode: Boolean(req.body.teamMode),
       approvalMode: req.body.approvalMode !== false,
       preferredLang: String(req.body.preferredLang || ''),
-      onProgress: (ev) => sendEvent('progress', ev)
+      voiceMode: Boolean(req.body.voiceMode),
+      onProgress: (ev) => sendEvent('progress', ev),
+      onToken: (delta) => sendEvent('chunk', { delta })
     });
     const uid = req.currentUser.uuid;
     const [sessions, memory, vault, workspaceFiles, approvalList] = await Promise.all([
@@ -475,6 +764,7 @@ router.post('/agent/chat/stream', requireAuth, async (req, res) => {
 });
 
 router.post('/agent/guest-chat', async (req, res) => {
+  if (!checkGuestAgentRateLimit(req, res)) return;
   try {
     const message = String(req.body.message || '').trim();
     const media = req.body.media || null;
@@ -493,7 +783,8 @@ router.post('/agent/guest-chat', async (req, res) => {
       postContext: null,
       customApiKey: String(req.body.customApiKey || ''),
       networkProfile: req.body.networkProfile || null,
-      preferredLang: String(req.body.preferredLang || '')
+      preferredLang: String(req.body.preferredLang || ''),
+      voiceMode: Boolean(req.body.voiceMode)
     });
     return res.json({ success: true, ...result });
   } catch (err) {
@@ -910,7 +1201,7 @@ router.post('/posts/:id/pin', requireAuth, async (req, res) => {
   try {
     const result = await db.togglePinPost(req.params.id, req.currentUser.uuid);
     if (result.error) {
-      return res.status(result.status || 400).json({ success: false, error: result.error });
+      return res.status(result.status || 400).json({ error: result.error });
     }
     realtime.broadcast('sync', { event: 'post_pinned', postId: req.params.id, pinned: result.pinned });
     return await sendSnapshot(res, req.currentUser.uuid, { pinned: result.pinned, pinnedAt: result.pinnedAt });
@@ -1228,7 +1519,7 @@ router.post('/reels/:id/pin', requireAuth, async (req, res) => {
   try {
     const result = await db.togglePinReel(req.params.id, req.currentUser.uuid);
     if (result.error) {
-      return res.status(result.status || 400).json({ success: false, error: result.error });
+      return res.status(result.status || 400).json({ error: result.error });
     }
     realtime.broadcast('sync', { event: 'reel_pinned', reelId: req.params.id, pinned: result.pinned });
     return await sendSnapshot(res, req.currentUser.uuid, { pinned: result.pinned, pinnedAt: result.pinnedAt });

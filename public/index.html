@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
   <title>Spici — Spirituality &amp; Science | Beyond Human Limitation</title>
   <meta name="description" content="Spici (Est. 27/11/2026, India) by Vanam Shiva Kumar — uniting personal spiritual experiences and modern scientific trends to evolve human awareness beyond limitation." />
-  <meta name="theme-color" content="#0C0E12" />
+  <meta name="theme-color" content="#000000" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Spici" />
   <meta property="og:title" content="Spici — Spirituality &amp; Science | Beyond Human Limitation" />
@@ -14,7 +14,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/spici-icon-192.png" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='1' x2='1' y2='0'%3E%3Cstop offset='0%25' stop-color='%23F5B041'/%3E%3Cstop offset='52%25' stop-color='%2322D3EE'/%3E%3Cstop offset='100%25' stop-color='%23A78BFA'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='15' fill='%2305070E'/%3E%3Crect x='2' y='2' width='60' height='60' rx='13' fill='none' stroke='url(%23g)' stroke-opacity='.55' stroke-width='2'/%3E%3Ctext x='11' y='44' font-family='Georgia,serif' font-weight='800' font-size='34' fill='%23FFFDF9'%3ES%3C/text%3E%3Cline x1='33' y1='50' x2='49' y2='14' stroke='url(%23g)' stroke-width='4.5' stroke-linecap='round'/%3E%3Ccircle cx='52' cy='46' r='4.2' fill='%23F5B041'/%3E%3C/svg%3E" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="manifest" href="/manifest.json" />
 
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
@@ -418,8 +418,7 @@
               <button type="button" data-app-tab="feed" class="app-nav-btn flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-400 transition hover:bg-white/5 hover:text-white"><i data-lucide="home" class="h-4 w-4"></i> <span>Home</span></button>
               <button type="button" data-app-tab="search" class="app-nav-btn flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-400 transition hover:bg-white/5 hover:text-white"><i data-lucide="search" class="h-4 w-4"></i> <span>Search</span></button>
               <button type="button" data-app-tab="bot" class="app-nav-btn flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-400 transition hover:bg-white/5 hover:text-white"><span class="flex items-center gap-2.5"><svg viewBox="0 0 64 64" class="h-5 w-5 shrink-0 rounded-md border border-slate-300 bg-white" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#ffffff"/><text x="10" y="45" font-family="Georgia, serif" font-weight="800" font-size="35" fill="#0f172a">S</text><line x1="33" y1="50" x2="49" y2="14" stroke="#0284c7" stroke-width="5" stroke-linecap="round"/><circle cx="52" cy="46" r="4.2" fill="#d97706"/></svg> <span>Agent</span></span></button>
-              <button type="button" data-app-tab="reels" class="app-nav-btn flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-400 transition hover:bg-white/5 hover:text-white"><i data-lucide="clapperboard" class="h-4 w-4"></i> <span>Reels</span></button>
-              <button type="button" data-app-tab="messages" class="app-nav-btn flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-400 transition hover:bg-white/5 hover:text-white"><i data-lucide="mail" class="h-4 w-4"></i> <span>Messages</span></button>
+              <button type="button" data-app-tab="messages" class="app-nav-btn flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-400 transition hover:bg-white/5 hover:text-white"><span class="flex items-center gap-3"><i data-lucide="mail" class="h-4 w-4"></i> <span>Messages</span></span><span class="messages-unread-badge hidden rounded-full bg-cyan-400 px-1.5 py-0.5 text-[10px] font-extrabold text-slate-950">0</span></button>
               <button type="button" data-app-tab="dashboard" class="app-nav-btn flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-400 transition hover:bg-white/5 hover:text-white"><i data-lucide="user" class="h-4 w-4"></i> <span>Profile</span></button>
               <!-- Founder Moderation Panel Tab -->
               <button type="button" id="sidebar-admin-tab-btn" data-app-tab="admin" class="hidden app-nav-btn flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold text-amber-300 transition hover:bg-amber-400/10">
@@ -483,8 +482,15 @@
                   <span class="realm-underline hidden absolute bottom-0 h-1 w-20 rounded-full bg-cyan-400"></span>
                 </button>
               </div>
-              <div class="flex items-center justify-between gap-2 px-1">
-                <span id="feed-live-date-title" class="text-xs font-bold text-amber-300">Today's Live Feed</span>
+              <div class="flex flex-wrap items-center justify-between gap-2 px-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span id="feed-live-date-title" class="text-xs font-bold text-amber-300">Today's Live Feed</span>
+                  <span id="feed-presence-pill" class="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/25 bg-emerald-400/10 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                    <span class="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <span><span id="feed-presence-count">1</span> minds present</span>
+                  </span>
+                  <span id="feed-reset-countdown" class="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-slate-300"></span>
+                </div>
                 <span id="feed-post-count" class="text-[11px] text-slate-500"></span>
               </div>
             </div>
@@ -576,13 +582,13 @@
     </div>
   </div>
 
-  <!-- Mobile Bottom App Bar (Home, Search, Spici center, Reels, Profile) -->
+  <!-- Mobile Bottom App Bar (Home, Search, Spici center, Messages, Profile) -->
   <nav id="mobile-app-bar" class="hidden fixed bottom-0 left-0 right-0 z-50 border-t border-white/10 bg-[#05070E]/95 backdrop-blur-xl lg:hidden" aria-label="Spici App Navigation">
     <div class="grid w-full grid-cols-5 px-1 py-1.5">
       <button type="button" data-app-tab="feed" class="app-nav-btn flex flex-col items-center gap-0.5 rounded-lg py-1 text-[10px] font-semibold text-slate-400"><i data-lucide="home" class="h-4 w-4"></i><span>Home</span></button>
       <button type="button" data-app-tab="search" class="app-nav-btn flex flex-col items-center gap-0.5 rounded-lg py-1 text-[10px] font-semibold text-slate-400"><i data-lucide="search" class="h-4 w-4"></i><span>Search</span></button>
       <button type="button" data-app-tab="bot" class="app-nav-btn flex flex-col items-center gap-0.5 rounded-lg py-1 text-[10px] font-bold text-cyan-300"><svg viewBox="0 0 64 64" class="h-4 w-4 rounded border border-slate-300 bg-white" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#ffffff"/><text x="10" y="45" font-family="Georgia, serif" font-weight="800" font-size="35" fill="#0f172a">S</text><line x1="33" y1="50" x2="49" y2="14" stroke="#0284c7" stroke-width="5" stroke-linecap="round"/><circle cx="52" cy="46" r="4.2" fill="#d97706"/></svg><span>Agent</span></button>
-      <button type="button" data-app-tab="reels" class="app-nav-btn flex flex-col items-center gap-0.5 rounded-lg py-1 text-[10px] font-semibold text-slate-400"><i data-lucide="clapperboard" class="h-4 w-4"></i><span>Reels</span></button>
+      <button type="button" data-app-tab="messages" class="app-nav-btn relative flex flex-col items-center gap-0.5 rounded-lg py-1 text-[10px] font-semibold text-slate-400"><i data-lucide="mail" class="h-4 w-4"></i><span>Messages</span><span class="messages-unread-badge hidden absolute right-3 top-0.5 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-cyan-400 px-1 text-[8px] font-extrabold text-slate-950">0</span></button>
       <button type="button" data-app-tab="dashboard" class="app-nav-btn flex flex-col items-center gap-0.5 rounded-lg py-1 text-[10px] font-semibold text-slate-400"><i data-lucide="user" class="h-4 w-4"></i><span>Profile</span></button>
     </div>
   </nav>
@@ -908,6 +914,14 @@
           <option value="none">No Image</option>
           <option value="upload">Upload Photo / Video...</option>
         </select>
+      </div>
+      <div id="post-topic-pills" class="flex flex-wrap items-center gap-1.5">
+        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">Topic:</span>
+        <button type="button" data-composer-topic="Meditation" class="composer-topic-pill rounded-full border border-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300 hover:border-amber-400/50">Meditation</button>
+        <button type="button" data-composer-topic="Neuroscience" class="composer-topic-pill rounded-full border border-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300 hover:border-amber-400/50">Neuroscience</button>
+        <button type="button" data-composer-topic="Consciousness" class="composer-topic-pill rounded-full border border-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300 hover:border-amber-400/50">Consciousness</button>
+        <button type="button" data-composer-topic="Habits" class="composer-topic-pill rounded-full border border-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300 hover:border-amber-400/50">Habits</button>
+        <button type="button" data-composer-topic="Cosmos" class="composer-topic-pill rounded-full border border-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300 hover:border-amber-400/50">Cosmos</button>
       </div>
       <div id="post-source-wrap" class="hidden">
         <input id="post-source-input" type="url" placeholder="Attach verified source URL (paper, journal, article — optional)" class="w-full rounded-xl border border-cyan-400/30 bg-[#05070E] px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />

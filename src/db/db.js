@@ -353,6 +353,13 @@ db.exec(`
     size_bytes INTEGER DEFAULT 0,
     created_ts INTEGER DEFAULT 0
   );
+
+  CREATE TABLE IF NOT EXISTS daily_poll_votes (
+    poll_date TEXT NOT NULL,
+    user_id   TEXT NOT NULL,
+    choice    TEXT NOT NULL,
+    PRIMARY KEY (poll_date, user_id)
+  );
 `);
 
 // Safely migrate older `users` or `login_history` tables if created by earlier run
@@ -371,11 +378,18 @@ ensureColumn('users', 'education', "TEXT DEFAULT ''");
 ensureColumn('users', 'focus', "TEXT DEFAULT 'Both'");
 ensureColumn('users', 'avatar_color', "TEXT DEFAULT 'from-amber-400 to-cyan-400'");
 ensureColumn('users', 'streak', 'INTEGER DEFAULT 1');
+ensureColumn('users', 'streak_count', 'INTEGER DEFAULT 0');
+ensureColumn('users', 'last_post_date', 'TEXT DEFAULT NULL');
+ensureColumn('users', 'referred_by', "TEXT DEFAULT ''");
+ensureColumn('users', 'invite_count', 'INTEGER DEFAULT 0');
+ensureColumn('users', 'is_founding', 'INTEGER DEFAULT 0');
+ensureColumn('posts', 'topic', "TEXT DEFAULT ''");
 ensureColumn('users', 'verified', 'INTEGER DEFAULT 1');
 ensureColumn('users', 'following_json', "TEXT DEFAULT '[]'");
 ensureColumn('users', 'followers_json', "TEXT DEFAULT '[]'");
 ensureColumn('posts', 'archived', 'INTEGER DEFAULT 0');
 ensureColumn('posts', 'pinned', 'INTEGER DEFAULT 0');
+ensureColumn('posts', 'is_pinned', 'INTEGER DEFAULT 0');
 ensureColumn('posts', 'pinned_at', 'INTEGER DEFAULT 0');
 ensureColumn('posts', 'reposted_by_json', "TEXT DEFAULT '[]'");
 ensureColumn('reels', 'edited', 'INTEGER DEFAULT 0');
@@ -483,6 +497,9 @@ function formatUserForClient(row, includePrivate = false) {
     verified: Boolean(row.verified),
     role: row.role || 'member',
     streak: Number(row.streak || 1),
+    streakCount: Number(row.streak_count ?? row.streak ?? 0),
+    inviteCount: Number(row.invite_count || 0),
+    isFounding: Boolean(row.is_founding),
     focus: row.focus || 'Both',
     gender: row.gender || '',
     country: row.country || 'India',
@@ -815,15 +832,31 @@ const sqliteApi = {
       gender: '',
       country: 'India',
       city: '',
-      education: ''
+      education: '',
+      referred_by: ''
     }, data);
+    const userCount = this.getUserCount();
+    row.is_founding = userCount < 500 ? 1 : 0;
+    row.invite_count = 0;
+    let referredBy = '';
+    const rawRef = String(row.referred_by || '').trim().replace(/^@/, '').slice(0, 64);
+    if (rawRef && rawRef.toLowerCase() !== String(row.username || '').toLowerCase()) {
+      const refUser = this.findByUsername(rawRef);
+      if (refUser) {
+        referredBy = refUser.username;
+        db.prepare(
+          'UPDATE users SET invite_count = COALESCE(invite_count, 0) + 1, is_founding = CASE WHEN COALESCE(invite_count, 0) + 1 >= 3 THEN 1 ELSE COALESCE(is_founding, 0) END WHERE id = ?'
+        ).run(refUser.id);
+      }
+    }
+    row.referred_by = referredBy;
     const stmt = db.prepare(`
       INSERT INTO users (
         uuid, username, email, password_hash, display_name, phone, gender, country, city, education, focus, bio,
-        role, avatar_url, avatar_color, streak, verified, following_json, followers_json
+        role, avatar_url, avatar_color, streak, verified, following_json, followers_json, referred_by, invite_count, is_founding
       ) VALUES (
         @uuid, @username, @email, @password_hash, @display_name, @phone, @gender, @country, @city, @education, @focus, @bio,
-        @role, @avatar_url, @avatar_color, @streak, @verified, @following_json, @followers_json
+        @role, @avatar_url, @avatar_color, @streak, @verified, @following_json, @followers_json, @referred_by, @invite_count, @is_founding
       )
     `);
     return stmt.run(row);
@@ -952,13 +985,15 @@ const sqliteApi = {
       authorId: p.author_id,
       category: p.category,
       mood: p.mood,
+      topic: p.topic || '',
       text: p.text,
       image: cleanLegacyVisual(p.image),
       sourceUrl: p.source_url || '',
       plainSummary: p.plain_summary || '',
       edited: Boolean(p.edited),
       archived: Boolean(p.archived),
-      pinned: Boolean(p.pinned),
+      pinned: Boolean(p.is_pinned || p.pinned),
+      isPinned: Boolean(p.is_pinned || p.pinned),
       pinnedAt: Number(p.pinned_at || 0),
       dateKey: p.date_key,
       createdAt: p.created_at_label,
@@ -1119,15 +1154,71 @@ const sqliteApi = {
   },
 
   // Posts CRUD
+  getDailyPollSummary(pollDate, userId = null) {
+    const rows = db.prepare(
+      'SELECT choice, COUNT(*) AS cnt FROM daily_poll_votes WHERE poll_date = ? GROUP BY choice'
+    ).all(pollDate);
+    let countA = 0;
+    let countB = 0;
+    for (const row of rows) {
+      if (String(row.choice).trim().toUpperCase() === 'A') countA = Number(row.cnt || 0);
+      if (String(row.choice).trim().toUpperCase() === 'B') countB = Number(row.cnt || 0);
+    }
+    let userChoice = null;
+    if (userId) {
+      const u = db.prepare(
+        'SELECT choice FROM daily_poll_votes WHERE poll_date = ? AND user_id = ? LIMIT 1'
+      ).get(pollDate, userId);
+      if (u && u.choice) userChoice = String(u.choice).trim().toUpperCase();
+    }
+    const totalVotes = countA + countB;
+    return {
+      totalVotes,
+      countA,
+      countB,
+      pctA: totalVotes ? Math.round((countA / totalVotes) * 100) : 0,
+      pctB: totalVotes ? Math.round((countB / totalVotes) * 100) : 0,
+      userChoice
+    };
+  },
+
+  voteDailyPoll(pollDate, userId, choice) {
+    db.prepare(
+      `INSERT INTO daily_poll_votes (poll_date, user_id, choice)
+       VALUES (?, ?, ?)
+       ON CONFLICT (poll_date, user_id) DO UPDATE SET choice = excluded.choice`
+    ).run(pollDate, userId, choice);
+    return this.getDailyPollSummary(pollDate, userId);
+  },
+
+  getTodaysPulsePosts(limit = 25) {
+    const todayKey = getDateKeyOffset(0);
+    const lim = Math.min(25, Math.max(1, Number(limit) || 25));
+    const rows = db.prepare(
+      'SELECT text FROM posts WHERE date_key = ? AND COALESCE(archived, 0) = 0 ORDER BY created_ts DESC LIMIT ?'
+    ).all(todayKey, lim);
+    return rows.map((row) => String(row.text || '').trim()).filter(Boolean);
+  },
+
+  getPostById(postId) {
+    return db.prepare(
+      `SELECT p.id, p.author_id, p.category, p.text, p.image, u.display_name, u.username
+       FROM posts p
+       LEFT JOIN users u ON u.uuid = p.author_id
+       WHERE p.id = ? LIMIT 1`
+    ).get(postId) || null;
+  },
+
   createPost(p) {
     db.prepare(`
-      INSERT INTO posts (id, author_id, category, mood, text, image, source_url, plain_summary, edited, date_key, created_at_label, reactions_json, saved_by_json, comments_json, created_ts)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, '[]', '[]', ?)
+      INSERT INTO posts (id, author_id, category, mood, topic, text, image, source_url, plain_summary, edited, date_key, created_at_label, reactions_json, saved_by_json, comments_json, created_ts)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, '[]', '[]', ?)
     `).run(
       p.id,
       p.authorId,
       p.category || 'Spirituality',
       p.mood || 'Peaceful',
+      String(p.topic || '').slice(0, 32),
       p.text,
       p.image || '',
       p.sourceUrl || '',
@@ -1137,7 +1228,19 @@ const sqliteApi = {
       JSON.stringify({ resonates: [], insightful: [], curious: [] }),
       Date.now()
     );
-    db.prepare("UPDATE users SET streak = streak + 1, updated_at = datetime('now') WHERE uuid = ?").run(p.authorId);
+    if (p.authorId) {
+      const uRow = db.prepare('SELECT streak_count, last_post_date FROM users WHERE uuid = ?').get(p.authorId);
+      if (uRow) {
+        const today = getDateKeyOffset(0);
+        const yesterday = getDateKeyOffset(-1);
+        const lastDate = uRow.last_post_date || '';
+        const nextStreak = lastDate === today
+          ? Math.max(1, Number(uRow.streak_count || 0))
+          : (lastDate === yesterday ? Number(uRow.streak_count || 0) + 1 : 1);
+        db.prepare("UPDATE users SET streak_count = ?, streak = ?, last_post_date = ?, updated_at = datetime('now') WHERE uuid = ?")
+          .run(nextStreak, nextStreak, today, p.authorId);
+      }
+    }
   },
 
   updatePost(postId, authorId, { text, sourceUrl }) {
@@ -1163,20 +1266,23 @@ const sqliteApi = {
     const row = db.prepare('SELECT * FROM posts WHERE id = ?').get(postId);
     if (!row) return { status: 404, error: 'Post not found.' };
     if (row.author_id !== authorId) return { status: 403, error: 'Not authorized to pin this post.' };
-    if (!row.pinned && row.archived) {
+    const currentlyPinned = Boolean(row.is_pinned || row.pinned);
+    if (!currentlyPinned && row.archived) {
       return { status: 400, error: 'Unarchive this post before pinning it.' };
     }
-    const next = row.pinned ? 0 : 1;
+    const next = !currentlyPinned;
     if (next) {
-      const pCount = db.prepare('SELECT COUNT(*) AS c FROM posts WHERE author_id = ? AND pinned = 1 AND COALESCE(archived, 0) = 0').get(authorId).c;
-      const rCount = db.prepare('SELECT COUNT(*) AS c FROM reels WHERE author_id = ? AND pinned = 1').get(authorId).c;
-      if (pCount + rCount >= 3) {
-        return { status: 400, error: 'You can pin up to 3 posts or reels on your profile. Unpin one first.' };
+      const pCount = db.prepare(
+        'SELECT COUNT(*) AS c FROM posts WHERE author_id = ? AND (COALESCE(is_pinned, 0) = 1 OR COALESCE(pinned, 0) = 1) AND COALESCE(archived, 0) = 0'
+      ).get(authorId).c;
+      if (pCount >= 3) {
+        return { status: 400, error: 'You can pin up to 3 posts.' };
       }
     }
-    const pinnedAt = next ? Date.now() : 0;
-    db.prepare('UPDATE posts SET pinned = ?, pinned_at = ? WHERE id = ?').run(next, pinnedAt, postId);
-    return { status: 200, pinned: Boolean(next), pinnedAt };
+    const pinnedAt = next ? Date.now() : null;
+    db.prepare('UPDATE posts SET is_pinned = ?, pinned = ?, pinned_at = ? WHERE id = ?')
+      .run(next ? 1 : 0, next ? 1 : 0, pinnedAt, postId);
+    return { status: 200, pinned: next, is_pinned: next, pinnedAt: pinnedAt || 0 };
   },
 
   deletePost(postId, authorId, isAdmin = false) {

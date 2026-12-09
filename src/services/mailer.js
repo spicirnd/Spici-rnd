@@ -66,14 +66,7 @@ function buildOtpHtml({ displayName, username, otp }) {
   `;
 }
 
-/**
- * Send registration OTP email using real SMTP (.env) when configured,
- * otherwise falls back to Ethereal SMTP test mailbox or console fallback.
- */
-async function sendRegistrationOtp({ toEmail, displayName, username, otp }) {
-  const subject = `${otp} is your Spici R&D verification code`;
-  const text = `${otp} is your Spici R&D verification OTP code (valid for 10 minutes).\n\nHello ${displayName || username},\nCopy and paste ${otp} on the Verification screen to verify your email and open your Spici Feed.\n\n— Spici R&D (India)`;
-  const html = buildOtpHtml({ displayName, username, otp });
+async function sendMailMessage({ toEmail, toName = '', subject, text, html, logTag = 'MAILER', sandboxMeta = {} }) {
   let lastDiagnosticError = '';
 
   // 1. Live Brevo HTTPS REST API (Port 443, works on Render Free Tier from verified Gmail without custom domain)
@@ -90,7 +83,7 @@ async function sendRegistrationOtp({ toEmail, displayName, username, otp }) {
       },
       body: JSON.stringify({
         sender: { name: senderName, email: senderEmail },
-        to: [{ email: toEmail, name: displayName || username || toEmail }],
+        to: [{ email: toEmail, name: toName || toEmail }],
         subject,
         htmlContent: html,
         textContent: text
@@ -100,7 +93,7 @@ async function sendRegistrationOtp({ toEmail, displayName, username, otp }) {
     if (!resp.ok) {
       throw new Error(resJson.message || `Brevo HTTP ${resp.status}`);
     }
-    console.log(`[MAILER:BREVO] OTP email delivered to ${toEmail} (messageId: ${resJson.messageId || 'ok'})`);
+    console.log(`[MAILER:BREVO] ${logTag} email delivered to ${toEmail} (messageId: ${resJson.messageId || 'ok'})`);
     return {
       deliveryMode: 'smtp',
       provider: 'brevo',
@@ -140,7 +133,7 @@ async function sendRegistrationOtp({ toEmail, displayName, username, otp }) {
           text,
           html
         });
-        console.log(`[MAILER:SMTP] OTP email delivered to ${toEmail} on port ${port} (messageId: ${info.messageId})`);
+        console.log(`[MAILER:SMTP] ${logTag} email delivered to ${toEmail} on port ${port} (messageId: ${info.messageId})`);
         return {
           deliveryMode: 'smtp',
           provider: 'smtp',
@@ -180,7 +173,7 @@ async function sendRegistrationOtp({ toEmail, displayName, username, otp }) {
       });
       const resJson = await resp.json().catch(() => ({}));
       if (resp.ok) {
-        console.log(`[MAILER:RESEND] OTP email delivered to ${toEmail} (id: ${resJson.id})`);
+        console.log(`[MAILER:RESEND] ${logTag} email delivered to ${toEmail} (id: ${resJson.id})`);
         return {
           deliveryMode: 'smtp',
           provider: 'resend',
@@ -246,23 +239,63 @@ async function sendRegistrationOtp({ toEmail, displayName, username, otp }) {
     ]);
 
     const previewUrl = nodemailer.getTestMessageUrl(info) || '';
-    console.log(`[MAILER:SANDBOX] OTP ${otp} for ${toEmail} sent via Ethereal SMTP -> ${previewUrl}`);
+    console.log(`[MAILER:SANDBOX] ${logTag} for ${toEmail} sent via Ethereal SMTP -> ${previewUrl}`);
     return {
       deliveryMode: 'ethereal',
       sentTo: toEmail,
       previewUrl,
-      sandboxOtp: otp
+      ...sandboxMeta
     };
   } catch (err) {
-    // 3. Offline / firewall fallback: log OTP in server terminal & mark local sandbox
-    console.log(`[MAILER:LOCAL] SMTP not configured & Ethereal unavailable (${err.message}). OTP for ${toEmail}: ${otp}`);
+    // 3. Offline / firewall fallback: log in server terminal & mark local sandbox
+    console.log(`[MAILER:LOCAL] SMTP not configured & Ethereal unavailable (${err.message}). ${logTag} for ${toEmail}`);
     return {
       deliveryMode: 'local-sandbox',
       sentTo: toEmail,
       previewUrl: '',
-      sandboxOtp: otp
+      ...sandboxMeta
     };
   }
+}
+
+/**
+ * Send registration OTP email using real SMTP (.env) when configured,
+ * otherwise falls back to Ethereal SMTP test mailbox or console fallback.
+ */
+async function sendRegistrationOtp({ toEmail, displayName, username, otp }) {
+  const subject = `${otp} is your Spici R&D verification code`;
+  const text = `${otp} is your Spici R&D verification OTP code (valid for 10 minutes).\n\nHello ${displayName || username},\nCopy and paste ${otp} on the Verification screen to verify your email and open your Spici Feed.\n\n— Spici R&D (India)`;
+  const html = buildOtpHtml({ displayName, username, otp });
+  return sendMailMessage({
+    toEmail,
+    toName: displayName || username || toEmail,
+    subject,
+    text,
+    html,
+    logTag: 'OTP',
+    sandboxMeta: { sandboxOtp: otp }
+  });
+}
+
+async function sendR2QuotaAlert({ toEmail, totalBytes, maxBytes }) {
+  const recipient = String(toEmail || '').trim();
+  if (!recipient) {
+    console.warn('[MAILER] ADMIN_ALERT_EMAIL is not set; skipping R2 storage limit alert email.');
+    return null;
+  }
+  const usedGb = (Number(totalBytes || 0) / (1024 * 1024 * 1024)).toFixed(2);
+  const limitGb = (Number(maxBytes || 0) / (1024 * 1024 * 1024)).toFixed(2);
+  const subject = 'Spici R&D Alert: R2 Media Storage Limit Reached (9.5 GB)';
+  const text = `Cloudflare R2 media storage usage has reached ${usedGb} GB (limit: ${limitGb} GB). New uploads have been automatically paused (HTTP 503).`;
+  const html = `<p><strong>Cloudflare R2 Media Storage Limit Reached</strong></p><p>Current usage: <strong>${usedGb} GB</strong> / Limit: <strong>${limitGb} GB</strong>.</p><p>Media uploads have been automatically paused (HTTP 503) to prevent overage charges.</p>`;
+  return sendMailMessage({
+    toEmail: recipient,
+    toName: 'Spici Admin',
+    subject,
+    text,
+    html,
+    logTag: 'R2_QUOTA_ALERT'
+  });
 }
 
 module.exports = {
@@ -270,5 +303,6 @@ module.exports = {
   isBrevoConfigured,
   isResendConfigured,
   getModeLabel,
-  sendRegistrationOtp
+  sendRegistrationOtp,
+  sendR2QuotaAlert
 };

@@ -4,6 +4,7 @@ const express = require('express');
 const session = require('express-session');
 const fs = require('fs');
 const db = require('./db/db');
+const r2 = require('./r2');
 const mailer = require('./services/mailer');
 const authRoutes = require('./routes/auth');
 const apiRoutes = require('./routes/api');
@@ -45,6 +46,9 @@ app.use('/api', apiRoutes);
 // ── Static Site, Uploads (Disk + DB Fallback w/ HTTP Range Streaming) & Flags ─
 const uploadsDir = path.join(__dirname, '..', 'uploads');
 fs.mkdirSync(uploadsDir, { recursive: true });
+if (r2.isConfigured()) {
+  r2.clearLocalUploadsCache(uploadsDir);
+}
 
 const UPLOAD_MIME_MAP = {
   '.mp4': 'video/mp4',
@@ -99,6 +103,64 @@ app.get('/uploads/:filename', async (req, res, next) => {
     return fs.createReadStream(diskPath).pipe(res);
   } catch (err) {
     return next(err);
+  }
+});
+
+function escapeMeta(val) {
+  return String(val || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function renderDynamicOgHtml({ title, description, image }) {
+  const htmlPath = path.join(__dirname, '..', 'public', 'index.html');
+  let html = fs.readFileSync(htmlPath, 'utf8');
+  const safeTitle = escapeMeta(title || 'Spici — Spirituality & Science');
+  const safeDesc = escapeMeta(description || 'Uniting personal spiritual experiences and modern scientific R&D.');
+  const safeImg = escapeMeta(image || '/spici-icon-512.png');
+  const twitterCard = image ? 'summary_large_image' : 'summary';
+
+  html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`);
+  html = html.replace(/<meta\s+property="og:title"[^>]*>/i, `<meta property="og:title" content="${safeTitle}" />`);
+  html = html.replace(/<meta\s+property="og:description"[^>]*>/i, `<meta property="og:description" content="${safeDesc}" />`);
+  const extraTags = `  <meta property="og:image" content="${safeImg}" />\n  <meta name="twitter:card" content="${twitterCard}" />\n  <meta name="twitter:title" content="${safeTitle}" />\n  <meta name="twitter:description" content="${safeDesc}" />\n  <meta name="twitter:image" content="${safeImg}" />\n</head>`;
+  return html.replace(/<\/head>/i, extraTags);
+}
+
+app.get('/post/:id', async (req, res, next) => {
+  try {
+    const post = typeof db.getPostById === 'function' ? await db.getPostById(req.params.id) : null;
+    if (!post) return next();
+    const author = post.username ? `@${post.username}` : (post.display_name || 'Spici Member');
+    const snippet = String(post.text || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+    const html = renderDynamicOgHtml({
+      title: `${author} on Spici (${post.category || 'Reflection'})`,
+      description: snippet,
+      image: post.image && !String(post.image).startsWith('data:') ? post.image : ''
+    });
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return res.send(html);
+  } catch {
+    return next();
+  }
+});
+
+app.get('/u/:username', async (req, res, next) => {
+  try {
+    const user = await db.findByUsername(req.params.username);
+    if (!user) return next();
+    const name = user.display_name || user.username;
+    const html = renderDynamicOgHtml({
+      title: `${name} (@${user.username}) • Spici`,
+      description: user.bio || `${name}'s reflections on Spirituality & Science on Spici.`,
+      image: user.avatar_url && !String(user.avatar_url).startsWith('data:') ? user.avatar_url : ''
+    });
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return res.send(html);
+  } catch {
+    return next();
   }
 });
 

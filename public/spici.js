@@ -970,9 +970,6 @@
           const u = snap.viewingProfileId ? getUserById(snap.viewingProfileId) : getCurrentUser();
           if (u && u.username) return '#/profile/' + encodeURIComponent(u.username);
         }
-        if (snap.appTab === 'reels' && snap.currentReelId) {
-          return '#/reel/' + encodeURIComponent(snap.currentReelId);
-        }
         if (snap.appTab === 'messages') {
           if (state.messagesMobileChatOpen && state.activeDmPartnerId) {
             const p = getUserById(state.activeDmPartnerId);
@@ -1268,7 +1265,7 @@
             } else {
               state.mode = 'app';
               state.appViewState = 'workspace';
-              state.appTab = 'reels';
+              state.appTab = 'feed';
               showToast('Shared reel not found.', 'error');
             }
           } else if (resolvedHash && (resolvedHash.startsWith('#/messages') || resolvedHash.startsWith('#messages'))) {
@@ -1537,7 +1534,7 @@
 
       function requireAuth(label) {
         const me = getCurrentUser();
-        if (!me) { showToast(`Log in to ${label}.`); switchMode('website', 'signin'); return null; }
+        if (!me) { showToast("Sign in to join today's conversation"); switchMode('website', 'signin'); return null; }
         return me;
       }
 
@@ -1556,12 +1553,6 @@
       function openSpiciAppGateway() {
         const drawer = document.getElementById('mobile-nav-drawer');
         if (drawer) drawer.classList.add('hidden');
-        if (!getCurrentUser()) {
-          try { sessionStorage.setItem('spici_pending_realm', state.activeRealm || 'Spirituality'); } catch (e) {}
-          showToast('Please Login or Create New Account first.');
-          switchMode('website', 'signin');
-          return;
-        }
         state.mode = 'app';
         state.appViewState = 'workspace';
         state.appTab = state.appTab || 'feed';
@@ -1747,11 +1738,12 @@
             if (workspace) workspace.classList.remove('hidden');
             if (state.activeRealm !== 'Science') state.activeRealm = 'Spirituality';
             if (state.appTab === 'explore') { state.appTab = 'search'; state.searchTab = 'explore'; }
+            if (state.appTab === 'reels') { state.appTab = 'feed'; }
             document.querySelectorAll('.app-view').forEach((v) => v.classList.add('hidden'));
             const activeView = document.getElementById(`app-view-${state.appTab}`);
             if (activeView) activeView.classList.remove('hidden');
 
-            const isFullCanvasTab = state.appTab === 'bot' || state.appTab === 'reels';
+            const isFullCanvasTab = state.appTab === 'bot';
             const isMessagesTab = state.appTab === 'messages';
             const hideMobileBar = isFullCanvasTab || (isMessagesTab && state.messagesMobileChatOpen);
             if (mobileBar) mobileBar.classList.toggle('hidden', hideMobileBar);
@@ -2091,6 +2083,141 @@
         `;
       }
 
+      let activeVideoViewerCleanup = null;
+
+      function closeFeedVideoViewer() {
+        if (typeof activeVideoViewerCleanup === 'function') {
+          activeVideoViewerCleanup();
+          activeVideoViewerCleanup = null;
+        }
+      }
+
+      function extractVideoPostTokens(post) {
+        const text = String((post && post.text) || '').toLowerCase();
+        const tags = text.match(/#[a-z0-9_]+/g) || [];
+        const words = text.replace(/#[a-z0-9_]+/g, ' ').split(/[^a-z0-9]+/).filter((w) => w.length > 3);
+        return { tags: new Set(tags), words: new Set(words), category: String((post && post.category) || '').toLowerCase() };
+      }
+
+      function openFeedVideoViewer(startPostId) {
+        closeFeedVideoViewer();
+        const allVideos = (state.posts || []).filter((p) => !p.archived && isVideoMediaUrl(p.image) && isPostVisible(p));
+        const startPost = allVideos.find((p) => p.id === startPostId) || (state.posts || []).find((p) => p.id === startPostId);
+        if (!startPost || !isVideoMediaUrl(startPost.image)) return;
+
+        const baseTokens = extractVideoPostTokens(startPost);
+        const others = allVideos
+          .filter((p) => p.id !== startPost.id)
+          .map((p) => {
+            const tok = extractVideoPostTokens(p);
+            let score = 0;
+            tok.tags.forEach((tg) => { if (baseTokens.tags.has(tg)) score += 3; });
+            if (tok.category && tok.category === baseTokens.category) score += 2;
+            tok.words.forEach((w) => { if (baseTokens.words.has(w)) score += 1; });
+            return { post: p, score, ts: parseItemTimestamp(p) };
+          })
+          .sort((a, b) => (b.score - a.score) || (b.ts - a.ts))
+          .map((x) => x.post);
+
+        const slides = [startPost, ...others];
+        const savedScrollY = window.scrollY || window.pageYOffset || 0;
+        const prevOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+
+        let viewerMuted = false;
+        const overlay = document.createElement('div');
+        overlay.id = 'spici-video-viewer';
+        overlay.setAttribute('style', 'position:fixed;inset:0;height:100dvh;background:#000;z-index:9999;');
+
+        const track = document.createElement('div');
+        track.setAttribute('style', 'height:100dvh;width:100%;overflow-y:scroll;scroll-snap-type:y mandatory;-webkit-overflow-scrolling:touch;');
+
+        track.innerHTML = slides.map((p, idx) => {
+          const author = getUserById(p.authorId) || { name: 'Member', username: 'member' };
+          const likesCount = Array.isArray(p.reactions && p.reactions.resonates) ? p.reactions.resonates.length : 0;
+          const commentsCount = (p.comments || []).reduce((acc, c) => acc + 1 + (Array.isArray(c && c.replies) ? c.replies.length : 0), 0);
+          return `
+            <div class="spici-vv-slide relative w-full bg-black flex items-center justify-center" data-vv-idx="${idx}" style="height:100dvh;scroll-snap-align:start;">
+              <video src="${esc(p.image)}" playsinline loop preload="${idx === 0 ? 'auto' : 'metadata'}" class="h-full w-full bg-black" style="object-fit:contain;"></video>
+              <button type="button" data-vv-close aria-label="Close video viewer" class="absolute left-4 top-4 z-20 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-xl font-bold text-white backdrop-blur-md hover:bg-black/80">&times;</button>
+              <button type="button" data-vv-mute aria-label="Toggle mute" class="absolute right-4 top-4 z-20 flex h-10 items-center gap-1.5 rounded-full bg-black/60 px-3 text-xs font-semibold text-white backdrop-blur-md hover:bg-black/80">${viewerMuted ? 'Muted' : 'Sound'}</button>
+              <div class="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-5 pb-7 text-white">
+                <p class="text-sm font-bold">${esc(author.name)} <span class="font-normal text-slate-300">@${esc(author.username)}</span></p>
+                ${p.text ? `<p class="mt-1 text-xs leading-relaxed text-slate-100 line-clamp-3">${esc(p.text)}</p>` : ''}
+                <div class="mt-2 flex items-center gap-4 text-xs font-semibold text-slate-200">
+                  <span>♥ ${likesCount}</span>
+                  <span>💬 ${commentsCount}</span>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        overlay.appendChild(track);
+        document.body.appendChild(overlay);
+
+        const videos = Array.from(track.querySelectorAll('video'));
+        const updateMuteLabels = () => {
+          videos.forEach((v) => { v.muted = viewerMuted; });
+          track.querySelectorAll('[data-vv-mute]').forEach((btn) => {
+            btn.textContent = viewerMuted ? 'Muted' : 'Sound';
+          });
+        };
+
+        const observer = new IntersectionObserver((entries) => {
+          entries.forEach((entry) => {
+            const vid = entry.target.querySelector('video');
+            if (!vid) return;
+            if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
+              vid.muted = viewerMuted;
+              vid.play().catch(() => {
+                viewerMuted = true;
+                updateMuteLabels();
+                vid.play().catch(() => {});
+              });
+            } else {
+              vid.pause();
+            }
+          });
+        }, { root: track, threshold: 0.65 });
+
+        track.querySelectorAll('.spici-vv-slide').forEach((slide) => observer.observe(slide));
+
+        const onClick = (e) => {
+          if (e.target.closest('[data-vv-close]')) {
+            closeFeedVideoViewer();
+            return;
+          }
+          if (e.target.closest('[data-vv-mute]')) {
+            viewerMuted = !viewerMuted;
+            updateMuteLabels();
+            return;
+          }
+          const vid = e.target.closest('video');
+          if (vid) {
+            if (vid.paused) vid.play().catch(() => {});
+            else vid.pause();
+          }
+        };
+
+        const onKeyDown = (e) => {
+          if (e.key === 'Escape') closeFeedVideoViewer();
+        };
+
+        overlay.addEventListener('click', onClick);
+        document.addEventListener('keydown', onKeyDown);
+
+        activeVideoViewerCleanup = () => {
+          observer.disconnect();
+          overlay.removeEventListener('click', onClick);
+          document.removeEventListener('keydown', onKeyDown);
+          videos.forEach((v) => { try { v.pause(); } catch {} });
+          overlay.remove();
+          document.body.style.overflow = prevOverflow;
+          window.scrollTo(0, savedScrollY);
+        };
+      }
+
       function buildPostCardHTML(post, options = {}) {
         const me = getCurrentUser();
         const author = getUserById(post.authorId) || { id: 'x', name: 'Member', username: 'member', avatarColor: 'from-slate-500 to-slate-400' };
@@ -2107,7 +2234,8 @@
         const totalCommentCount = (post.comments || []).reduce((acc, c) => acc + 1 + (Array.isArray(c && c.replies) ? c.replies.length : 0), 0);
 
         return `
-          <article class="surface rounded-3xl overflow-hidden" data-post-id="${esc(post.id)}">
+          <article class="surface relative rounded-3xl overflow-hidden" data-post-id="${esc(post.id)}">
+            ${post.pinned ? `<span class="pointer-events-none absolute right-3 top-3 z-10 inline-flex items-center justify-center rounded-full bg-black/50 p-1 text-white shadow-md backdrop-blur-sm" title="Pinned"><svg viewBox="0 0 24 24" class="h-3.5 w-3.5 fill-current" aria-hidden="true"><path d="M16 3a1 1 0 0 1 .7.29l4 4a1 1 0 0 1-.45 1.67l-3.47.87-3.44 3.44.52 3.12a1 1 0 0 1-.29.88l-.7.71a1 1 0 0 1-1.42 0L8.5 15.03l-4.24 4.24a1 1 0 0 1-1.42-1.42L7.08 13.6l-2.95-2.95a1 1 0 0 1 0-1.42l.71-.7a1 1 0 0 1 .88-.29l3.12.52 3.44-3.44.87-3.47A1 1 0 0 1 14 1.15l.08-.02A1 1 0 0 1 16 3Z"/></svg></span>` : ''}
             ${options.repostedByUsername ? `
               <div class="flex items-center gap-1.5 border-b border-white/[0.06] bg-emerald-400/5 px-4 py-1.5 text-[11px] font-semibold text-emerald-300">
                 <i data-lucide="repeat-2" class="h-3.5 w-3.5"></i>
@@ -2128,7 +2256,7 @@
                   ? `<details class="relative">
                        <summary class="cursor-pointer list-none rounded-lg p-1.5 text-slate-400 hover:bg-white/5 hover:text-white" title="Post Options" aria-label="Post Options"><i data-lucide="more-horizontal" class="h-4 w-4"></i></summary>
                        <div class="absolute right-0 mt-1 w-44 rounded-2xl border border-white/15 bg-[#060913] p-1.5 shadow-2xl z-20 space-y-1 text-xs">
-                         <button type="button" data-pin-post="${esc(post.id)}" class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-amber-300 hover:bg-white/5"><i data-lucide="${post.pinned ? 'pin-off' : 'pin'}" class="h-3.5 w-3.5"></i><span>${post.pinned ? 'Unpin from Profile' : 'Pin to Profile'}</span></button>
+                         <button type="button" data-pin-post="${esc(post.id)}" class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-amber-300 hover:bg-white/5"><i data-lucide="${post.pinned ? 'pin-off' : 'pin'}" class="h-3.5 w-3.5"></i><span>${post.pinned ? 'Unpin from profile' : 'Pin to profile'}</span></button>
                          <button type="button" data-edit-post="${esc(post.id)}" class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-cyan-300 hover:bg-white/5"><i data-lucide="pencil" class="h-3.5 w-3.5"></i><span>Edit Post</span></button>
                          <button type="button" data-archive-post="${esc(post.id)}" class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-amber-300 hover:bg-white/5"><i data-lucide="${post.archived ? 'archive-restore' : 'archive'}" class="h-3.5 w-3.5"></i><span>${post.archived ? 'Unarchive Post' : 'Archive Post'}</span></button>
                          <button type="button" data-delete-post="${esc(post.id)}" class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-rose-300 hover:bg-white/5"><i data-lucide="trash-2" class="h-3.5 w-3.5"></i><span>Delete Post</span></button>
@@ -2159,7 +2287,10 @@
 
             ${post.image
               ? (isVideoMediaUrl(post.image)
-                  ? `<video src="${esc(post.image)}" controls playsinline preload="metadata" class="max-h-96 w-full bg-black object-cover"></video>`
+                  ? `<div class="relative cursor-pointer bg-black group" data-open-video-viewer="${esc(post.id)}">
+                       <video src="${esc(post.image)}" playsinline muted preload="metadata" class="max-h-96 w-full bg-black object-cover pointer-events-none"></video>
+                       <span class="pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full bg-black/65 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-sm"><i data-lucide="maximize-2" class="h-3 w-3"></i> Watch</span>
+                     </div>`
                   : `<img src="${esc(post.image)}" loading="lazy" alt="Post visual" class="max-h-96 w-full object-cover" />`)
               : ''}
 
@@ -2181,6 +2312,10 @@
                 <button type="button" data-share-post="${esc(post.id)}" class="inline-flex items-center gap-1.5 font-semibold text-slate-300 transition active:scale-90 hover:text-white" title="Share Link">
                   <i data-lucide="share-2" class="h-4 w-4"></i>
                   <span class="hidden sm:inline">Share</span>
+                </button>
+                <button type="button" data-share-card-post="${esc(post.id)}" class="inline-flex items-center gap-1.5 font-semibold text-amber-300 transition active:scale-90 hover:text-amber-200" title="Share Quote Card">
+                  <i data-lucide="image" class="h-4 w-4"></i>
+                  <span class="hidden sm:inline">Share Card</span>
                 </button>
               </div>
               <button type="button" data-save-post="${esc(post.id)}" class="inline-flex items-center gap-1 font-semibold transition active:scale-90 ${saved ? 'text-amber-300' : 'text-slate-300 hover:text-white'}" title="${saved ? 'Saved' : 'Save'}">
@@ -2212,18 +2347,249 @@
         `;
       }
 
+      const DAILY_REFLECTION_PROMPTS = [
+        'Where did inner stillness sharpen your scientific curiosity today?',
+        'How does 5 minutes of slow nasal breathing shift your focus before deep work?',
+        'What in nature reminded you of cosmic order and mathematics today?',
+        'Which mental habit are you observing without judgment today?',
+        'How can modern AI amplify human compassion rather than distraction?',
+        'What ancient insight feels surprisingly aligned with modern neuroscience?',
+        'When did silence give you a clearer answer than overthinking?',
+        'What small experiment in attention or gratitude are you testing this week?',
+        'How do you balance empirical skepticism with open wonder?',
+        'What did you unlearn today to see reality more clearly?',
+        'How does sleep, breath, or sunlight affect your clarity of thought?',
+        'Which question in physics or consciousness humbles you most right now?',
+        'What act of quiet service or kindness grounded you today?',
+        'Where do intuition and evidence meet in your own lived experience?',
+        'What distraction did you step away from today—and what returned?',
+        'How would you explain one complex science idea to a curious child?',
+        'What does "learning in public" mean for your growth this month?',
+        'Which verse, quote, or equation stayed with you today?',
+        'How does slowing down change the quality of your decisions?',
+        'What pattern in your energy or mood did you notice today?',
+        'How can technology feel calmer and more respectful of human attention?',
+        'What is one assumption about yourself you tested gently today?',
+        'Where did awe—looking at stars, cells, or stillness—touch you today?',
+        'What practice keeps you steady when results take longer than expected?',
+        'How do you separate signal from noise in your daily information diet?',
+        'What conversation sparked both warmth and genuine inquiry today?',
+        'Which discipline—meditation, journaling, or movement—anchored your morning?',
+        'What small truth did honest self-observation reveal today?',
+        'How can science and spirituality collaborate on human well-being?',
+        'What are you grateful to carry forward into tomorrow?'
+      ];
+
+      function getTodaysDailyPrompt() {
+        const now = new Date();
+        const start = new Date(now.getFullYear(), 0, 0);
+        const dayOfYear = Math.floor((now - start) / 86400000);
+        return DAILY_REFLECTION_PROMPTS[Math.abs(dayOfYear) % DAILY_REFLECTION_PROMPTS.length];
+      }
+
+      async function generateAndShareQuoteCard({ text, authorLabel }) {
+        const cleanText = String(text || '').replace(/[`*_#>]+/g, '').replace(/\s+/g, ' ').trim();
+        if (!cleanText) return;
+        const canvas = document.createElement('canvas');
+        canvas.width = 1080;
+        canvas.height = 1350;
+        const ctx = canvas.getContext('2d');
+
+        // Jet-black background
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, 1080, 1350);
+
+        // Diagonal gold/cyan/violet prism accent line
+        const grad = ctx.createLinearGradient(120, 120, 960, 1230);
+        grad.addColorStop(0, '#F5B041');
+        grad.addColorStop(0.5, '#22D3EE');
+        grad.addColorStop(1, '#8B5CF6');
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 8;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(96, 150);
+        ctx.lineTo(984, 72);
+        ctx.stroke();
+
+        // Top tag
+        ctx.fillStyle = '#94A3B8';
+        ctx.font = '600 28px Inter, system-ui, sans-serif';
+        ctx.fillText('SPIRITUALITY × SCIENCE', 96, 220);
+
+        // Wrapped white quote text
+        ctx.fillStyle = '#FFFFFF';
+        const fontSize = cleanText.length > 220 ? 40 : 48;
+        const lineHeight = fontSize * 1.42;
+        ctx.font = `600 ${fontSize}px Inter, system-ui, sans-serif`;
+        const maxWidth = 888;
+        const words = cleanText.split(' ');
+        const lines = [];
+        let cur = '';
+        for (const w of words) {
+          const test = cur ? `${cur} ${w}` : w;
+          if (ctx.measureText(test).width > maxWidth && cur) {
+            lines.push(cur);
+            cur = w;
+            if (lines.length >= 12) break;
+          } else {
+            cur = test;
+          }
+        }
+        if (cur && lines.length < 12) lines.push(cur);
+        if (lines.length === 12 && words.join(' ').length > lines.join(' ').length) {
+          lines[11] = lines[11].slice(0, -3) + '...';
+        }
+        let y = 330;
+        for (const ln of lines) {
+          ctx.fillText(ln, 96, y);
+          y += lineHeight;
+        }
+
+        // Author label
+        ctx.fillStyle = '#F5B041';
+        ctx.font = '700 32px Inter, system-ui, sans-serif';
+        ctx.fillText(String(authorLabel || '@spici'), 96, Math.min(1140, y + 60));
+
+        // Footer
+        ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(96, 1215);
+        ctx.lineTo(984, 1215);
+        ctx.stroke();
+        ctx.fillStyle = '#94A3B8';
+        ctx.font = '600 26px Inter, system-ui, sans-serif';
+        ctx.fillText('SPICI • spicirnd.onrender.com', 96, 1268);
+
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+        if (!blob) return;
+        const file = new File([blob], 'spici-quote-card.png', { type: 'image/png' });
+        if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+          try {
+            await navigator.share({ files: [file], title: 'Spici Quote Card' });
+            return;
+          } catch (err) {
+            if (err && err.name === 'AbortError') return;
+          }
+        }
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'spici-quote-card.png';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        showToast('Quote Card PNG downloaded!');
+      }
+
+      const FEED_TOPICS = ['All', 'Meditation', 'Neuroscience', 'Consciousness', 'Habits', 'Cosmos'];
+      let composerSelectedTopic = '';
+      let dailyPollState = null;
+      let dailyPollLoading = false;
+
+      function fetchDailyPoll() {
+        if (dailyPollLoading) return;
+        dailyPollLoading = true;
+        spiciApi('/api/poll/today')
+          .then((data) => {
+            if (data && data.question) {
+              dailyPollState = data;
+              if (state.appTab === 'feed') renderFeed();
+            }
+          })
+          .catch(() => {})
+          .finally(() => { dailyPollLoading = false; });
+      }
+
+      function updateMidnightCountdown() {
+        const el = document.getElementById('feed-reset-countdown');
+        if (!el) return;
+        const now = new Date();
+        const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0);
+        const diffMs = Math.max(0, nextMidnight - now);
+        const totalMins = Math.floor(diffMs / 60000);
+        const hrs = String(Math.floor(totalMins / 60)).padStart(2, '0');
+        const mins = String(totalMins % 60).padStart(2, '0');
+        el.textContent = `Resets in ${hrs}h ${mins}m`;
+      }
+
+      function buildDailyPollCardHTML() {
+        if (!dailyPollState || !dailyPollState.question) return '';
+        const voted = Boolean(dailyPollState.userChoice);
+        const pctA = Number(dailyPollState.pctA || 0);
+        const pctB = Number(dailyPollState.pctB || 0);
+        return `
+          <div class="surface-subtle rounded-2xl border border-cyan-400/20 p-4 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-cyan-300">Daily Science × Spirituality Poll</span>
+              ${voted ? `<span class="text-[10px] text-slate-400">${Number(dailyPollState.totalVotes || 0)} votes</span>` : ''}
+            </div>
+            <p class="text-xs sm:text-sm font-semibold text-white">${esc(dailyPollState.question)}</p>
+            <div class="space-y-1.5">
+              ${['A', 'B'].map((optKey) => {
+                const label = optKey === 'A' ? dailyPollState.optionA : dailyPollState.optionB;
+                const pct = optKey === 'A' ? pctA : pctB;
+                const isSelected = dailyPollState.userChoice === optKey;
+                return `
+                  <button type="button" data-vote-daily-poll="${optKey}" class="relative w-full overflow-hidden rounded-xl border ${isSelected ? 'border-cyan-400/60 bg-cyan-400/10' : 'border-white/10 bg-[#05070E] hover:border-white/25'} px-3 py-2 text-left text-xs transition">
+                    ${voted ? `<span class="pointer-events-none absolute inset-y-0 left-0 bg-cyan-400/20 transition-all duration-500" style="width:${pct}%"></span>` : ''}
+                    <span class="relative flex items-center justify-between gap-2">
+                      <span class="font-medium ${isSelected ? 'text-cyan-200 font-bold' : 'text-slate-200'}">${esc(label)}</span>
+                      ${voted ? `<span class="font-bold text-cyan-300">${pct}%</span>` : ''}
+                    </span>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+            ${voted && dailyPollState.insight ? `
+              <p class="rounded-xl border border-amber-400/20 bg-amber-400/5 px-3 py-2 text-[11px] leading-relaxed text-slate-200">${esc(dailyPollState.insight)}</p>
+            ` : ''}
+          </div>
+        `;
+      }
+
+      function matchesTopicFilter(post) {
+        const activeTopic = state.activeTopicFilter || 'All';
+        if (activeTopic === 'All') return true;
+        if (String(post.topic || '').toLowerCase() === activeTopic.toLowerCase()) return true;
+        return String(post.text || '').toLowerCase().includes('#' + activeTopic.toLowerCase());
+      }
+
       function renderFeed() {
         const me = getCurrentUser();
         const todayKey = getDateKeyOffset(0);
         const titleEl = document.getElementById('feed-live-date-title');
         if (titleEl) titleEl.textContent = `Today's Live Feed (${todayKey})`;
         document.getElementById('composer-user-badge').textContent = me ? `@${me.username}` : 'Login to post';
+        const activeTopic = state.activeTopicFilter || 'All';
+        const topicPillsHTML = `
+          <div class="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+            ${FEED_TOPICS.map((tp) => `
+              <button type="button" data-filter-topic="${esc(tp)}" class="shrink-0 rounded-full px-3 py-1 text-[11px] font-bold transition ${activeTopic === tp ? 'bg-amber-400 text-slate-950' : 'border border-white/10 bg-[#0B1020] text-slate-300 hover:border-white/25 hover:text-white'}">${esc(tp)}</button>
+            `).join('')}
+          </div>
+        `;
+        const dailyPrompt = getTodaysDailyPrompt();
+        const promptBannerHTML = `
+          <div class="surface-subtle rounded-2xl border border-amber-400/20 px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+            <div class="min-w-0">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-amber-300">Daily Reflection Prompt</p>
+              <p class="text-xs sm:text-sm font-medium text-slate-100 mt-0.5">${esc(dailyPrompt)}</p>
+            </div>
+            <button type="button" data-share-daily-prompt="true" class="shrink-0 rounded-full bg-amber-400/15 border border-amber-400/35 px-3.5 py-1.5 text-[11px] font-bold text-amber-200 hover:bg-amber-400 hover:text-slate-950 transition">Share your reflection</button>
+          </div>
+        `;
+        if (!dailyPollState && !dailyPollLoading) fetchDailyPoll();
+        updateMidnightCountdown();
+        const pollCardHTML = buildDailyPollCardHTML();
         // STRICT SPICI RULE: Feed shows ONLY today's live posts by default. Previous days are viewed on user profiles.
-        const posts = state.posts.filter((p) => !p.archived && (p.dateKey || todayKey) === todayKey && matchesRealm(p.category) && isPostVisible(p));
+        const posts = state.posts.filter((p) => !p.archived && (p.dateKey || todayKey) === todayKey && matchesRealm(p.category) && matchesTopicFilter(p) && isPostVisible(p));
         document.getElementById('feed-post-count').textContent = `${posts.length} today`;
-        document.getElementById('feed-posts-list').innerHTML = posts.length
+        document.getElementById('feed-posts-list').innerHTML = topicPillsHTML + promptBannerHTML + pollCardHTML + (posts.length
           ? posts.map(buildPostCardHTML).join('')
-          : `<div class="surface-subtle rounded-3xl p-7 text-center text-xs text-slate-400">No live posts shared today yet. Tap + Create to share today's first reflection!</div>`;
+          : `<div class="surface-subtle rounded-3xl p-7 text-center text-xs text-slate-400">No live posts shared today yet. Tap + Create to share today's first reflection!</div>`);
       }
 
       function renderSearch() {
@@ -2696,6 +3062,10 @@
         merged.sort((a, b) => {
           const pinDiff = (b.post.pinned && !b.repostedByUsername ? 1 : 0) - (a.post.pinned && !a.repostedByUsername ? 1 : 0);
           if (pinDiff !== 0) return pinDiff;
+          if (a.post.pinned && b.post.pinned) {
+            const pinAtDiff = Number(b.post.pinnedAt || 0) - Number(a.post.pinnedAt || 0);
+            if (pinAtDiff !== 0) return pinAtDiff;
+          }
           return parseItemTimestamp(b.post) - parseItemTimestamp(a.post);
         });
         return merged;
@@ -2812,12 +3182,17 @@
                 ` : ''}
                 <h2 class="font-display truncate text-lg font-bold text-white">@${esc(profileUser.username)}</h2>
                 ${renderUserBadgeHTML(profileUser, false)}
-                <span class="rounded-full bg-amber-400/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">🔥 ${profileUser.streak || 1}d</span>
+                ${profileUser.isFounding ? `<span class="rounded-full bg-gradient-to-r from-amber-400/25 via-cyan-400/20 to-violet-400/25 border border-amber-400/40 px-2.5 py-0.5 text-[10px] font-bold text-amber-200">✦ Founding Prism</span>` : ''}
+                ${Number(profileUser.streakCount ?? profileUser.streak ?? 0) >= 1 ? `<span class="rounded-full bg-amber-400/15 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">🔥 ${Number(profileUser.streakCount ?? profileUser.streak ?? 0)}-day presence</span>` : ''}
                 ${followStatus === 'follow-back' ? '<span class="rounded-full bg-cyan-400/15 px-2 py-0.5 text-[10px] font-semibold text-cyan-300">Follows you</span>' : ''}
                 ${followStatus === 'mutual' ? '<span class="rounded-full bg-emerald-400/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">Mutual</span>' : ''}
               </div>
               <div class="flex items-center gap-2 shrink-0">
                 ${isOwnProfile ? `
+                  <button type="button" data-copy-invite-link="${esc(profileUser.username)}" title="Copy Referral Invite Link" class="inline-flex h-8 items-center gap-1 rounded-full border border-cyan-400/35 bg-cyan-400/10 px-2.5 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-400/20">
+                    <i data-lucide="link" class="h-3.5 w-3.5"></i>
+                    <span class="hidden sm:inline">Copy Invite Link</span>
+                  </button>
                   <button type="button" id="open-create-menu-btn" data-open-create-menu="true" title="Create Post, Reel, Go Live" class="inline-flex h-8 items-center gap-1 rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-3 text-xs font-bold text-slate-950 hover:brightness-110">
                     <i data-lucide="plus" class="h-4 w-4"></i>
                     <span>Create</span>
@@ -2997,11 +3372,11 @@
                               : `<div class="flex h-full w-full items-center justify-center p-2.5 text-[11px] leading-snug text-slate-200 line-clamp-4">${esc(p.text)}</div>`}
                             <span class="absolute bottom-1.5 left-1.5 rounded-full bg-black/75 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">${esc(p.category)} • ${esc(formatRelativeTime(p, ''))}</span>
                           </button>
-                          ${repostedByUsername ? `<span class="pointer-events-none absolute left-1.5 top-1.5 inline-flex items-center gap-0.5 rounded-full bg-emerald-500/90 px-1.5 py-0.5 text-[9px] font-bold text-slate-950"><i data-lucide="repeat-2" class="h-2.5 w-2.5"></i>Repost</span>` : (p.pinned ? `<span class="pointer-events-none absolute left-1.5 top-1.5 inline-flex items-center gap-0.5 rounded-full bg-amber-400 px-1.5 py-0.5 text-[9px] font-bold text-slate-950"><i data-lucide="pin" class="h-2.5 w-2.5"></i>Pinned</span>` : '')}
-                          ${isOwnProfile && !repostedByUsername ? `
-                            <button type="button" data-pin-post="${esc(p.id)}" class="absolute right-1.5 top-1.5 z-10 rounded-full bg-black/75 p-1.5 ${p.pinned ? 'text-amber-300' : 'text-slate-200'} hover:bg-amber-400 hover:text-slate-950 transition" title="${p.pinned ? 'Unpin Post' : 'Pin Post to Top'}" aria-label="${p.pinned ? 'Unpin Post' : 'Pin Post to Top'}">
-                              <i data-lucide="${p.pinned ? 'pin-off' : 'pin'}" class="h-3.5 w-3.5"></i>
-                            </button>
+                          ${repostedByUsername ? `<span class="pointer-events-none absolute left-1.5 top-1.5 inline-flex items-center gap-0.5 rounded-full bg-emerald-500/90 px-1.5 py-0.5 text-[9px] font-bold text-slate-950"><i data-lucide="repeat-2" class="h-2.5 w-2.5"></i>Repost</span>` : ''}
+                          ${p.pinned && !repostedByUsername ? `
+                            <span class="pointer-events-none absolute right-1.5 top-1.5 z-10 inline-flex items-center justify-center rounded-full bg-black/50 p-1 text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)]" title="Pinned">
+                              <svg viewBox="0 0 24 24" class="h-3.5 w-3.5 fill-current" aria-hidden="true"><path d="M16 3a1 1 0 0 1 .7.29l4 4a1 1 0 0 1-.45 1.67l-3.47.87-3.44 3.44.52 3.12a1 1 0 0 1-.29.88l-.7.71a1 1 0 0 1-1.42 0L8.5 15.03l-4.24 4.24a1 1 0 0 1-1.42-1.42L7.08 13.6l-2.95-2.95a1 1 0 0 1 0-1.42l.71-.7a1 1 0 0 1 .88-.29l3.12.52 3.44-3.44.87-3.47A1 1 0 0 1 14 1.15l.08-.02A1 1 0 0 1 16 3Z"/></svg>
+                            </span>
                           ` : ''}
                         </div>
                       `).join('')}
@@ -3601,7 +3976,7 @@
         };
       }
 
-      async function streamLangGraphAgent({ sessionId, message, history, media, modelMode, styleRule, tempMode, customApiKey, botId, skillSlug, teamMode, approvalMode, preferredLang, onProgress }) {
+      async function streamLangGraphAgent({ sessionId, message, history, media, modelMode, styleRule, tempMode, customApiKey, botId, skillSlug, teamMode, approvalMode, preferredLang, voiceMode, onProgress, onToken }) {
         const resp = await fetch('/api/agent/chat/stream', {
           method: 'POST',
           credentials: 'same-origin',
@@ -3620,11 +3995,19 @@
             teamMode: Boolean(teamMode),
             approvalMode: approvalMode !== false,
             preferredLang: preferredLang || '',
+            voiceMode: Boolean(voiceMode),
             networkProfile: getClientNetworkProfile()
           })
         });
         if (!resp.ok || !resp.body) {
-          throw new Error(`Agent stream failed (${resp.status})`);
+          let errMsg = `Agent stream failed (${resp.status})`;
+          try {
+            const errJson = await resp.json();
+            if (errJson && errJson.error) errMsg = errJson.error;
+          } catch {}
+          const err = new Error(errMsg);
+          err.status = resp.status;
+          throw err;
         }
         const reader = resp.body.getReader();
         const decoder = new TextDecoder('utf-8');
@@ -3643,6 +4026,8 @@
           try { parsed = JSON.parse(dataLine); } catch { return; }
           if (evType === 'progress' && typeof onProgress === 'function') {
             onProgress(parsed);
+          } else if (evType === 'chunk' && typeof onToken === 'function') {
+            onToken(parsed.delta || '');
           } else if (evType === 'done') {
             finalPayload = parsed;
           } else if (evType === 'error') {
@@ -3775,6 +4160,8 @@
           const cleanSpeech = String(text || '')
             .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1')
             .replace(/https?:\/\/\S+/gi, ' link ')
+            .replace(/^\s*[-•*]\s+/gm, '')
+            .replace(/^\s*\d+\.\s+/gm, '')
             .replace(/[`*_#>\[\]()~|]+/g, ' ')
             .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ')
             .replace(/\s+/g, ' ')
@@ -4947,6 +5334,12 @@
                 <button type="button" id="bot-clear-media-btn" class="text-[11px] font-bold text-rose-600 hover:underline">Remove</button>
               </div>
             ` : ''}
+            <div class="flex flex-wrap items-center gap-1.5 px-1">
+              <button type="button" id="bot-pulse-btn" class="inline-flex items-center gap-1.5 rounded-full border border-cyan-200 bg-cyan-50 px-3 py-1 text-[11px] font-semibold text-sky-800 transition hover:bg-cyan-100">
+                <i data-lucide="sparkles" class="h-3 w-3 text-sky-600"></i>
+                <span>Today's Pulse</span>
+              </button>
+            </div>
             <form id="bot-chat-form" autocomplete="off" class="grok-pill-composer flex items-center gap-1.5 rounded-full px-3 py-1.5 sm:px-3.5 sm:py-2">
               <input id="bot-media-input" type="file" accept="image/*,video/*" class="hidden" />
               <button type="button" id="bot-upload-media-btn" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900" title="Attach image or video">
@@ -5475,6 +5868,8 @@
                           ${!m.statusText && m.text ? `
                             <div class="relative flex items-center gap-1 pt-1.5 text-slate-500">
                               <button type="button" data-copy-msg="${idx}" class="inline-flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 hover:text-slate-900 transition" title="Copy response"><i data-lucide="copy" class="h-3.5 w-3.5"></i></button>
+                              <button type="button" data-share-card-msg="${idx}" class="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-amber-700 hover:bg-amber-50 transition" title="Share Quote Card"><i data-lucide="image" class="h-3.5 w-3.5"></i><span>Share Card</span></button>
+                              <button type="button" data-publish-bot-msg="${idx}" class="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-sky-700 hover:bg-sky-50 transition" title="Publish to Today's Feed"><i data-lucide="send" class="h-3.5 w-3.5"></i><span>Publish to Today's Feed</span></button>
                               <button type="button" data-rate-msg="${idx}" data-rate="good" class="inline-flex h-7 w-7 items-center justify-center rounded-lg transition ${m.rating === 'good' ? 'bg-emerald-50 text-emerald-600' : 'hover:bg-slate-100 hover:text-slate-900'}" title="Good response"><i data-lucide="thumbs-up" class="h-3.5 w-3.5"></i></button>
                               <button type="button" data-rate-msg="${idx}" data-rate="bad" class="inline-flex h-7 w-7 items-center justify-center rounded-lg transition ${m.rating === 'bad' ? 'bg-rose-50 text-rose-600' : 'hover:bg-slate-100 hover:text-slate-900'}" title="Bad response"><i data-lucide="thumbs-down" class="h-3.5 w-3.5"></i></button>
                               <button type="button" data-more-msg="${idx}" class="inline-flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 hover:text-slate-900 transition" title="More actions"><i data-lucide="more-horizontal" class="h-3.5 w-3.5"></i></button>
@@ -6764,6 +7159,113 @@
           return;
         }
 
+        const votePollBtn = t.closest('[data-vote-daily-poll]');
+        if (votePollBtn) {
+          const me = requireAuth("vote in today's poll"); if (!me) return;
+          const choice = votePollBtn.dataset.voteDailyPoll;
+          spiciApi('/api/poll/vote', { method: 'POST', body: { choice } })
+            .then((data) => {
+              if (data && data.question) {
+                dailyPollState = data;
+                renderFeed();
+                if (window.lucide) window.lucide.createIcons();
+              }
+            })
+            .catch((err) => showToast(err.message || 'Could not record vote.', 'error'));
+          return;
+        }
+
+        const publishBotBtn = t.closest('[data-publish-bot-msg]');
+        if (publishBotBtn) {
+          const me = requireAuth("publish to Today's Feed"); if (!me) return;
+          const idx = Number(publishBotBtn.dataset.publishBotMsg);
+          const m = (state.botMessages || [])[idx];
+          if (!m || !m.text) return;
+          const cleanBody = String(m.text).replace(/^Namaste\s+/i, '').trim();
+          const postText = `${cleanBody}\n\n— via @spici`;
+          spiciApi('/api/posts', {
+            method: 'POST',
+            body: {
+              category: 'Spirituality',
+              mood: 'Inspired',
+              text: postText,
+              plainSummary: cleanBody.slice(0, 140)
+            }
+          }).then((data) => {
+            if (data && data.state) applyServerSnapshot(data.state);
+            saveState();
+            renderAll();
+            showToast("Published to Today's Live Feed!");
+          }).catch((err) => showToast(err.message || 'Could not publish post.', 'error'));
+          return;
+        }
+
+        const filterTopicBtn = t.closest('[data-filter-topic]');
+        if (filterTopicBtn) {
+          state.activeTopicFilter = filterTopicBtn.dataset.filterTopic || 'All';
+          renderFeed();
+          if (window.lucide) window.lucide.createIcons();
+          return;
+        }
+
+        const composerTopicBtn = t.closest('[data-composer-topic]');
+        if (composerTopicBtn) {
+          const picked = composerTopicBtn.dataset.composerTopic || '';
+          composerSelectedTopic = composerSelectedTopic === picked ? '' : picked;
+          document.querySelectorAll('.composer-topic-pill').forEach((btn) => {
+            const active = btn.dataset.composerTopic === composerSelectedTopic;
+            btn.className = 'composer-topic-pill rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ' + (
+              active ? 'bg-amber-400 text-slate-950 border border-amber-400' : 'border border-white/15 text-slate-300 hover:border-amber-400/50'
+            );
+          });
+          return;
+        }
+
+        const copyInviteBtn = t.closest('[data-copy-invite-link]');
+        if (copyInviteBtn) {
+          const uname = copyInviteBtn.dataset.copyInviteLink || '';
+          const inviteUrl = `${window.location.origin}/?ref=${encodeURIComponent(uname)}`;
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(inviteUrl).then(() => showToast('Invite link copied!')).catch(() => showToast(inviteUrl));
+          } else {
+            showToast(inviteUrl);
+          }
+          return;
+        }
+
+        const shareDailyPromptBtn = t.closest('[data-share-daily-prompt]');
+        if (shareDailyPromptBtn) {
+          const me = requireAuth('share your reflection'); if (!me) return;
+          const modalEl = document.getElementById('create-post-modal');
+          const inpEl = document.getElementById('post-text-input');
+          if (modalEl) modalEl.classList.remove('hidden');
+          if (inpEl) {
+            inpEl.value = `#DailyReflection ${getTodaysDailyPrompt()}\n\n`;
+            inpEl.focus();
+          }
+          return;
+        }
+
+        const shareCardPostBtn = t.closest('[data-share-card-post]');
+        if (shareCardPostBtn) {
+          const p = state.posts.find((x) => x.id === shareCardPostBtn.dataset.shareCardPost);
+          if (p) {
+            const author = getUserById(p.authorId);
+            generateAndShareQuoteCard({ text: p.text, authorLabel: author ? `@${author.username}` : '@spici' });
+          }
+          return;
+        }
+
+        const shareCardMsgBtn = t.closest('[data-share-card-msg]');
+        if (shareCardMsgBtn) {
+          const idx = Number(shareCardMsgBtn.dataset.shareCardMsg);
+          const m = (state.botMessages || [])[idx];
+          if (m && m.text) {
+            generateAndShareQuoteCard({ text: m.text, authorLabel: '@spici AI' });
+          }
+          return;
+        }
+
         const sharePostBtn = t.closest('[data-share-post]');
         if (sharePostBtn) {
           shareOrCopyLink({
@@ -6844,6 +7346,12 @@
               refreshVisibleViewsAfterMutation();
               showToast(err.message || 'Failed to delete post.', 'error');
             });
+          return;
+        }
+
+        const openVideoViewerBtn = t.closest('[data-open-video-viewer]');
+        if (openVideoViewerBtn) {
+          openFeedVideoViewer(openVideoViewerBtn.dataset.openVideoViewer);
           return;
         }
 
@@ -7870,6 +8378,16 @@
           const inpEl = document.getElementById('bot-prompt-input'); if (inpEl) inpEl.focus();
           return;
         }
+        if (t.closest('#bot-pulse-btn')) {
+          const inpEl = document.getElementById('bot-prompt-input');
+          const formEl = document.getElementById('bot-chat-form');
+          if (inpEl && formEl) {
+            inpEl.value = '/pulse';
+            botPromptDraft = '/pulse';
+            formEl.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+          }
+          return;
+        }
         if (t.closest('#bot-new-chat-btn') || t.closest('#bot-top-new-chat-btn') || t.closest('#bot-clear-chat-btn')) {
           isBotStreaming = false;
           isBotThinking = false;
@@ -8593,6 +9111,7 @@
               voiceModeSessionLang = 'te-IN';
             }
 
+            let lastStreamRenderAt = 0;
             streamLangGraphAgent({
               sessionId: state.botTempMode ? null : state.activeBotSessionId,
               message: txt,
@@ -8606,15 +9125,42 @@
               teamMode: Boolean(state.botTeamMode),
               approvalMode: state.botApprovalMode !== false,
               preferredLang: activePreferredLang,
+              voiceMode: Boolean(spiciVoiceMode),
               onProgress: (ev) => {
                 const target = state.botMessages.find((m) => m.id === msgId);
-                if (target && ev && ev.label) {
+                if (target && ev && ev.label && !target.text) {
                   target.statusText = ev.label;
+                  renderBotView(); if (window.lucide) window.lucide.createIcons();
+                  scrollBot();
+                }
+              },
+              onToken: (delta) => {
+                if (!delta) return;
+                const target = state.botMessages.find((m) => m.id === msgId);
+                if (!target) return;
+                target.statusText = '';
+                target.text = (target.text || '') + delta;
+                const now = Date.now();
+                if (now - lastStreamRenderAt >= 60) {
+                  lastStreamRenderAt = now;
                   renderBotView(); if (window.lucide) window.lucide.createIcons();
                   scrollBot();
                 }
               }
             }).then(handleAgentSuccess).catch(async (err) => {
+              if (err && err.status === 429) {
+                isBotStreaming = false;
+                isBotThinking = false;
+                const target = state.botMessages.find((m) => m.id === msgId);
+                if (target) {
+                  target.statusText = '';
+                  target.text = err.message || 'Rate limit exceeded. Max 20 @spici requests per hour.';
+                }
+                renderBotView(); if (window.lucide) window.lucide.createIcons();
+                scrollBot();
+                showToast(err.message || 'Rate limit exceeded.', 'error');
+                return;
+              }
               const fallbackBody = {
                 sessionId: state.botTempMode ? null : state.activeBotSessionId,
                 message: txt,
@@ -8628,6 +9174,7 @@
                 teamMode: Boolean(state.botTeamMode),
                 approvalMode: state.botApprovalMode !== false,
                 preferredLang: activePreferredLang,
+                voiceMode: Boolean(spiciVoiceMode),
                 networkProfile: getClientNetworkProfile()
               };
               try {
@@ -8670,6 +9217,17 @@
             return;
           }
 
+          const guestCountKey = 'spici_guest_ai_count';
+          let guestCount = 0;
+          try { guestCount = Number(localStorage.getItem(guestCountKey) || 0); } catch {}
+          if (guestCount >= 3) {
+            state.botMessages.pop();
+            saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+            showToast("Sign in to join today's conversation");
+            switchMode('website', 'signin');
+            return;
+          }
+
           const ensureFirstTurnGreeting = (replyTxt) => {
             if (prevHistory.length > 0) return replyTxt;
             const s = String(replyTxt || '').replace(/^(?:namaste[,\s!.:-]*(?:ala\s+vun+aru\??)?\s*)/i, '').trim();
@@ -8703,9 +9261,11 @@
               styleRule: combinedStyleRule,
               customApiKey: (state.aiConfig && state.aiConfig.geminiKey) || '',
               preferredLang: guestPreferredLang,
+              voiceMode: Boolean(spiciVoiceMode),
               networkProfile: getClientNetworkProfile()
             }
           }).then(async (payload) => {
+            try { localStorage.setItem(guestCountKey, String(guestCount + 1)); } catch {}
             isBotThinking = false;
             if (payload && payload.geminiModel === 'geo-blocked-fallback' && state.aiConfig && state.aiConfig.geminiKey && state.aiConfig.geminiKey.trim()) {
               const browserGemini = await askLiveGeminiIfConfigured(txt, mediaCopy, null, prevHistory);
@@ -8740,8 +9300,16 @@
               const spokenIdx = fIdx >= 0 ? fIdx : Math.max(0, state.botMessages.length - 1);
               speakBotText(finalTxt, resolvedGuestLang || payload.lang, () => { if (spiciVoiceMode) toggleBotVoice(true); }, { msgIdx: spokenIdx });
             }
-          }).catch(async () => {
+          }).catch(async (err) => {
             isBotThinking = false;
+            if (err && (err.status === 429 || /Sign in to join/i.test(err.message || ''))) {
+              const target = state.botMessages.find((m) => m.id === msgId);
+              if (target) { target.statusText = ''; target.text = "Sign in to join today's conversation."; }
+              renderBotView(); if (window.lucide) window.lucide.createIcons();
+              showToast("Sign in to join today's conversation");
+              switchMode('website', 'signin');
+              return;
+            }
             const fallbackRes = generateSpiciBotReply(txt, mediaCopy, null);
             const hasLiveKey = Boolean(state.aiConfig && state.aiConfig.geminiKey && state.aiConfig.geminiKey.trim());
             const resolved = hasLiveKey
@@ -9055,17 +9623,48 @@
       // ---------- DIRECT ELEMENT LISTENERS ----------
       let deferredInstallPrompt = null;
       let relatedAppInstalled = false;
+      function renderPwaInstallPill() {
+        let pill = document.getElementById('pwa-install-pill');
+        if (!deferredInstallPrompt || isSpiciInstalled() || sessionStorage.getItem('spici_pwa_dismissed') === '1') {
+          if (pill) pill.remove();
+          return;
+        }
+        if (!pill) {
+          pill = document.createElement('div');
+          pill.id = 'pwa-install-pill';
+          pill.className = 'fixed bottom-16 right-4 z-50 flex items-center gap-1.5 rounded-full border border-cyan-400/40 bg-[#0B1020]/95 px-3 py-1.5 text-xs font-bold text-white shadow-xl backdrop-blur-md lg:bottom-5';
+          pill.innerHTML = `<button type="button" id="pwa-install-trigger" class="inline-flex items-center gap-1.5 text-cyan-300 hover:text-white">Install Spici App</button><button type="button" id="pwa-install-dismiss" aria-label="Dismiss" class="ml-1 text-slate-400 hover:text-white">&times;</button>`;
+          document.body.appendChild(pill);
+          pill.querySelector('#pwa-install-trigger').addEventListener('click', async () => {
+            if (!deferredInstallPrompt) return;
+            deferredInstallPrompt.prompt();
+            await deferredInstallPrompt.userChoice.catch(() => {});
+            deferredInstallPrompt = null;
+            renderPwaInstallPill();
+          });
+          pill.querySelector('#pwa-install-dismiss').addEventListener('click', () => {
+            try { sessionStorage.setItem('spici_pwa_dismissed', '1'); } catch {}
+            renderPwaInstallPill();
+          });
+        }
+      }
       if (typeof window !== 'undefined') {
+        try {
+          const refParam = new URLSearchParams(window.location.search).get('ref');
+          if (refParam) localStorage.setItem('spici_ref', refParam.replace(/^@/, '').trim().slice(0, 64));
+        } catch {}
         window.addEventListener('beforeinstallprompt', (e) => {
           e.preventDefault();
           deferredInstallPrompt = e;
           updateAppDownloadBanner();
+          renderPwaInstallPill();
         });
         window.addEventListener('appinstalled', () => {
           deferredInstallPrompt = null;
           relatedAppInstalled = true;
           closeModal('install-app-modal');
           updateAppDownloadBanner();
+          renderPwaInstallPill();
           showToast('Spici App installed!');
         });
         if ('serviceWorker' in navigator) {
@@ -10136,7 +10735,8 @@
               password,
               focus: 'Both',
               bio: '',
-              avatarUrl: regPhotoPicker ? regPhotoPicker.getPhoto() : ''
+              avatarUrl: regPhotoPicker ? regPhotoPicker.getPhoto() : '',
+              ref: (() => { try { return localStorage.getItem('spici_ref') || ''; } catch { return ''; } })()
             }
           });
           pendingRegistration = { email, username, name };
@@ -10390,6 +10990,7 @@
               authorId: me.id,
               category: cat,
               mood,
+              topic: composerSelectedTopic || '',
               text,
               image: img,
               sourceUrl,
@@ -10412,6 +11013,7 @@
               id: v !== 'upload' ? tempId : undefined,
               category: cat,
               mood,
+              topic: composerSelectedTopic || '',
               text,
               image: img,
               sourceUrl,
@@ -10420,6 +11022,10 @@
           });
           applyServerSnapshot(data.state);
           textEl.value = ''; document.getElementById('post-source-input').value = ''; pendingUploadedImage = ''; pendingUploadedImageFile = null;
+          composerSelectedTopic = '';
+          document.querySelectorAll('.composer-topic-pill').forEach((btn) => {
+            btn.className = 'composer-topic-pill rounded-full border border-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300 hover:border-amber-400/50';
+          });
           if (visSel) visSel.value = 'none';
           const vEl = document.getElementById('post-upload-video'); if (vEl) { vEl.src = ''; vEl.classList.add('hidden'); }
           const prev = document.getElementById('post-upload-preview'); if (prev) prev.classList.add('hidden');
@@ -10716,12 +11322,21 @@
         });
       }
 
+      updateMidnightCountdown();
+      setInterval(updateMidnightCountdown, 60000);
+
       if (typeof window.EventSource === 'function') {
         sseSource = new EventSource('/api/events');
         sseSource.onmessage = (evt) => {
           try {
             const payload = JSON.parse(evt.data || '{}');
-            if (payload.type === 'connected') return;
+            if (payload.type === 'connected' || payload.type === 'presence') {
+              const countEl = document.getElementById('feed-presence-count');
+              if (countEl && payload.count !== undefined) {
+                countEl.textContent = String(Math.max(1, Number(payload.count || 1)));
+              }
+              return;
+            }
             if (payload.event === 'routine_completed' && payload.title) {
               showToast(`Routine "${payload.title}" completed!`);
             } else if (payload.event === 'approval_required' && payload.title) {

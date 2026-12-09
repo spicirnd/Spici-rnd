@@ -1,4 +1,5 @@
 const { Pool } = require('pg');
+const r2 = require('../r2');
 
 function parseJson(str, fallback) {
   if (str && typeof str === 'object') return str;
@@ -30,6 +31,9 @@ function formatUserForClient(row, includePrivate = false) {
     verified: Boolean(row.verified),
     role: row.role || 'member',
     streak: Number(row.streak || 1),
+    streakCount: Number(row.streak_count ?? row.streak ?? 0),
+    inviteCount: Number(row.invite_count || 0),
+    isFounding: Boolean(row.is_founding),
     focus: row.focus || 'Both',
     gender: row.gender || '',
     country: row.country || 'India',
@@ -146,7 +150,7 @@ function normalizePgConfig(rawConnectionString) {
       user: decodeSafe(parsedUrl.username || '') || undefined,
       password: decodeSafe(parsedUrl.password || '') || undefined,
       database: decodeSafe(parsedUrl.pathname.replace(/^\/+/, '')) || 'neondb',
-      ssl: isLocal ? false : { rejectUnauthorized: false },
+      ssl: { rejectUnauthorized: false },
       max: 10,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 10000
@@ -527,8 +531,31 @@ function createPgDb(connectionString) {
         size_bytes INTEGER DEFAULT 0,
         created_ts BIGINT DEFAULT 0
       );
+
+      CREATE TABLE IF NOT EXISTS r2_storage_quota (
+        id          INT PRIMARY KEY DEFAULT 1,
+        total_bytes BIGINT DEFAULT 0,
+        alert_sent  BOOLEAN DEFAULT FALSE
+      );
+      INSERT INTO r2_storage_quota (id, total_bytes, alert_sent)
+      VALUES (1, 0, FALSE)
+      ON CONFLICT (id) DO NOTHING;
+
+      CREATE TABLE IF NOT EXISTS daily_poll_votes (
+        poll_date DATE NOT NULL,
+        user_id   TEXT NOT NULL,
+        choice    CHAR(1) NOT NULL,
+        PRIMARY KEY (poll_date, user_id)
+      );
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS streak_count INT DEFAULT 0;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS last_post_date DATE NULL;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by VARCHAR(64) DEFAULT '';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS invite_count INT DEFAULT 0;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS is_founding BOOLEAN DEFAULT FALSE;
+      ALTER TABLE posts ADD COLUMN IF NOT EXISTS topic VARCHAR(32) DEFAULT '';
       ALTER TABLE posts ADD COLUMN IF NOT EXISTS archived INTEGER DEFAULT 0;
       ALTER TABLE posts ADD COLUMN IF NOT EXISTS pinned INTEGER DEFAULT 0;
+      ALTER TABLE posts ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN DEFAULT FALSE;
       ALTER TABLE posts ADD COLUMN IF NOT EXISTS pinned_at BIGINT DEFAULT 0;
       ALTER TABLE posts ADD COLUMN IF NOT EXISTS reposted_by_json TEXT DEFAULT '[]';
       ALTER TABLE reels ADD COLUMN IF NOT EXISTS edited INTEGER DEFAULT 0;
@@ -539,6 +566,28 @@ function createPgDb(connectionString) {
       ALTER TABLE stories ADD COLUMN IF NOT EXISTS comments_json TEXT DEFAULT '[]';
       ALTER TABLE highlights ADD COLUMN IF NOT EXISTS comments_json TEXT DEFAULT '[]';
     `);
+
+    await cleanupExpiredRows();
+    if (!cleanupTimer) {
+      cleanupTimer = setInterval(() => {
+        cleanupExpiredRows().catch((err) => console.warn('[Spici DB] Scheduled cleanup failed:', err.message));
+      }, 24 * 60 * 60 * 1000);
+      if (typeof cleanupTimer.unref === 'function') cleanupTimer.unref();
+    }
+  }
+
+  let cleanupTimer = null;
+
+  async function cleanupExpiredRows() {
+    try {
+      await query('DELETE FROM pending_otps WHERE expires_ts < $1', [Date.now()]);
+      const sessTable = await query("SELECT to_regclass('public.user_sessions') AS tbl");
+      if (sessTable.rows[0]?.tbl) {
+        await query('DELETE FROM user_sessions WHERE expire < NOW()');
+      }
+    } catch (err) {
+      console.warn('[Spici DB] Cleanup skipped:', err.message);
+    }
   }
 
   return {
@@ -558,19 +607,35 @@ function createPgDb(connectionString) {
         gender: '',
         country: 'India',
         city: '',
-        education: ''
+        education: '',
+        referred_by: ''
       }, data);
+      const userCount = await this.getUserCount();
+      const isFounding = userCount < 500;
+      let referredBy = '';
+      const rawRef = String(row.referred_by || '').trim().replace(/^@/, '').slice(0, 64);
+      if (rawRef && rawRef.toLowerCase() !== String(row.username || '').toLowerCase()) {
+        const refUser = await this.findByUsername(rawRef);
+        if (refUser) {
+          referredBy = refUser.username;
+          await query(
+            'UPDATE users SET invite_count = COALESCE(invite_count, 0) + 1, is_founding = CASE WHEN COALESCE(invite_count, 0) + 1 >= 3 THEN TRUE ELSE COALESCE(is_founding, FALSE) END WHERE id = $1',
+            [refUser.id]
+          );
+        }
+      }
       await query(
         `INSERT INTO users (
           uuid, username, email, password_hash, display_name, phone, gender, country, city, education, focus, bio,
-          role, avatar_url, avatar_color, streak, verified, following_json, followers_json
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+          role, avatar_url, avatar_color, streak, verified, following_json, followers_json, referred_by, invite_count, is_founding
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,0,$21)`,
         [
           row.uuid, row.username, row.email, row.password_hash, row.display_name || '',
           row.phone || '', row.gender || '', row.country || 'India', row.city || '',
           row.education || '', row.focus || 'Both', row.bio || '', row.role || 'member',
           row.avatar_url || '', row.avatar_color || 'from-amber-400 to-cyan-400',
-          row.streak ?? 1, row.verified ?? 1, row.following_json || '[]', row.followers_json || '[]'
+          row.streak ?? 1, row.verified ?? 1, row.following_json || '[]', row.followers_json || '[]',
+          referredBy, isFounding
         ]
       );
     },
@@ -727,18 +792,29 @@ function createPgDb(connectionString) {
         const s = String(img || '').trim();
         return (s === 'visual:lotus' || s === 'visual:mandala' || s === 'visual:observatory') ? '' : s;
       };
-      const posts = (await query('SELECT * FROM posts ORDER BY created_ts DESC')).rows.map((p) => ({
+      const posts = (await query(
+        `SELECT id, author_id, category, mood, topic, text,
+                CASE WHEN image LIKE 'data:%' THEN '' ELSE image END AS image,
+                source_url, plain_summary, edited, archived, pinned, is_pinned, pinned_at,
+                date_key, created_at_label, reactions_json, saved_by_json,
+                reposted_by_json, comments_json, created_ts
+         FROM posts
+         ORDER BY created_ts DESC
+         LIMIT 100`
+      )).rows.map((p) => ({
         id: p.id,
         authorId: p.author_id,
         category: p.category,
         mood: p.mood,
+        topic: p.topic || '',
         text: p.text,
         image: stripLegacyVisual(p.image),
         sourceUrl: p.source_url || '',
         plainSummary: p.plain_summary || '',
         edited: Boolean(p.edited),
         archived: Boolean(p.archived),
-        pinned: Boolean(p.pinned),
+        pinned: Boolean(p.is_pinned || p.pinned),
+        isPinned: Boolean(p.is_pinned || p.pinned),
         pinnedAt: Number(p.pinned_at || 0),
         dateKey: p.date_key,
         createdAt: p.created_at_label,
@@ -749,7 +825,16 @@ function createPgDb(connectionString) {
         comments: parseJson(p.comments_json, [])
       }));
 
-      const reels = (await query('SELECT * FROM reels ORDER BY created_ts DESC')).rows
+      const reels = (await query(
+        `SELECT id, author_id, realm, mode, title, caption, credit,
+                CASE WHEN image LIKE 'data:%' THEN '' ELSE image END AS image,
+                CASE WHEN video_url LIKE 'data:%' THEN '' ELSE video_url END AS video_url,
+                edited, pinned, pinned_at, created_ts, likes_json,
+                saved_by_json, reposted_by_json, comments_json
+         FROM reels
+         ORDER BY created_ts DESC
+         LIMIT 100`
+      )).rows
         .filter((r) => !((r.mode === 'audio' || r.mode === 'visual') && !r.video_url))
         .map((r) => ({
           id: r.id,
@@ -771,12 +856,26 @@ function createPgDb(connectionString) {
           comments: parseJson(r.comments_json, [])
         }));
 
-      const stories = (await query('SELECT * FROM stories ORDER BY created_ts DESC')).rows.map((s) => ({
+      const stories = (await query(
+        `SELECT id, user_id, tag, text,
+                CASE WHEN image LIKE 'data:%' THEN '' ELSE image END AS image,
+                time_label, comments_json
+         FROM stories
+         ORDER BY created_ts DESC
+         LIMIT 100`
+      )).rows.map((s) => ({
         id: s.id, userId: s.user_id, tag: s.tag, text: s.text, image: stripLegacyVisual(s.image), time: s.time_label,
         comments: parseJson(s.comments_json, [])
       }));
 
-      const highlights = (await query('SELECT * FROM highlights ORDER BY created_ts DESC')).rows.map((h) => ({
+      const highlights = (await query(
+        `SELECT id, user_id, title, tag, text,
+                CASE WHEN image LIKE 'data:%' THEN '' ELSE image END AS image,
+                comments_json
+         FROM highlights
+         ORDER BY created_ts DESC
+         LIMIT 100`
+      )).rows.map((h) => ({
         id: h.id, userId: h.user_id || 'global', title: h.title, tag: h.tag, text: h.text, image: stripLegacyVisual(h.image),
         comments: parseJson(h.comments_json, [])
       }));
@@ -848,20 +947,96 @@ function createPgDb(connectionString) {
       };
     },
 
+    async getDailyPollSummary(pollDate, userId = null) {
+      const r = await query(
+        `SELECT choice, COUNT(*)::int AS cnt FROM daily_poll_votes WHERE poll_date = $1 GROUP BY choice`,
+        [pollDate]
+      );
+      let countA = 0;
+      let countB = 0;
+      for (const row of r.rows) {
+        if (String(row.choice).trim().toUpperCase() === 'A') countA = Number(row.cnt || 0);
+        if (String(row.choice).trim().toUpperCase() === 'B') countB = Number(row.cnt || 0);
+      }
+      let userChoice = null;
+      if (userId) {
+        const u = await query(
+          'SELECT choice FROM daily_poll_votes WHERE poll_date = $1 AND user_id = $2 LIMIT 1',
+          [pollDate, userId]
+        );
+        if (u.rows[0]?.choice) userChoice = String(u.rows[0].choice).trim().toUpperCase();
+      }
+      const totalVotes = countA + countB;
+      return {
+        totalVotes,
+        countA,
+        countB,
+        pctA: totalVotes ? Math.round((countA / totalVotes) * 100) : 0,
+        pctB: totalVotes ? Math.round((countB / totalVotes) * 100) : 0,
+        userChoice
+      };
+    },
+
+    async voteDailyPoll(pollDate, userId, choice) {
+      await query(
+        `INSERT INTO daily_poll_votes (poll_date, user_id, choice)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (poll_date, user_id) DO UPDATE SET choice = EXCLUDED.choice`,
+        [pollDate, userId, choice]
+      );
+      return this.getDailyPollSummary(pollDate, userId);
+    },
+
+    async getTodaysPulsePosts(limit = 25) {
+      const todayKey = getDateKeyOffset(0);
+      const lim = Math.min(25, Math.max(1, Number(limit) || 25));
+      const r = await query(
+        'SELECT text FROM posts WHERE date_key = $1 AND COALESCE(archived, 0) = 0 ORDER BY created_ts DESC LIMIT $2',
+        [todayKey, lim]
+      );
+      return r.rows.map((row) => String(row.text || '').trim()).filter(Boolean);
+    },
+
+    async getPostById(postId) {
+      const r = await query(
+        `SELECT p.id, p.author_id, p.category, p.text, p.image, u.display_name, u.username
+         FROM posts p
+         LEFT JOIN users u ON u.uuid = p.author_id
+         WHERE p.id = $1 LIMIT 1`,
+        [postId]
+      );
+      return r.rows[0] || null;
+    },
+
     async createPost(p) {
       await query(
-        `INSERT INTO posts (id, author_id, category, mood, text, image, source_url, plain_summary, edited, date_key, created_at_label, reactions_json, saved_by_json, comments_json, created_ts)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,0,$9,$10,$11,'[]','[]',$12)`,
+        `INSERT INTO posts (id, author_id, category, mood, topic, text, image, source_url, plain_summary, edited, date_key, created_at_label, reactions_json, saved_by_json, comments_json, created_ts)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,$11,$12,'[]','[]',$13)`,
         [
-          p.id, p.authorId, p.category || 'Spirituality', p.mood || 'Peaceful', p.text,
+          p.id, p.authorId, p.category || 'Spirituality', p.mood || 'Peaceful', String(p.topic || '').slice(0, 32), p.text,
           p.image || '', p.sourceUrl || '', p.plainSummary || '', p.dateKey || getDateKeyOffset(0),
           p.createdAt || 'Today • Just now', JSON.stringify({ resonates: [], insightful: [], curious: [] }), Date.now()
         ]
       );
-      await query(
-        "UPDATE users SET streak = streak + 1, updated_at = TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE uuid = $1",
-        [p.authorId]
-      );
+      if (p.authorId) {
+        const uRes = await query(
+          "SELECT streak_count, TO_CHAR(last_post_date, 'YYYY-MM-DD') AS last_date FROM users WHERE uuid = $1 LIMIT 1",
+          [p.authorId]
+        );
+        const uRow = uRes.rows[0];
+        if (uRow) {
+          const today = getDateKeyOffset(0);
+          const yesterday = getDateKeyOffset(-1);
+          const lastDate = uRow.last_date || '';
+          const nextStreak = lastDate === today
+            ? Math.max(1, Number(uRow.streak_count || 0))
+            : (lastDate === yesterday ? Number(uRow.streak_count || 0) + 1 : 1);
+          await query(
+            "UPDATE users SET streak_count = $1, streak = $1, last_post_date = CURRENT_DATE, updated_at = TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE uuid = $2",
+            [nextStreak, p.authorId]
+          );
+        }
+      }
     },
 
     async updatePost(postId, authorId, { text, sourceUrl }) {
@@ -890,20 +1065,26 @@ function createPgDb(connectionString) {
       const row = r.rows[0];
       if (!row) return { status: 404, error: 'Post not found.' };
       if (row.author_id !== authorId) return { status: 403, error: 'Not authorized to pin this post.' };
-      if (!row.pinned && row.archived) {
+      const currentlyPinned = Boolean(row.is_pinned || row.pinned);
+      if (!currentlyPinned && row.archived) {
         return { status: 400, error: 'Unarchive this post before pinning it.' };
       }
-      const next = row.pinned ? 0 : 1;
+      const next = !currentlyPinned;
       if (next) {
-        const pCount = (await query('SELECT COUNT(*)::int AS c FROM posts WHERE author_id = $1 AND pinned = 1 AND COALESCE(archived, 0) = 0', [authorId])).rows[0].c;
-        const rCount = (await query('SELECT COUNT(*)::int AS c FROM reels WHERE author_id = $1 AND pinned = 1', [authorId])).rows[0].c;
-        if (pCount + rCount >= 3) {
-          return { status: 400, error: 'You can pin up to 3 posts or reels on your profile. Unpin one first.' };
+        const pCount = (await query(
+          'SELECT COUNT(*)::int AS c FROM posts WHERE author_id = $1 AND (COALESCE(is_pinned, FALSE) = TRUE OR COALESCE(pinned, 0) = 1) AND COALESCE(archived, 0) = 0',
+          [authorId]
+        )).rows[0].c;
+        if (pCount >= 3) {
+          return { status: 400, error: 'You can pin up to 3 posts.' };
         }
       }
-      const pinnedAt = next ? Date.now() : 0;
-      await query('UPDATE posts SET pinned = $1, pinned_at = $2 WHERE id = $3', [next, pinnedAt, postId]);
-      return { status: 200, pinned: Boolean(next), pinnedAt };
+      const pinnedAt = next ? Date.now() : null;
+      await query(
+        'UPDATE posts SET is_pinned = $1, pinned = $2, pinned_at = $3 WHERE id = $4',
+        [next, next ? 1 : 0, pinnedAt, postId]
+      );
+      return { status: 200, pinned: next, is_pinned: next, pinnedAt: pinnedAt || 0 };
     },
 
     async deletePost(postId, authorId, isAdmin = false) {
@@ -913,6 +1094,7 @@ function createPgDb(connectionString) {
       if (!isAdmin && row.author_id !== authorId) return false;
       await query('DELETE FROM posts WHERE id = $1', [postId]);
       await query('DELETE FROM reported_posts WHERE post_id = $1', [postId]);
+      await this.cleanupDeletedR2Media([row.image]);
       return true;
     },
 
@@ -1082,6 +1264,7 @@ function createPgDb(connectionString) {
       if (!row) return false;
       if (!isAdmin && row.author_id !== authorId) return false;
       await query('DELETE FROM reels WHERE id = $1', [reelId]);
+      await this.cleanupDeletedR2Media([row.image, row.video_url]);
       return true;
     },
 
@@ -1226,6 +1409,7 @@ function createPgDb(connectionString) {
       if (!row) return false;
       if (!isAdmin && row.user_id !== actorId) return false;
       await query('DELETE FROM stories WHERE id = $1', [storyId]);
+      await this.cleanupDeletedR2Media([row.image]);
       return true;
     },
 
@@ -1265,6 +1449,7 @@ function createPgDb(connectionString) {
       if (!row) return false;
       if (!isAdmin && row.user_id !== actorId) return false;
       await query('DELETE FROM highlights WHERE id = $1', [highlightId]);
+      await this.cleanupDeletedR2Media([row.image]);
       return true;
     },
 
@@ -1794,6 +1979,53 @@ function createPgDb(connectionString) {
         [status, decisionNote, Date.now(), id, userId]
       );
       return this.getAgentApprovalById(id, userId);
+    },
+
+    async getR2Quota() {
+      await query(
+        'INSERT INTO r2_storage_quota (id, total_bytes, alert_sent) VALUES (1, 0, FALSE) ON CONFLICT (id) DO NOTHING'
+      );
+      const r = await query('SELECT total_bytes, alert_sent FROM r2_storage_quota WHERE id = 1 LIMIT 1');
+      const row = r.rows[0] || {};
+      return {
+        totalBytes: Number(row.total_bytes || 0),
+        alertSent: Boolean(row.alert_sent)
+      };
+    },
+
+    async markR2AlertSentIfNeeded() {
+      const r = await query(
+        'UPDATE r2_storage_quota SET alert_sent = TRUE WHERE id = 1 AND alert_sent = FALSE RETURNING id'
+      );
+      return r.rowCount > 0;
+    },
+
+    async incrementR2Bytes(bytes) {
+      const delta = Math.max(0, Number(bytes || 0));
+      if (!delta) return;
+      await query('UPDATE r2_storage_quota SET total_bytes = total_bytes + $1 WHERE id = 1', [delta]);
+    },
+
+    async decrementR2Bytes(bytes) {
+      const delta = Math.max(0, Number(bytes || 0));
+      if (!delta) return;
+      await query('UPDATE r2_storage_quota SET total_bytes = GREATEST(0, total_bytes - $1) WHERE id = 1', [delta]);
+    },
+
+    async cleanupDeletedR2Media(urls = []) {
+      if (!r2.isConfigured()) return;
+      let freed = 0;
+      for (const url of urls) {
+        if (!url) continue;
+        try {
+          freed += await r2.deleteByUrl(url);
+        } catch (err) {
+          console.warn('[R2] Failed to delete media object:', err.message);
+        }
+      }
+      if (freed > 0) {
+        await this.decrementR2Bytes(freed).catch(() => {});
+      }
     },
 
     async saveMediaBlob({ filename, mimeType, buffer }) {

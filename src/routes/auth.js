@@ -152,7 +152,8 @@ router.post('/register', async (req, res) => {
       education,
       focus,
       bio,
-      avatar_url: avatarUrl
+      avatar_url: avatarUrl,
+      referred_by: String(req.body.ref || '').trim().replace(/^@/, '').slice(0, 64)
     };
 
     await db.savePendingOtp({
@@ -298,7 +299,8 @@ router.post('/register/verify-otp', async (req, res) => {
       streak: 1,
       verified: 1,
       following_json: '[]',
-      followers_json: '[]'
+      followers_json: '[]',
+      referred_by: payload.referred_by || ''
     });
 
     await db.deletePendingOtp(rawEmail);

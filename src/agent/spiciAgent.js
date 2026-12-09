@@ -1041,7 +1041,7 @@ function createAgentTools({ user, contextOut, activeBot = null, sessionId = '', 
   return tools;
 }
 
-function buildSystemPrompt({ user, memories, styleRule, lang, media, postContext, isFirstTurn = true, activeBot = null, activeSkill = null, activeConnectors = [], teamMode = false }) {
+function buildSystemPrompt({ user, memories, styleRule, lang, media, postContext, isFirstTurn = true, activeBot = null, activeSkill = null, activeConnectors = [], teamMode = false, voiceMode = false }) {
   const memBlock = memories && memories.length
     ? memories.map((m) => `- [${m.category}] ${m.key}: ${m.value}`).join('\n')
     : 'None saved yet.';
@@ -1112,9 +1112,9 @@ function buildSystemPrompt({ user, memories, styleRule, lang, media, postContext
    - Use \`get_my_workspace\` when asked about the user's own drafts, posts, streak, or saved items.
    - Use \`save_user_memory\` silently whenever the user states a lasting preference (e.g., "always talk to me in Telugu", "my R&D experiment is...") or explicit "remember this".
    - Use \`create_spici_draft\` when asked to write/save a draft, and \`publish_spici_post\` ONLY when explicitly told to post/publish to the feed (respecting approval boundaries).
-3. HONESTY & CITATIONS: Never fabricate papers, studies, or quotes. Cite retrieved sources briefly only when relevant.
-4. EXACT, VERY SHORT & SIMPLE ANSWERS (STRICT MANDATE): Give ONLY the exact answer to the user's question — nothing extra. Keep it very simple and very short (1 to 3 short sentences, or a brief 3–5 step numbered list only when the user asks "how to" make/do something, or when saving a workspace report). Do NOT add unrequested background, definitions, or follow-up questions unless asked.
-5. ETHICS: For life/moral guidance, convey timeless principles (duty, integrity, selfless action, steadiness, compassion) warmly in 1–2 direct sentences.${postLine}${mediaLine}`
+3. HONESTY & CITATIONS: Never fabricate papers, studies, or quotes. Cite retrieved Knowledge Vault titles when matched (e.g. "[Title]") and cite other sources briefly when relevant.
+4. DUAL-LENS CONCEPTUAL ANSWERS & CONCISENESS: For conceptual questions, answer concisely through both **Science** (evidence-based) and **Spirituality** (traditional/philosophical) lenses. Keep replies crisp and direct (typically 2 to 4 sentences or 3–4 brief bullets). Do NOT add unrequested background or follow-up questions unless asked.
+5. ETHICS: For life/moral guidance, convey timeless principles (duty, integrity, selfless action, steadiness, compassion) warmly in 1–2 direct sentences.${voiceMode ? '\n6. VOICE MODE ACTIVE (MANDATORY): Reply in 2 to 4 natural spoken sentences ONLY. Use NO markdown whatsoever (no *, #, bullet points, numbered lists, or backticks).' : ''}${postLine}${mediaLine}`
   ].filter(Boolean).join('\n\n');
 }
 
@@ -1208,7 +1208,7 @@ async function invokeWithTimeout(runnable, messages, timeoutMs = 25000, modelNam
   }
 }
 
-async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, onProgress }) {
+async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, onProgress, onToken }) {
   let lastErr = null;
   for (let i = 0; i < modelOrder.length; i++) {
     const modelName = modelOrder[i];
@@ -1229,8 +1229,38 @@ async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, 
       const llm = new ChatGoogleGenerativeAI(llmConfig);
       const runnable = tools && tools.length ? llm.bindTools(tools) : llm;
       const timeoutMs = isProModel ? 30000 : 25000;
+      if (typeof onToken === 'function' && typeof runnable.stream === 'function') {
+        let timer;
+        try {
+          const streamPromise = (async () => {
+            const stream = await runnable.stream(lcMessages);
+            let aggregated = null;
+            let streamedAny = false;
+            for await (const chunk of stream) {
+              aggregated = aggregated && typeof aggregated.concat === 'function'
+                ? aggregated.concat(chunk)
+                : chunk;
+              const delta = extractMessageText(chunk && chunk.content);
+              const hasTools = aggregated && Array.isArray(aggregated.tool_calls) && aggregated.tool_calls.length > 0;
+              if (delta && !hasTools) {
+                streamedAny = true;
+                onToken(delta);
+              }
+            }
+            return { response: aggregated, modelUsed: modelName, streamed: streamedAny };
+          })();
+          return await Promise.race([
+            streamPromise,
+            new Promise((_, reject) => {
+              timer = setTimeout(() => reject(new Error(`Timeout on ${modelName} after ${timeoutMs}ms`)), timeoutMs);
+            })
+          ]);
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      }
       const response = await invokeWithTimeout(runnable, lcMessages, timeoutMs, modelName);
-      return { response, modelUsed: modelName };
+      return { response, modelUsed: modelName, streamed: false };
     } catch (err) {
       lastErr = err;
       const msg = String((err && err.message) || '');
@@ -1298,7 +1328,7 @@ async function invokeOpenAICompatFallback({ queryText, history = [], systemPromp
 
   if (!candidates.length) return null;
 
-  const cleanHist = normalizeConversationHistory(history).slice(-10);
+  const cleanHist = normalizeConversationHistory(history).slice(-6);
   const buildMessages = (sysContent) => {
     const msgs = [{ role: 'system', content: sysContent }];
     for (const h of cleanHist) {
@@ -1366,7 +1396,7 @@ async function invokeGeminiDirectFallback({ apiKey, queryText, history = [], sys
   if (!key) return { text: '', modelUsed: '', isLocationBlocked: false };
 
   const baseRoot = (GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
-  const cleanHist = normalizeConversationHistory(history).slice(-12);
+  const cleanHist = normalizeConversationHistory(history).slice(-6);
   const contents = cleanHist.map((h) => ({
     role: h.role === 'user' ? 'user' : 'model',
     parts: [{ text: h.text }]
@@ -1660,10 +1690,41 @@ async function runSpiciAgent({
   approvalMode = true,
   allowDelegation = true,
   preferredLang = '',
-  onProgress = null
+  voiceMode = false,
+  onProgress = null,
+  onToken = null
 }) {
-  const queryText = String(message || '').trim();
-  const lang = detectLanguage(queryText, preferredLang);
+  const rawQueryText = String(message || '').trim();
+  const isPulseRequest = /^\/pulse\b/i.test(rawQueryText);
+  let queryText = rawQueryText;
+  if (isPulseRequest) {
+    const pulsePosts = typeof db.getTodaysPulsePosts === 'function' ? await db.getTodaysPulsePosts(25) : [];
+    if (!pulsePosts.length) {
+      const emptyPulse = "No live posts have been shared today yet. Tap + Create to share today's first reflection!";
+      if (typeof onToken === 'function') onToken(emptyPulse);
+      const savedSession = await persistTurnToSession({
+        user, sessionId, tempMode, postContext, queryText: rawQueryText, media,
+        replyText: emptyPulse, sources: ["Today's Live Feed"], steps: ["Today's Pulse"],
+        actionsTaken: [], modelUsed: 'Spici AI', modelMode, history: normalizeConversationHistory(history)
+      });
+      return {
+        reply: emptyPulse,
+        sources: ["Today's Live Feed"],
+        steps: ["Today's Pulse"],
+        actionsTaken: [],
+        approvalsPending: [],
+        botUsed: null,
+        skillUsed: '',
+        modelUsed: 'Spici AI',
+        geminiModel: 'pulse',
+        lang: detectLanguage(rawQueryText, preferredLang),
+        needsSync: false,
+        session: savedSession
+      };
+    }
+    queryText = `Summarize today's top themes from these ${pulsePosts.length} live community posts in 3-4 concise bullet points:\n\n${pulsePosts.map((t, idx) => `${idx + 1}. ${t.slice(0, 220)}`).join('\n')}`;
+  }
+  const lang = detectLanguage(rawQueryText || queryText, preferredLang);
   const geminiKeys = getGeminiCandidateKeys(customApiKey);
   const apiKey = geminiKeys[0] || '';
   const hasAnyLiveProvider = Boolean(
@@ -1751,7 +1812,7 @@ async function runSpiciAgent({
   });
 
   const routerNode = async () => {
-    const recentHist = normalizeConversationHistory(baseHistory).slice(-12);
+    const recentHist = normalizeConversationHistory(baseHistory).slice(-6);
     const sysPrompt = buildSystemPrompt({
       user,
       memories,
@@ -1763,7 +1824,8 @@ async function runSpiciAgent({
       activeBot,
       activeSkill,
       activeConnectors,
-      teamMode
+      teamMode,
+      voiceMode
     });
     const initialMsgs = [new SystemMessage(sysPrompt)];
     for (const h of recentHist) {
@@ -1786,14 +1848,17 @@ async function runSpiciAgent({
     return { messages: initialMsgs, steps: [] };
   };
 
+  let streamedReply = false;
   const agentNode = async (graphState) => {
-    const { response, modelUsed } = await invokeModelWithFallback({
+    const { response, modelUsed, streamed } = await invokeModelWithFallback({
       modelOrder,
       apiKey,
       tools,
       lcMessages: graphState.messages,
-      onProgress
+      onProgress,
+      onToken
     });
+    if (streamed) streamedReply = true;
     return {
       messages: [response],
       loopCount: graphState.loopCount + 1,
@@ -1910,11 +1975,12 @@ async function runSpiciAgent({
       activeBot,
       activeSkill,
       activeConnectors,
-      teamMode
+      teamMode,
+      voiceMode
     });
     const smart = await buildSmartFallback({
       queryText,
-      history: baseHistory.slice(-12),
+      history: baseHistory.slice(-6),
       systemPrompt: sysPrompt,
       postContext,
       isLocationBlocked: Boolean(err && err.isLocationBlocked),
@@ -1962,10 +2028,13 @@ async function runSpiciAgent({
       contextOut.actionsTaken.push({ type: 'document_created', id: autoDoc.id, filePath: autoDoc.filePath, title: autoDoc.title, format: autoDoc.format, label: `Doc: ${autoDoc.title}` });
     }
     const savedSession = await persistTurnToSession({
-      user, sessionId, tempMode, postContext, queryText, media,
+      user, sessionId, tempMode, postContext, queryText: rawQueryText, media,
       replyText: fallback, sources: smart.sources, steps: [usedLiveFallback || contextOut.images.length ? 'Spici AI' : 'Live Fallback'],
       actionsTaken: contextOut.actionsTaken, documents: contextOut.documents, images: contextOut.images, modelUsed: 'Spici AI', modelMode, history: baseHistory
     });
+    if (typeof onToken === 'function' && !streamedReply && fallback) {
+      onToken(fallback);
+    }
     return {
       reply: fallback,
       sources: smart.sources,
@@ -2035,13 +2104,16 @@ async function runSpiciAgent({
     contextOut.actionsTaken.push({ type: 'document_created', id: autoDoc.id, filePath: autoDoc.filePath, title: autoDoc.title, format: autoDoc.format, label: `Doc: ${autoDoc.title}` });
   }
 
+  if (typeof onToken === 'function' && !streamedReply && replyText) {
+    onToken(replyText);
+  }
   const publicModelLabel = usedFallback ? 'Offline Vault' : toPublicModelTier(finalState.modelUsed);
   const savedSession = await persistTurnToSession({
     user,
     sessionId,
     tempMode,
     postContext,
-    queryText,
+    queryText: rawQueryText,
     media,
     replyText,
     sources: contextOut.sources,
