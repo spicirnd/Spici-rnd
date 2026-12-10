@@ -592,10 +592,15 @@ function createPgDb(connectionString) {
     const demoNames = ['shiva_spici', 'ananya_cosmos', 'arjun_quantum', 'meera_mind'];
     try {
       const found = await query(
-        'SELECT uuid FROM users WHERE LOWER(username) = ANY($1::text[])',
+        'SELECT id, uuid FROM users WHERE LOWER(TRIM(username)) = ANY($1::text[]) OR LOWER(TRIM(uuid)) = ANY($1::text[])',
         [demoNames]
       );
+      const numericIds = found.rows.map((r) => r.id).filter((id) => Number.isInteger(Number(id)));
       const ids = Array.from(new Set([...demoNames, ...found.rows.map((r) => r.uuid).filter(Boolean)]));
+      if (numericIds.length) {
+        await query('DELETE FROM login_history WHERE user_id = ANY($1::int[])', [numericIds]);
+      }
+      await query('DELETE FROM reported_posts WHERE post_id IN (SELECT id FROM posts WHERE author_id = ANY($1::text[]))', [ids]);
       await query('DELETE FROM posts WHERE author_id = ANY($1::text[])', [ids]);
       await query('DELETE FROM reels WHERE author_id = ANY($1::text[])', [ids]);
       await query('DELETE FROM stories WHERE author_id = ANY($1::text[])', [ids]);
@@ -604,9 +609,17 @@ function createPgDb(connectionString) {
       await query('DELETE FROM notifications WHERE user_id = ANY($1::text[]) OR from_id = ANY($1::text[])', [ids]);
       await query('DELETE FROM dms WHERE from_id = ANY($1::text[])', [ids]);
       await query('DELETE FROM daily_poll_votes WHERE user_id = ANY($1::text[])', [ids]);
-      await query('DELETE FROM users WHERE LOWER(username) = ANY($1::text[])', [demoNames]);
+      await query('DELETE FROM agent_sessions WHERE user_id = ANY($1::text[])', [ids]);
+      await query('DELETE FROM agent_memory WHERE user_id = ANY($1::text[])', [ids]);
+      await query('DELETE FROM agent_bots WHERE user_id = ANY($1::text[])', [ids]);
+      await query('DELETE FROM agent_routines WHERE user_id = ANY($1::text[])', [ids]);
+      await query('DELETE FROM agent_routine_runs WHERE user_id = ANY($1::text[])', [ids]);
+      await query('DELETE FROM agent_workspace_files WHERE user_id = ANY($1::text[])', [ids]);
+      await query('DELETE FROM agent_connectors WHERE user_id = ANY($1::text[])', [ids]);
+      await query('DELETE FROM agent_approvals WHERE user_id = ANY($1::text[])', [ids]);
+      await query('DELETE FROM users WHERE LOWER(TRIM(username)) = ANY($1::text[]) OR LOWER(TRIM(uuid)) = ANY($1::text[])', [demoNames]);
     } catch (err) {
-      console.warn('[Spici DB] Demo user cleanup skipped:', err.message);
+      console.error('[Spici DB] Demo user cleanup failed:', err);
     }
   }
 

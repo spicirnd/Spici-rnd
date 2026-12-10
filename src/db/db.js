@@ -821,9 +821,15 @@ if (false) {
 function cleanupDemoUsersSqlite() {
   const demoNames = ['shiva_spici', 'ananya_cosmos', 'arjun_quantum', 'meera_mind'];
   try {
-    const rows = db.prepare(`SELECT uuid FROM users WHERE LOWER(username) IN ('shiva_spici', 'ananya_cosmos', 'arjun_quantum', 'meera_mind')`).all();
+    const rows = db.prepare(`SELECT id, uuid FROM users WHERE LOWER(TRIM(username)) IN ('shiva_spici', 'ananya_cosmos', 'arjun_quantum', 'meera_mind') OR LOWER(TRIM(uuid)) IN ('shiva_spici', 'ananya_cosmos', 'arjun_quantum', 'meera_mind')`).all();
+    const numericIds = rows.map((r) => r.id).filter((id) => Number.isInteger(Number(id)));
     const ids = Array.from(new Set([...demoNames, ...rows.map((r) => r.uuid).filter(Boolean)]));
     const placeholders = ids.map(() => '?').join(', ');
+    if (numericIds.length) {
+      const numPh = numericIds.map(() => '?').join(', ');
+      db.prepare(`DELETE FROM login_history WHERE user_id IN (${numPh})`).run(...numericIds);
+    }
+    db.prepare(`DELETE FROM reported_posts WHERE post_id IN (SELECT id FROM posts WHERE author_id IN (${placeholders}))`).run(...ids);
     db.prepare(`DELETE FROM posts WHERE author_id IN (${placeholders})`).run(...ids);
     db.prepare(`DELETE FROM reels WHERE author_id IN (${placeholders})`).run(...ids);
     db.prepare(`DELETE FROM stories WHERE author_id IN (${placeholders})`).run(...ids);
@@ -832,9 +838,9 @@ function cleanupDemoUsersSqlite() {
     db.prepare(`DELETE FROM notifications WHERE user_id IN (${placeholders}) OR from_id IN (${placeholders})`).run(...ids, ...ids);
     db.prepare(`DELETE FROM dms WHERE from_id IN (${placeholders})`).run(...ids);
     db.prepare(`DELETE FROM daily_poll_votes WHERE user_id IN (${placeholders})`).run(...ids);
-    db.prepare(`DELETE FROM users WHERE LOWER(username) IN ('shiva_spici', 'ananya_cosmos', 'arjun_quantum', 'meera_mind')`).run();
+    db.prepare(`DELETE FROM users WHERE LOWER(TRIM(username)) IN ('shiva_spici', 'ananya_cosmos', 'arjun_quantum', 'meera_mind') OR LOWER(TRIM(uuid)) IN ('shiva_spici', 'ananya_cosmos', 'arjun_quantum', 'meera_mind')`).run();
   } catch (err) {
-    console.warn('[Spici SQLite] Demo user cleanup skipped:', err.message);
+    console.error('[Spici SQLite] Demo user cleanup failed:', err);
   }
 }
 
