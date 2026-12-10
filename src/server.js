@@ -129,10 +129,13 @@ function renderDynamicOgHtml({ title, description, image }) {
   return html.replace(/<\/head>/i, extraTags);
 }
 
-app.get('/post/:id', async (req, res, next) => {
+async function sendPostOgHtml(req, res) {
   try {
     const post = typeof db.getPostById === 'function' ? await db.getPostById(req.params.id) : null;
-    if (!post) return next();
+    if (!post) {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      return res.send(renderDynamicOgHtml({}));
+    }
     const author = post.username ? `@${post.username}` : (post.display_name || 'Spici Member');
     const snippet = String(post.text || '').replace(/\s+/g, ' ').trim().slice(0, 180);
     const html = renderDynamicOgHtml({
@@ -143,14 +146,18 @@ app.get('/post/:id', async (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     return res.send(html);
   } catch {
-    return next();
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return res.send(renderDynamicOgHtml({}));
   }
-});
+}
 
-app.get('/u/:username', async (req, res, next) => {
+async function sendProfileOgHtml(req, res) {
   try {
     const user = await db.findByUsername(req.params.username);
-    if (!user) return next();
+    if (!user) {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      return res.send(renderDynamicOgHtml({}));
+    }
     const name = user.display_name || user.username;
     const html = renderDynamicOgHtml({
       title: `${name} (@${user.username}) • Spici`,
@@ -160,9 +167,10 @@ app.get('/u/:username', async (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     return res.send(html);
   } catch {
-    return next();
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return res.send(renderDynamicOgHtml({}));
   }
-});
+}
 
 app.use('/uploads', express.static(uploadsDir, { maxAge: '7d' }));
 app.use('/flags', express.static(path.join(__dirname, '..', 'node_modules/flag-icons/flags'), {
@@ -181,6 +189,22 @@ app.use(express.static(path.join(__dirname, '..', 'public'), {
 // Fallback JSON 404 for unknown API paths
 app.use('/api', (req, res) => {
   res.status(404).json({ success: false, error: 'API endpoint not found.' });
+});
+
+// Clean SPA routes with dynamic Open Graph meta tags
+app.get('/qa/:id', sendPostOgHtml);
+app.get('/post/:id', sendPostOgHtml);
+app.get('/@:username', sendProfileOgHtml);
+app.get('/u/:username', sendProfileOgHtml);
+app.get(['/explore', '/messages', '/messages/:username'], (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  return res.send(renderDynamicOgHtml({}));
+});
+
+// Non-API SPA fallback
+app.get('*', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  return res.send(renderDynamicOgHtml({}));
 });
 
 // ── Start Server ────────────────────────────────────────────────────────────

@@ -558,6 +558,39 @@ function sanitizeVisualPreset(val) {
 }
 
 // ── Posts CRUD ──────────────────────────────────────────────────────────────
+const recentPostViewsMap = new Map();
+const POST_VIEW_DEDUP_TTL_MS = 30 * 60 * 1000;
+
+router.post('/posts/views', async (req, res) => {
+  try {
+    const rawIds = Array.isArray(req.body && req.body.ids) ? req.body.ids : [];
+    const viewerKey = String((req.session && req.session.userUuid) || req.ip || 'anon');
+    const now = Date.now();
+    if (recentPostViewsMap.size > 5000) {
+      for (const [k, exp] of recentPostViewsMap.entries()) {
+        if (exp <= now) recentPostViewsMap.delete(k);
+      }
+    }
+    const freshIds = [];
+    for (const rawId of rawIds.slice(0, 50)) {
+      const pid = String(rawId || '').trim();
+      if (!pid) continue;
+      const cacheKey = `${viewerKey}:${pid}`;
+      const exp = recentPostViewsMap.get(cacheKey) || 0;
+      if (exp > now) continue;
+      recentPostViewsMap.set(cacheKey, now + POST_VIEW_DEDUP_TTL_MS);
+      freshIds.push(pid);
+    }
+    if (freshIds.length && typeof db.incrementPostViews === 'function') {
+      await db.incrementPostViews(freshIds);
+    }
+    return res.json({ success: true, counted: freshIds.length });
+  } catch (err) {
+    console.error('Post views error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to record post views.' });
+  }
+});
+
 router.post('/posts', requireAuth, async (req, res) => {
   try {
     const text = String(req.body.text || '').trim();

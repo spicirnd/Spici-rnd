@@ -392,6 +392,7 @@ ensureColumn('posts', 'pinned', 'INTEGER DEFAULT 0');
 ensureColumn('posts', 'is_pinned', 'INTEGER DEFAULT 0');
 ensureColumn('posts', 'pinned_at', 'INTEGER DEFAULT 0');
 ensureColumn('posts', 'reposted_by_json', "TEXT DEFAULT '[]'");
+ensureColumn('posts', 'views_count', 'INTEGER DEFAULT 0');
 ensureColumn('reels', 'edited', 'INTEGER DEFAULT 0');
 ensureColumn('reels', 'pinned', 'INTEGER DEFAULT 0');
 ensureColumn('reels', 'pinned_at', 'INTEGER DEFAULT 0');
@@ -998,6 +999,7 @@ const sqliteApi = {
       dateKey: p.date_key,
       createdAt: p.created_at_label,
       createdTs: Number(p.created_ts || 0),
+      viewsCount: Number(p.views_count || 0),
       reactions: parseJson(p.reactions_json, { resonates: [], insightful: [], curious: [] }),
       savedBy: parseJson(p.saved_by_json, []),
       repostedBy: parseJson(p.reposted_by_json, []),
@@ -1207,6 +1209,16 @@ const sqliteApi = {
        LEFT JOIN users u ON u.uuid = p.author_id
        WHERE p.id = ? LIMIT 1`
     ).get(postId) || null;
+  },
+
+  incrementPostViews(ids = []) {
+    const cleanIds = [...new Set((ids || []).map((x) => String(x || '').trim()).filter(Boolean))].slice(0, 50);
+    if (!cleanIds.length) return 0;
+    const placeholders = cleanIds.map(() => '?').join(',');
+    const info = db.prepare(
+      `UPDATE posts SET views_count = COALESCE(views_count, 0) + 1 WHERE id IN (${placeholders})`
+    ).run(...cleanIds);
+    return info.changes || 0;
   },
 
   createPost(p) {

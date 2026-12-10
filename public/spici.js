@@ -2,7 +2,7 @@
       const STORAGE_KEY = 'spici_platform_world_v4';
       const DEVICE_AUTH_KEY = 'spici_device_auth';
       const PAGE_KIND = (document.body && document.body.dataset && document.body.dataset.page) || 'home';
-      const PAGE_URLS = { home: 'spici-merged.html', signin: 'index.html#signin' };
+      const PAGE_URLS = { home: '/', signin: '/' };
       const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
 
       function loadDeviceAuth() {
@@ -911,9 +911,9 @@
             ];
       }
 
-      function buildShareUrl(hashPath) {
-        const base = window.location.href.split('#')[0].split('?')[0];
-        return base + (hashPath.startsWith('#') ? hashPath : '#' + hashPath);
+      function buildShareUrl(cleanPath) {
+        const p = String(cleanPath || '/').trim();
+        return window.location.origin + (p.startsWith('/') ? p : '/' + p);
       }
 
       function shareOrCopyLink({ title = 'Spici', text = '', url, toastMsg = 'Share link copied!' }) {
@@ -964,23 +964,24 @@
         };
       }
 
-      function computeNavHash(snap) {
-        if (!snap || snap.mode === 'website') return '#signin';
+      function computeNavPath(snap) {
+        if (!snap || snap.mode === 'website') return '/';
+        if (snap.appTab === 'explore') return '/explore';
         if (snap.appTab === 'dashboard') {
           const u = snap.viewingProfileId ? getUserById(snap.viewingProfileId) : getCurrentUser();
-          if (u && u.username) return '#/profile/' + encodeURIComponent(u.username);
+          if (u && u.username) return '/@' + encodeURIComponent(u.username);
         }
         if (snap.appTab === 'messages') {
           if (state.messagesMobileChatOpen && state.activeDmPartnerId) {
             const p = getUserById(state.activeDmPartnerId);
-            if (p && p.username) return '#/messages/' + encodeURIComponent(p.username);
+            if (p && p.username) return '/messages/' + encodeURIComponent(p.username);
           }
-          return '#/messages';
+          return '/messages';
         }
-        return '#app';
+        return '/';
       }
 
-      function pushNavHistory(customHash = '') {
+      function pushNavHistory(customPath = '') {
         if (isRestoringHistory || PAGE_KIND !== 'home') return;
         try {
           const snap = captureNavSnapshot();
@@ -993,11 +994,11 @@
               prev.dashboardTab === snap.dashboardTab &&
               prev.viewingProfileId === snap.viewingProfileId &&
               prev.modalId === snap.modalId &&
-              !customHash) {
+              !customPath) {
             return;
           }
-          const nextHash = customHash || computeNavHash(snap);
-          history.pushState(snap, '', nextHash);
+          const nextPath = customPath || computeNavPath(snap);
+          history.pushState(snap, '', nextPath);
         } catch (e) {}
       }
 
@@ -1159,8 +1160,24 @@
         return grokBootstrapPromise;
       }
 
-      function resolveQueryOrHashRoute(rawHash = '') {
-        let h = String(rawHash || '').trim();
+      function resolveQueryOrHashRoute(rawRoute = '') {
+        let h = String(rawRoute || '').trim();
+        if (!h) {
+          const p = String(window.location.pathname || '').trim();
+          if (p && p !== '/' && !/^\/index\.html$/i.test(p) && !/^\/spici-merged\.html$/i.test(p)) {
+            h = p;
+          } else if (window.location.hash) {
+            h = window.location.hash;
+          }
+        }
+        if (/^\/@[^/]+/i.test(h)) h = '#/profile/' + h.slice(2);
+        else if (/^\/u\/[^/]+/i.test(h)) h = '#/profile/' + h.slice(3);
+        else if (/^\/qa\/[^/]+/i.test(h)) h = '#/post/' + h.slice(4);
+        else if (/^\/post\/[^/]+/i.test(h)) h = '#/post/' + h.slice(6);
+        else if (/^\/reel\/[^/]+/i.test(h)) h = '#/reel/' + h.slice(6);
+        else if (/^\/explore\/?$/i.test(h)) h = '#/explore';
+        else if (/^\/messages(\/.*)?$/i.test(h)) h = '#' + h;
+
         if (!h && window.location.search) {
           const qp = new URLSearchParams(window.location.search);
           if (qp.get('post')) h = '#/post/' + qp.get('post');
@@ -1268,6 +1285,16 @@
               state.appTab = 'feed';
               showToast('Shared reel not found.', 'error');
             }
+          } else if (resolvedHash === '#/explore') {
+            if (!data.currentUser) {
+              try { sessionStorage.setItem('spici_pending_hash', '/explore'); } catch (e) {}
+              state.mode = 'website';
+              state.webPage = 'signin';
+            } else {
+              state.mode = 'app';
+              state.appViewState = 'workspace';
+              state.appTab = 'explore';
+            }
           } else if (resolvedHash && (resolvedHash.startsWith('#/messages') || resolvedHash.startsWith('#messages'))) {
             const uname = decodeURIComponent(resolvedHash.replace(/^#\/?messages\/?/, '').trim()).replace(/^@/, '').toLowerCase();
             if (!data.currentUser) {
@@ -1320,10 +1347,8 @@
           else renderAll();
           if (!fromRealtime && PAGE_KIND === 'home') {
             try {
-              const targetHash = (data.currentUser && (!window.location.hash || window.location.hash === '#signin'))
-                ? '#app'
-                : (window.location.hash || computeNavHash(captureNavSnapshot()));
-              history.replaceState(captureNavSnapshot(), '', targetHash);
+              const targetPath = computeNavPath(captureNavSnapshot());
+              history.replaceState(captureNavSnapshot(), '', targetPath);
             } catch (e) {}
           }
         } catch (err) {
@@ -1452,6 +1477,8 @@
         return `<span class="flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${esc(user.avatarColor || 'from-amber-400 to-cyan-400')} font-bold text-white ${sizeClass} ${extraClass}">${esc(getInitials(user.name))}</span>`;
       }
 
+      const VERIFIED_BADGE_SVG = '<svg class="inline-block shrink-0 align-middle" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-label="Verified" role="img"><title>Verified</title><defs><clipPath id="spici-vb-l"><rect x="0" y="0" width="12" height="24"/></clipPath><clipPath id="spici-vb-r"><rect x="12" y="0" width="12" height="24"/></clipPath></defs><path d="M12 1.8 C13.5 1.8 14.5 3.1 15.8 3.6 C17.1 4.1 18.7 3.7 19.7 4.7 C20.7 5.7 20.3 7.3 20.8 8.6 C21.3 9.9 22.6 10.9 22.6 12 C22.6 13.1 21.3 14.1 20.8 15.4 C20.3 16.7 20.7 18.3 19.7 19.3 C18.7 20.3 17.1 19.9 15.8 20.4 C14.5 20.9 13.5 22.2 12 22.2 C10.5 22.2 9.5 20.9 8.2 20.4 C6.9 19.9 5.3 20.3 4.3 19.3 C3.3 18.3 3.7 16.7 3.2 15.4 C2.7 14.1 1.4 13.1 1.4 12 C1.4 10.9 2.7 9.9 3.2 8.6 C3.7 7.3 3.3 5.7 4.3 4.7 C5.3 3.7 6.9 4.1 8.2 3.6 C9.5 3.1 10.5 1.8 12 1.8 Z" fill="#57C7F8" clip-path="url(#spici-vb-l)"/><path d="M12 1.8 C13.5 1.8 14.5 3.1 15.8 3.6 C17.1 4.1 18.7 3.7 19.7 4.7 C20.7 5.7 20.3 7.3 20.8 8.6 C21.3 9.9 22.6 10.9 22.6 12 C22.6 13.1 21.3 14.1 20.8 15.4 C20.3 16.7 20.7 18.3 19.7 19.3 C18.7 20.3 17.1 19.9 15.8 20.4 C14.5 20.9 13.5 22.2 12 22.2 C10.5 22.2 9.5 20.9 8.2 20.4 C6.9 19.9 5.3 20.3 4.3 19.3 C3.3 18.3 3.7 16.7 3.2 15.4 C2.7 14.1 1.4 13.1 1.4 12 C1.4 10.9 2.7 9.9 3.2 8.6 C3.7 7.3 3.3 5.7 4.3 4.7 C5.3 3.7 6.9 4.1 8.2 3.6 C9.5 3.1 10.5 1.8 12 1.8 Z" fill="#3E92FF" clip-path="url(#spici-vb-r)"/><path d="M8.5 12.4l2.3 2.3 4.8-5.1" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
       function renderUserBadgeHTML(u, compact = false) {
         if (!u) return '';
         const isFirstFounder = u.userNumber === 1 || u.role === 'founder';
@@ -1460,7 +1487,7 @@
             ? '<span class="inline-flex items-center gap-0.5 rounded-full bg-amber-100 border border-amber-300 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 shrink-0" title="#1 First User • Founder">👑 #1</span>'
             : '<span class="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-300 px-2 py-0.5 text-[10px] font-bold text-amber-800 shrink-0">👑 #1 First User</span>')
           : '';
-        const verifiedTick = u.verified ? '<span class="text-cyan-500 text-xs font-bold shrink-0" title="Verified">✓</span>' : '';
+        const verifiedTick = u.verified ? VERIFIED_BADGE_SVG : '';
         return [founderBadge, verifiedTick].filter(Boolean).join(' ');
       }
 
@@ -1557,7 +1584,7 @@
         state.appViewState = 'workspace';
         state.appTab = state.appTab || 'feed';
         saveState();
-        if (PAGE_KIND !== 'home') { window.location.href = 'index.html#app'; return; }
+        if (PAGE_KIND !== 'home') { window.location.href = '/'; return; }
         pushNavHistory();
         renderAll();
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1581,7 +1608,7 @@
         if (postCat) postCat.value = targetRealm;
         if (srcWrap) srcWrap.classList.toggle('hidden', targetRealm !== 'Science');
         saveState();
-        if (PAGE_KIND !== 'home') { window.location.href = 'index.html#app'; return; }
+        if (PAGE_KIND !== 'home') { window.location.href = '/'; return; }
         pushNavHistory();
         renderAll();
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1599,7 +1626,7 @@
           state.mode = 'app';
           state.appViewState = 'workspace';
           if (sub) state.appTab = sub;
-          if (PAGE_KIND !== 'home') { saveState(); window.location.href = 'index.html#app'; return; }
+          if (PAGE_KIND !== 'home') { saveState(); window.location.href = '/'; return; }
         } else {
           state.mode = mode;
         }
@@ -1609,9 +1636,29 @@
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
 
-      function matchesRealm(category) {
+      const SCIENCE_SUBTOPICS = new Set(['cosmos', 'neuroscience', 'physics', 'habits', 'science']);
+      const SPIRITUALITY_SUBTOPICS = new Set(['meditation', 'consciousness', 'philosophy', 'spirituality']);
+
+      function postMatchesSubtopicSet(post, subtopicSet) {
+        if (!post) return false;
+        const topicLow = String(post.topic || '').trim().toLowerCase();
+        if (topicLow && subtopicSet.has(topicLow)) return true;
+        const textLow = String(post.text || '').toLowerCase();
+        for (const t of subtopicSet) {
+          if (textLow.includes('#' + t)) return true;
+        }
+        return false;
+      }
+
+      function matchesRealm(category, post = null) {
         if (state.activeRealm === 'All') return true;
-        return String(category || '').toLowerCase().includes(state.activeRealm.toLowerCase());
+        const realmLow = state.activeRealm.toLowerCase();
+        if (String(category || '').toLowerCase().includes(realmLow)) return true;
+        if (post) {
+          if (realmLow === 'science' && postMatchesSubtopicSet(post, SCIENCE_SUBTOPICS)) return true;
+          if (realmLow === 'spirituality' && postMatchesSubtopicSet(post, SPIRITUALITY_SUBTOPICS)) return true;
+        }
+        return false;
       }
 
       function isPostVisible(post) {
@@ -2218,6 +2265,91 @@
         };
       }
 
+      function formatCompactCount(n) {
+        const num = Number(n || 0);
+        if (num >= 1000000) return (num / 1000000).toFixed(1).replace(/\.0$/, '') + 'M';
+        if (num >= 1000) return (num / 1000).toFixed(1).replace(/\.0$/, '') + 'K';
+        return String(num);
+      }
+
+      const pendingViewIds = new Set();
+      let viewBatchTimer = null;
+      const viewHoldTimers = new Map();
+      let postViewsObserver = null;
+
+      function getViewedPostsSet() {
+        try {
+          const raw = sessionStorage.getItem('spici_viewed_posts');
+          const arr = raw ? JSON.parse(raw) : [];
+          return new Set(Array.isArray(arr) ? arr : []);
+        } catch {
+          return new Set();
+        }
+      }
+
+      function markPostViewedLocally(postId) {
+        try {
+          const s = getViewedPostsSet();
+          s.add(postId);
+          sessionStorage.setItem('spici_viewed_posts', JSON.stringify([...s].slice(-500)));
+        } catch {}
+        const p = (state.posts || []).find((x) => x.id === postId);
+        if (p) {
+          p.viewsCount = Number(p.viewsCount || 0) + 1;
+          document.querySelectorAll(`[data-post-views-count="${postId}"]`).forEach((el) => {
+            el.textContent = formatCompactCount(p.viewsCount);
+          });
+        }
+      }
+
+      function flushPendingPostViews() {
+        if (viewBatchTimer) { clearTimeout(viewBatchTimer); viewBatchTimer = null; }
+        const ids = [...pendingViewIds];
+        pendingViewIds.clear();
+        if (!ids.length) return;
+        fetch('/api/posts/views', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids })
+        }).catch(() => {});
+      }
+
+      function observeVisiblePostViews() {
+        if (typeof IntersectionObserver === 'undefined') return;
+        if (!postViewsObserver) {
+          postViewsObserver = new IntersectionObserver((entries) => {
+            const viewed = getViewedPostsSet();
+            for (const entry of entries) {
+              const pid = entry.target && entry.target.dataset ? entry.target.dataset.viewPostId : '';
+              if (!pid) continue;
+              if (entry.isIntersecting && entry.intersectionRatio >= 0.5) {
+                if (viewed.has(pid) || viewHoldTimers.has(pid)) continue;
+                const tid = setTimeout(() => {
+                  viewHoldTimers.delete(pid);
+                  if (getViewedPostsSet().has(pid)) return;
+                  markPostViewedLocally(pid);
+                  pendingViewIds.add(pid);
+                  if (viewBatchTimer) clearTimeout(viewBatchTimer);
+                  viewBatchTimer = setTimeout(flushPendingPostViews, 600);
+                }, 1000);
+                viewHoldTimers.set(pid, tid);
+              } else if (viewHoldTimers.has(pid)) {
+                clearTimeout(viewHoldTimers.get(pid));
+                viewHoldTimers.delete(pid);
+              }
+            }
+          }, { threshold: 0.5 });
+        } else {
+          postViewsObserver.disconnect();
+        }
+        const viewed = getViewedPostsSet();
+        document.querySelectorAll('[data-view-post-id]').forEach((el) => {
+          const pid = el.dataset.viewPostId;
+          if (pid && !viewed.has(pid)) postViewsObserver.observe(el);
+        });
+      }
+
       function buildPostCardHTML(post, options = {}) {
         const me = getCurrentUser();
         const author = getUserById(post.authorId) || { id: 'x', name: 'Member', username: 'member', avatarColor: 'from-slate-500 to-slate-400' };
@@ -2234,7 +2366,7 @@
         const totalCommentCount = (post.comments || []).reduce((acc, c) => acc + 1 + (Array.isArray(c && c.replies) ? c.replies.length : 0), 0);
 
         return `
-          <article class="surface relative rounded-3xl overflow-hidden" data-post-id="${esc(post.id)}">
+          <article class="surface relative rounded-3xl overflow-hidden" data-post-id="${esc(post.id)}" data-view-post-id="${esc(post.id)}">
             ${post.pinned ? `<span class="pointer-events-none absolute right-3 top-3 z-10 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-bold text-white shadow-md backdrop-blur-sm" title="Pinned"><svg viewBox="0 0 24 24" class="h-3 w-3 fill-current" aria-hidden="true"><path d="M16 3a1 1 0 0 1 .7.29l4 4a1 1 0 0 1-.45 1.67l-3.47.87-3.44 3.44.52 3.12a1 1 0 0 1-.29.88l-.7.71a1 1 0 0 1-1.42 0L8.5 15.03l-4.24 4.24a1 1 0 0 1-1.42-1.42L7.08 13.6l-2.95-2.95a1 1 0 0 1 0-1.42l.71-.7a1 1 0 0 1 .88-.29l3.12.52 3.44-3.44.87-3.47A1 1 0 0 1 14 1.15l.08-.02A1 1 0 0 1 16 3Z"/></svg><span>Pinned</span></span>` : ''}
             ${options.repostedByUsername ? `
               <div class="flex items-center gap-1.5 border-b border-white/[0.06] bg-emerald-400/5 px-4 py-1.5 text-[11px] font-semibold text-emerald-300">
@@ -2305,17 +2437,17 @@
                   <i data-lucide="message-circle" class="h-4 w-4"></i>
                   <span>${totalCommentCount}</span>
                 </button>
+                <span class="inline-flex items-center gap-1.5 font-semibold text-slate-400" title="Views">
+                  <i data-lucide="eye" class="h-4 w-4"></i>
+                  <span data-post-views-count="${esc(post.id)}">${esc(formatCompactCount(Number(post.viewsCount || 0)))}</span>
+                </span>
                 <button type="button" data-repost-post="${esc(post.id)}" class="inline-flex items-center gap-1.5 font-semibold transition active:scale-90 ${reposted ? 'text-emerald-400' : 'text-slate-300 hover:text-white'}" title="${reposted ? 'Reposted' : 'Repost'}">
                   <i data-lucide="repeat-2" class="h-4 w-4 ${reposted ? 'text-emerald-400' : ''}"></i>
                   <span>${post.repostedBy.length}</span>
                 </button>
-                <button type="button" data-share-post="${esc(post.id)}" class="inline-flex items-center gap-1.5 font-semibold text-slate-300 transition active:scale-90 hover:text-white" title="Share Link">
+                <button type="button" data-share-post="${esc(post.id)}" class="inline-flex items-center gap-1.5 font-semibold text-slate-300 transition active:scale-90 hover:text-white" title="Share">
                   <i data-lucide="share-2" class="h-4 w-4"></i>
                   <span class="hidden sm:inline">Share</span>
-                </button>
-                <button type="button" data-share-card-post="${esc(post.id)}" class="inline-flex items-center gap-1.5 font-semibold text-amber-300 transition active:scale-90 hover:text-amber-200" title="Share Quote Card">
-                  <i data-lucide="image" class="h-4 w-4"></i>
-                  <span class="hidden sm:inline">Share Card</span>
                 </button>
               </div>
               <button type="button" data-save-post="${esc(post.id)}" class="inline-flex items-center gap-1 font-semibold transition active:scale-90 ${saved ? 'text-amber-300' : 'text-slate-300 hover:text-white'}" title="${saved ? 'Saved' : 'Save'}">
@@ -2387,7 +2519,7 @@
         return DAILY_REFLECTION_PROMPTS[Math.abs(dayOfYear) % DAILY_REFLECTION_PROMPTS.length];
       }
 
-      async function generateAndShareQuoteCard({ text, authorLabel }) {
+      async function generateAndShareQuoteCard({ text, authorLabel, url }) {
         const cleanText = String(text || '').replace(/[`*_#>]+/g, '').replace(/\s+/g, ' ').trim();
         if (!cleanText) return;
         const canvas = document.createElement('canvas');
@@ -2465,15 +2597,16 @@
         const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
         if (!blob) return;
         const me = getCurrentUser();
-        const inviteUrl = `${window.location.origin}/${me && me.username ? `?ref=${encodeURIComponent(me.username)}&invite=1` : '?invite=1'}`;
-        const shareText = `Explore Science × Spirituality on Spici ✨ Install the app & use it for free: ${inviteUrl}`;
+        const fallbackUrl = `${window.location.origin}/${me && me.username ? `?ref=${encodeURIComponent(me.username)}&invite=1` : '?invite=1'}`;
+        const shareUrl = url || fallbackUrl;
+        const shareBody = 'Explore on Spici ✨';
         const file = new File([blob], 'spici-quote-card.png', { type: 'image/png' });
         if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
           try {
             await navigator.share({
               title: 'Spici — Spirituality & Science',
-              text: shareText,
-              url: inviteUrl,
+              text: shareBody,
+              url: shareUrl,
               files: [file]
             });
             return;
@@ -2481,21 +2614,21 @@
             if (err && err.name === 'AbortError') return;
           }
         }
-        const url = URL.createObjectURL(blob);
+        const dlUrl = URL.createObjectURL(blob);
         const a = document.createElement('a');
-        a.href = url;
+        a.href = dlUrl;
         a.download = 'spici-quote-card.png';
         document.body.appendChild(a);
         a.click();
         a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        setTimeout(() => URL.revokeObjectURL(dlUrl), 1500);
         if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(shareText).catch(() => {});
+          navigator.clipboard.writeText(shareUrl).catch(() => {});
         }
-        showToast('Quote Card downloaded & invite link copied!');
+        showToast('Quote Card downloaded & link copied!');
       }
 
-      const FEED_TOPICS = ['All', 'Meditation', 'Neuroscience', 'Consciousness', 'Habits', 'Cosmos'];
+      const FEED_TOPICS = ['All', 'Science', 'Spirituality', 'Meditation', 'Neuroscience', 'Consciousness', 'Physics', 'Philosophy', 'Habits', 'Cosmos'];
       let composerSelectedTopic = '';
       let dailyPollState = null;
       let dailyPollLoading = false;
@@ -2564,8 +2697,15 @@
       function matchesTopicFilter(post) {
         const activeTopic = state.activeTopicFilter || 'All';
         if (activeTopic === 'All') return true;
-        if (String(post.topic || '').toLowerCase() === activeTopic.toLowerCase()) return true;
-        return String(post.text || '').toLowerCase().includes('#' + activeTopic.toLowerCase());
+        const topicLow = activeTopic.toLowerCase();
+        if (topicLow === 'science') {
+          return String(post.category || '').toLowerCase().includes('science') || postMatchesSubtopicSet(post, SCIENCE_SUBTOPICS);
+        }
+        if (topicLow === 'spirituality') {
+          return String(post.category || '').toLowerCase().includes('spirituality') || postMatchesSubtopicSet(post, SPIRITUALITY_SUBTOPICS);
+        }
+        if (String(post.topic || '').toLowerCase() === topicLow) return true;
+        return String(post.text || '').toLowerCase().includes('#' + topicLow);
       }
 
       function renderFeed() {
@@ -2596,11 +2736,12 @@
         updateMidnightCountdown();
         const pollCardHTML = buildDailyPollCardHTML();
         // STRICT SPICI RULE: Feed shows ONLY today's live posts by default. Previous days are viewed on user profiles.
-        const posts = state.posts.filter((p) => !p.archived && (p.dateKey || todayKey) === todayKey && matchesRealm(p.category) && matchesTopicFilter(p) && isPostVisible(p));
+        const posts = state.posts.filter((p) => !p.archived && (p.dateKey || todayKey) === todayKey && matchesRealm(p.category, p) && matchesTopicFilter(p) && isPostVisible(p));
         document.getElementById('feed-post-count').textContent = `${posts.length} today`;
         document.getElementById('feed-posts-list').innerHTML = topicPillsHTML + promptBannerHTML + pollCardHTML + (posts.length
           ? posts.map(buildPostCardHTML).join('')
           : `<div class="surface-subtle rounded-3xl p-7 text-center text-xs text-slate-400">No live posts shared today yet. Tap + Create to share today's first reflection!</div>`);
+        observeVisiblePostViews();
       }
 
       function renderSearch() {
@@ -3199,7 +3340,7 @@
                 <h2 class="font-display truncate text-lg font-bold text-white">@${esc(profileUser.username)}</h2>
                 ${renderUserBadgeHTML(profileUser, false)}
                 ${profileUser.isFounding ? `<span class="rounded-full bg-gradient-to-r from-amber-400/25 via-cyan-400/20 to-violet-400/25 border border-amber-400/40 px-2.5 py-0.5 text-[10px] font-bold text-amber-200">✦ Founding Prism</span>` : ''}
-                ${Number(profileUser.streakCount ?? profileUser.streak ?? 0) >= 1 ? `<span class="rounded-full bg-amber-400/15 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">🔥 ${Number(profileUser.streakCount ?? profileUser.streak ?? 0)}-day presence</span>` : ''}
+                ${Number(profileUser.streakCount ?? profileUser.streak ?? 0) >= 1 ? `<span class="rounded-full bg-amber-400/15 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">🔥 ${Number(profileUser.streakCount ?? profileUser.streak ?? 0)}</span>` : ''}
                 ${followStatus === 'follow-back' ? '<span class="rounded-full bg-cyan-400/15 px-2 py-0.5 text-[10px] font-semibold text-cyan-300">Follows you</span>' : ''}
                 ${followStatus === 'mutual' ? '<span class="rounded-full bg-emerald-400/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">Mutual</span>' : ''}
               </div>
@@ -3216,9 +3357,7 @@
                   <button type="button" id="open-profile-settings-btn" title="Settings &amp; Resources" aria-label="Settings Menu" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-[#05070E] text-slate-200 transition hover:border-cyan-400 hover:text-white">
                     <i data-lucide="menu" class="h-4 w-4"></i>
                   </button>
-                ` : `
-                  <button type="button" data-open-member="${esc(me.id)}" class="rounded-full border border-white/15 bg-[#05070E] px-3 py-1.5 text-[11px] font-semibold text-slate-200 hover:border-amber-400">My Profile</button>
-                `}
+                ` : ''}
               </div>
             </div>
 
@@ -5879,7 +6018,7 @@
                           ${!m.statusText && m.text ? `
                             <div class="relative flex items-center gap-1 pt-1.5 text-slate-500">
                               <button type="button" data-copy-msg="${idx}" class="inline-flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 hover:text-slate-900 transition" title="Copy response"><i data-lucide="copy" class="h-3.5 w-3.5"></i></button>
-                              <button type="button" data-share-card-msg="${idx}" class="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-amber-700 hover:bg-amber-50 transition" title="Share Quote Card"><i data-lucide="image" class="h-3.5 w-3.5"></i><span>Share Card</span></button>
+                              <button type="button" data-share-msg="${idx}" class="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-amber-700 hover:bg-amber-50 transition" title="Share"><i data-lucide="share-2" class="h-3.5 w-3.5"></i><span>Share</span></button>
                               <button type="button" data-publish-bot-msg="${idx}" class="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-sky-700 hover:bg-sky-50 transition" title="Publish to Today's Feed"><i data-lucide="send" class="h-3.5 w-3.5"></i><span>Publish to Today's Feed</span></button>
                               <button type="button" data-rate-msg="${idx}" data-rate="good" class="inline-flex h-7 w-7 items-center justify-center rounded-lg transition ${m.rating === 'good' ? 'bg-emerald-50 text-emerald-600' : 'hover:bg-slate-100 hover:text-slate-900'}" title="Good response"><i data-lucide="thumbs-up" class="h-3.5 w-3.5"></i></button>
                               <button type="button" data-rate-msg="${idx}" data-rate="bad" class="inline-flex h-7 w-7 items-center justify-center rounded-lg transition ${m.rating === 'bad' ? 'bg-rose-50 text-rose-600' : 'hover:bg-slate-100 hover:text-slate-900'}" title="Bad response"><i data-lucide="thumbs-down" class="h-3.5 w-3.5"></i></button>
@@ -6053,10 +6192,10 @@
         state.dashboardTab = 'posts';
         saveState();
         if (PAGE_KIND !== 'home') {
-          window.location.href = 'index.html#/profile/' + encodeURIComponent(u.username);
+          window.location.href = '/@' + encodeURIComponent(u.username);
           return;
         }
-        if (pushHist) pushNavHistory('#/profile/' + encodeURIComponent(u.username));
+        if (pushHist) pushNavHistory('/@' + encodeURIComponent(u.username));
         renderAll();
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
@@ -6125,6 +6264,42 @@
         });
       }
 
+      function formatIstTime(tsOrLabel) {
+        if (typeof tsOrLabel === 'number' && tsOrLabel > 0) {
+          return new Date(tsOrLabel).toLocaleTimeString('en-IN', {
+            timeZone: 'Asia/Kolkata',
+            hour: 'numeric',
+            minute: '2-digit',
+            hour12: true
+          });
+        }
+        if (!tsOrLabel || tsOrLabel === 'Just now' || tsOrLabel === 'Now') {
+          return new Date().toLocaleTimeString('en-IN', {
+            timeZone: 'Asia/Kolkata',
+            hour: 'numeric',
+            minute: '2-digit',
+            hour12: true
+          });
+        }
+        return String(tsOrLabel);
+      }
+
+      function formatIstDateDivider(ts) {
+        const d = ts ? new Date(ts) : new Date();
+        const istKey = (dt) => dt.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+        const todayKey = istKey(new Date());
+        const yestKey = istKey(new Date(Date.now() - 86400000));
+        const msgKey = istKey(d);
+        if (msgKey === todayKey) return 'Today';
+        if (msgKey === yestKey) return 'Yesterday';
+        return d.toLocaleDateString('en-IN', {
+          timeZone: 'Asia/Kolkata',
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric'
+        });
+      }
+
       function renderMessagesView() {
         const box = document.getElementById('messages-view-content');
         if (!box) return;
@@ -6166,7 +6341,7 @@
           const preview = lastMsg
             ? `${lastMsg.fromId === me.id ? 'You: ' : ''}${lastMsg.text}`
             : labelFallback;
-          const timeLabel = lastMsg ? (lastMsg.time || '') : '';
+          const timeLabel = lastMsg ? formatIstTime(lastMsg.createdTs || lastMsg.time) : '';
           return `
             <button type="button" data-select-dm="${esc(user.id)}" class="flex w-full items-center gap-3 rounded-2xl border p-2.5 text-left transition ${isSelected ? 'border-cyan-400/50 bg-cyan-400/10' : 'border-transparent hover:border-white/10 hover:bg-white/[0.04]'}">
               ${renderAvatarHTML(user, 'h-11 w-11 text-xs')}
@@ -6241,14 +6416,24 @@
                   <button type="button" data-open-member="${esc(activePartner.id)}" class="shrink-0 rounded-full border border-white/15 bg-[#05070E] px-3 py-1 text-[11px] font-semibold text-slate-200 hover:border-cyan-400">View Profile</button>
                 </div>
                 <div id="messages-thread-scroll" class="flex-1 overflow-y-auto p-4 space-y-2.5">
-                  ${activeMsgs.length ? activeMsgs.map((m) => `
+                  ${activeMsgs.length ? (() => {
+                    let lastDateLabel = '';
+                    return activeMsgs.map((m) => {
+                      const dateLabel = formatIstDateDivider(m.createdTs);
+                      const dividerHtml = dateLabel !== lastDateLabel
+                        ? `<div class="flex justify-center py-1"><span class="rounded-full bg-white/10 px-3 py-0.5 text-[10px] font-semibold text-slate-300">${esc(dateLabel)}</span></div>`
+                        : '';
+                      lastDateLabel = dateLabel;
+                      const bubbleTime = formatIstTime(m.createdTs || m.time);
+                      return `${dividerHtml}
                     <div class="flex ${m.fromId === me.id ? 'justify-end' : 'justify-start'}">
                       <div class="max-w-[78%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed ${m.fromId === me.id ? 'bg-gradient-to-r from-[#F5B041]/25 to-[#22D3EE]/25 border border-cyan-400/25 text-white' : 'surface-subtle text-slate-200'}">
                         <p class="whitespace-pre-wrap break-words">${esc(m.text)}</p>
-                        <p class="mt-1 text-[9.5px] text-slate-400 text-right">${esc(m.time || 'Just now')}</p>
+                        <p class="mt-1 text-[9.5px] text-slate-400 text-right">${esc(bubbleTime)}</p>
                       </div>
-                    </div>
-                  `).join('') : `
+                    </div>`;
+                    }).join('');
+                  })() : `
                     <div class="flex h-full flex-col items-center justify-center text-center space-y-2 py-8">
                       ${renderAvatarHTML(activePartner, 'h-14 w-14 text-base')}
                       <p class="text-xs font-bold text-white">${esc(activePartner.name)}</p>
@@ -7215,9 +7400,15 @@
         if (composerTopicBtn) {
           const picked = composerTopicBtn.dataset.composerTopic || '';
           composerSelectedTopic = composerSelectedTopic === picked ? '' : picked;
+          const catSel = document.getElementById('post-category-input');
+          if (catSel && (picked === 'Science' || picked === 'Spirituality')) {
+            catSel.value = picked;
+            const srcWrap = document.getElementById('post-source-wrap');
+            if (srcWrap) srcWrap.classList.toggle('hidden', picked !== 'Science');
+          }
           document.querySelectorAll('.composer-topic-pill').forEach((btn) => {
             const active = btn.dataset.composerTopic === composerSelectedTopic;
-            btn.className = 'composer-topic-pill rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ' + (
+            btn.className = 'composer-topic-pill shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ' + (
               active ? 'bg-amber-400 text-slate-950 border border-amber-400' : 'border border-white/15 text-slate-300 hover:border-amber-400/50'
             );
           });
@@ -7227,7 +7418,7 @@
         const copyInviteBtn = t.closest('[data-copy-invite-link]');
         if (copyInviteBtn) {
           const uname = copyInviteBtn.dataset.copyInviteLink || '';
-          const inviteUrl = `${window.location.origin}/?ref=${encodeURIComponent(uname)}`;
+          const inviteUrl = `${window.location.origin}/?ref=${encodeURIComponent(uname)}&invite=1`;
           if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(inviteUrl).then(() => showToast('Invite link copied!')).catch(() => showToast(inviteUrl));
           } else {
@@ -7239,43 +7430,21 @@
         const shareDailyPromptBtn = t.closest('[data-share-daily-prompt]');
         if (shareDailyPromptBtn) {
           const me = requireAuth('share your reflection'); if (!me) return;
-          const modalEl = document.getElementById('create-post-modal');
-          const inpEl = document.getElementById('post-text-input');
-          if (modalEl) modalEl.classList.remove('hidden');
-          if (inpEl) {
-            inpEl.value = `#DailyReflection ${getTodaysDailyPrompt()}\n\n`;
-            inpEl.focus();
-          }
-          return;
-        }
-
-        const shareCardPostBtn = t.closest('[data-share-card-post]');
-        if (shareCardPostBtn) {
-          const p = state.posts.find((x) => x.id === shareCardPostBtn.dataset.shareCardPost);
-          if (p) {
-            const author = getUserById(p.authorId);
-            generateAndShareQuoteCard({ text: p.text, authorLabel: author ? `@${author.username}` : '@spici' });
-          }
-          return;
-        }
-
-        const shareCardMsgBtn = t.closest('[data-share-card-msg]');
-        if (shareCardMsgBtn) {
-          const idx = Number(shareCardMsgBtn.dataset.shareCardMsg);
-          const m = (state.botMessages || [])[idx];
-          if (m && m.text) {
-            generateAndShareQuoteCard({ text: m.text, authorLabel: '@spici AI' });
-          }
+          openCreatePostModal(`#DailyReflection ${getTodaysDailyPrompt()}\n\n`);
           return;
         }
 
         const sharePostBtn = t.closest('[data-share-post]');
         if (sharePostBtn) {
-          shareOrCopyLink({
-            title: 'Spici Post',
-            url: buildShareUrl('#/post/' + encodeURIComponent(sharePostBtn.dataset.sharePost)),
-            toastMsg: 'Post share link copied!'
-          });
+          const p = state.posts.find((x) => x.id === sharePostBtn.dataset.sharePost);
+          if (p) {
+            const author = getUserById(p.authorId);
+            generateAndShareQuoteCard({
+              text: p.text,
+              authorLabel: author ? `@${author.username}` : '@spici',
+              url: buildShareUrl('/qa/' + encodeURIComponent(p.id))
+            });
+          }
           return;
         }
 
@@ -7574,7 +7743,7 @@
         if (shareReelBtn) {
           shareOrCopyLink({
             title: 'Spici Reel',
-            url: buildShareUrl('#/reel/' + encodeURIComponent(shareReelBtn.dataset.shareReel)),
+            url: buildShareUrl('/reel/' + encodeURIComponent(shareReelBtn.dataset.shareReel)),
             toastMsg: 'Reel share link copied!'
           });
           return;
@@ -7707,7 +7876,7 @@
           if (!requireAuth('create content')) return;
           const act = createActionBtn.dataset.createAction;
           closeModal('create-menu-modal');
-          if (act === 'post') document.getElementById('create-post-modal').classList.remove('hidden');
+          if (act === 'post') openCreatePostModal();
           else if (act === 'reel') document.getElementById('reel-create-modal').classList.remove('hidden');
           else if (act === 'live') document.getElementById('go-live-modal').classList.remove('hidden');
           pushNavHistory();
@@ -7727,7 +7896,7 @@
           if (!target) return;
           shareOrCopyLink({
             title: '@' + target.username + ' · Spici',
-            url: buildShareUrl('#/profile/' + encodeURIComponent(target.username)),
+            url: buildShareUrl('/@' + encodeURIComponent(target.username)),
             toastMsg: `Profile link copied (@${target.username})!`
           });
           return;
@@ -8579,11 +8748,14 @@
         if (shareMsgBtn) {
           const m = state.botMessages[Number(shareMsgBtn.dataset.shareMsg)];
           activeBotMsgMenuIdx = null;
-          const shareUrl = `${window.location.href.split('#')[0]}#/shared/${Date.now().toString(36)}`;
-          if (!Array.isArray(state.sharedLinks)) state.sharedLinks = [];
-          state.sharedLinks.unshift({ id: 'sl-' + Date.now(), title: (m && m.text || 'Spici AI Answer').slice(0, 48), url: shareUrl });
-          copyTextSafe(shareUrl);
-          saveState(); showToast('Share link copied!'); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          if (m && m.text) {
+            generateAndShareQuoteCard({
+              text: m.text,
+              authorLabel: '@spici AI',
+              url: window.location.origin + '/'
+            });
+          }
+          renderBotView(); if (window.lucide) window.lucide.createIcons();
           return;
         }
         const pdfMsgBtn = t.closest('[data-export-pdf-msg]');
@@ -9398,8 +9570,9 @@
           const key = [me.id, peerId].sort().join('::');
           if (!state.dms) state.dms = {};
           if (!Array.isArray(state.dms[key])) state.dms[key] = [];
-          const timeLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-          state.dms[key].push({ fromId: me.id, text: txt, time: timeLabel });
+          const nowTs = Date.now();
+          const timeLabel = formatIstTime(nowTs);
+          state.dms[key].push({ fromId: me.id, text: txt, time: timeLabel, createdTs: nowTs });
           if (inp) inp.value = '';
           saveState();
           renderMessagesView();
@@ -9846,7 +10019,7 @@
       });
       on('blog-copy-link-btn', 'click', () => {
         const b = state.blogs.find((x) => x.id === activeBlogModalId);
-        const url = window.location.href.split('#')[0] + '#/blogs/' + (b && b.slug ? b.slug : 'spici');
+        const url = window.location.origin + '/blogs/' + (b && b.slug ? b.slug : 'spici');
         copyTextSafe(url);
         showToast('Article share link copied for WhatsApp / LinkedIn!');
       });
@@ -10602,8 +10775,10 @@
         } catch (e) {}
         if (pendingPostLoginRealm === 'Science' || pendingPostLoginRealm === 'Spirituality') nextRealm = pendingPostLoginRealm;
         pendingPostLoginRealm = '';
-        if (!pendingHash && window.location.hash && /^#\/?(post|reel|profile)\//i.test(window.location.hash)) {
-          pendingHash = window.location.hash;
+        if (!pendingHash) {
+          const p = String(window.location.pathname || '').trim();
+          if (p && p !== '/' && !/^\/index\.html$/i.test(p)) pendingHash = p;
+          else if (window.location.hash && /^#\/?(post|reel|profile)\//i.test(window.location.hash)) pendingHash = window.location.hash;
         }
         state.viewingProfileId = null;
         state.mode = 'app';
@@ -10894,6 +11069,43 @@
 
       const visSel = document.getElementById('post-visual-input');
       const fileInp = document.getElementById('post-file-upload');
+      const mediaUploadBtn = document.getElementById('composer-media-upload-btn');
+      const composerTextEl = document.getElementById('post-text-input');
+
+      function syncComposerModalState() {
+        const txt = composerTextEl ? composerTextEl.value : '';
+        const countEl = document.getElementById('post-char-count');
+        const pubBtn = document.getElementById('publish-post-btn');
+        if (countEl) countEl.textContent = `${txt.length} / 1000`;
+        if (pubBtn) pubBtn.disabled = !txt.trim() && !pendingUploadedImage && !pendingUploadedImageFile;
+        if (composerTextEl) {
+          composerTextEl.style.height = 'auto';
+          composerTextEl.style.height = Math.min(260, Math.max(96, composerTextEl.scrollHeight)) + 'px';
+        }
+      }
+
+      function openCreatePostModal(prefillText = '') {
+        const modalEl = document.getElementById('create-post-modal');
+        const avatarEl = document.getElementById('composer-user-avatar');
+        const me = getCurrentUser();
+        if (avatarEl && me) {
+          avatarEl.innerHTML = renderAvatarHTML(me, 'h-10 w-10 text-sm');
+        }
+        if (composerTextEl && prefillText) {
+          composerTextEl.value = prefillText;
+        }
+        if (modalEl) modalEl.classList.remove('hidden');
+        syncComposerModalState();
+        if (window.lucide) window.lucide.createIcons();
+        setTimeout(() => { if (composerTextEl) composerTextEl.focus(); }, 40);
+      }
+
+      if (composerTextEl) {
+        composerTextEl.addEventListener('input', syncComposerModalState);
+      }
+      if (mediaUploadBtn && fileInp) {
+        mediaUploadBtn.addEventListener('click', () => fileInp.click());
+      }
       if (visSel) {
         visSel.addEventListener('change', () => {
           if (visSel.value === 'upload' && fileInp) fileInp.click();
@@ -10901,17 +11113,19 @@
             pendingUploadedImage = ''; pendingUploadedImageFile = null;
             const p = document.getElementById('post-upload-preview'); if (p) p.classList.add('hidden');
             const vEl = document.getElementById('post-upload-video'); if (vEl) { vEl.src = ''; vEl.classList.add('hidden'); }
+            syncComposerModalState();
           }
         });
       }
       if (fileInp) {
         fileInp.addEventListener('change', (e) => {
-          const f = e.target.files && e.target.files[0]; if (!f) { if (visSel) visSel.value = 'none'; return; }
+          const f = e.target.files && e.target.files[0]; if (!f) { if (visSel) visSel.value = 'none'; syncComposerModalState(); return; }
           if (f.size > 35 * 1024 * 1024) {
             showToast('File size must be under 35MB.', 'error');
             e.target.value = '';
             return;
           }
+          if (visSel) visSel.value = 'upload';
           pendingUploadedImageFile = f;
           const imgEl = document.getElementById('post-upload-img');
           const vidEl = document.getElementById('post-upload-video');
@@ -10921,6 +11135,7 @@
             if (imgEl) imgEl.classList.add('hidden');
             if (vidEl) { vidEl.src = URL.createObjectURL(f); vidEl.classList.remove('hidden'); }
             if (prevBox) prevBox.classList.remove('hidden');
+            syncComposerModalState();
           } else {
             if (vidEl) { vidEl.src = ''; vidEl.classList.add('hidden'); }
             if (imgEl) imgEl.classList.remove('hidden');
@@ -10929,6 +11144,7 @@
               pendingUploadedImage = String(r.result || '');
               if (imgEl) imgEl.src = pendingUploadedImage;
               if (prevBox) prevBox.classList.remove('hidden');
+              syncComposerModalState();
             };
             r.readAsDataURL(f);
           }
@@ -10941,6 +11157,7 @@
         const vEl = document.getElementById('post-upload-video'); if (vEl) { vEl.src = ''; vEl.classList.add('hidden'); }
         const imgEl = document.getElementById('post-upload-img'); if (imgEl) { imgEl.src = ''; imgEl.classList.remove('hidden'); }
         const p = document.getElementById('post-upload-preview'); if (p) p.classList.add('hidden');
+        syncComposerModalState();
       });
 
       on('save-draft-btn', 'click', async () => {
@@ -10972,10 +11189,11 @@
         const cat = document.getElementById('post-category-input').value;
         const mood = document.getElementById('post-mood-input').value;
         const sourceUrl = cat === 'Science' ? document.getElementById('post-source-input').value.trim() : '';
-        const v = visSel ? visSel.value : 'none';
-        let img = v === 'upload' ? pendingUploadedImage : (v && v !== 'none' ? 'visual:' + v : '');
+        const hasUpload = Boolean(pendingUploadedImageFile || pendingUploadedImage);
+        const v = hasUpload ? 'upload' : (visSel ? visSel.value : 'none');
+        let img = hasUpload ? pendingUploadedImage : (v && v !== 'none' ? 'visual:' + v : '');
         const pubBtn = document.getElementById('publish-post-btn');
-        if (pubBtn) pubBtn.disabled = true;
+        if (pubBtn) { pubBtn.disabled = true; pubBtn.textContent = 'Posting...'; }
         try {
           if (v === 'upload' && (pendingUploadedImageFile || pendingUploadedImage)) {
             showToast('Uploading media...');
@@ -11022,19 +11240,20 @@
           textEl.value = ''; document.getElementById('post-source-input').value = ''; pendingUploadedImage = ''; pendingUploadedImageFile = null;
           composerSelectedTopic = '';
           document.querySelectorAll('.composer-topic-pill').forEach((btn) => {
-            btn.className = 'composer-topic-pill rounded-full border border-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300 hover:border-amber-400/50';
+            btn.className = 'composer-topic-pill shrink-0 rounded-full border border-white/15 px-2.5 py-1 text-[11px] font-semibold text-slate-300 hover:border-amber-400/50';
           });
           if (visSel) visSel.value = 'none';
           const vEl = document.getElementById('post-upload-video'); if (vEl) { vEl.src = ''; vEl.classList.add('hidden'); }
           const prev = document.getElementById('post-upload-preview'); if (prev) prev.classList.add('hidden');
           closeModal('create-post-modal');
+          syncComposerModalState();
           saveState();
           if (v === 'upload') showToast('Post published for everyone!');
           renderAll();
         } catch (err) {
           showToast(err.message || 'Failed to publish post.', 'error');
         } finally {
-          if (pubBtn) pubBtn.disabled = false;
+          if (pubBtn) { pubBtn.textContent = 'Post'; syncComposerModalState(); }
         }
       });
 
@@ -11209,8 +11428,8 @@
 
       // Unified Light Theme Active
 
-      // Multi-page URL hash & query route initialization
-      const initialHash = window.location.hash;
+      // Multi-page clean URL & query route initialization
+      const initialHash = resolveQueryOrHashRoute();
       const hasDeviceLogin = Boolean(loadDeviceAuth() && getCurrentUser());
       if (hasDeviceLogin && (!initialHash || initialHash === '#app' || initialHash === '#signin')) {
         state.mode = 'app';
@@ -11227,7 +11446,7 @@
       syncFromBackend({ initialHash });
       try {
         if (PAGE_KIND === 'home' && history.replaceState && (!history.state || !history.state.spiciNav)) {
-          history.replaceState(captureNavSnapshot(), '', window.location.hash || computeNavHash(captureNavSnapshot()));
+          history.replaceState(captureNavSnapshot(), '', computeNavPath(captureNavSnapshot()));
         }
       } catch (e) {}
       window.addEventListener('popstate', (e) => {
@@ -11260,8 +11479,8 @@
             renderAll();
             return;
           }
-          const h = window.location.hash || '';
-          if (/^#\/?(post|reel|profile)\//i.test(h)) {
+          const h = resolveQueryOrHashRoute();
+          if (/^#\/?(post|reel|profile|explore|messages)/i.test(h)) {
             syncFromBackend({ initialHash: h, fromRealtime: true });
           } else if (state.mode === 'app' && (state.viewingProfileId || state.appTab !== 'feed')) {
             state.viewingProfileId = null;

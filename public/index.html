@@ -34,7 +34,7 @@
       }
     };
   </script>
-  <link rel="stylesheet" href="spici.css" />
+  <link rel="stylesheet" href="/spici.css" />
 </head>
 <body id="app-body" data-page="home" class="canvas-bg min-h-screen text-slate-900 antialiased selection:bg-amber-200/40 selection:text-slate-900">
   <header id="site-main-header" class="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-xl">
@@ -881,55 +881,75 @@
     </div>
   </div>
 
-  <!-- Share Post Composer Modal (Moved out of Home Feed into Profile + Create Menu) -->
-  <div id="create-post-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-    <div class="surface w-full max-w-lg rounded-3xl p-5 space-y-3">
-      <div class="flex items-center justify-between">
-        <div>
-          <h2 class="font-display text-base font-bold text-white">New Q&amp;A</h2>
-          <span id="composer-user-badge" class="text-[11px] text-slate-400"></span>
-        </div>
-        <button type="button" data-close-modal="create-post-modal" class="rounded-lg p-1 text-slate-400 hover:text-white"><i data-lucide="x" class="h-4 w-4"></i></button>
-      </div>
-      <textarea id="post-text-input" rows="3" placeholder="Share a personal reflection or scientific insight (use #hashtags)..." class="w-full rounded-2xl border border-white/10 bg-[#05070E] p-3 text-sm text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none"></textarea>
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-        <select id="post-category-input" class="rounded-xl border border-white/10 bg-[#05070E] px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none">
-          <option value="Spirituality">Spirituality</option>
-          <option value="Science">Science</option>
-        </select>
-        <select id="post-mood-input" class="rounded-xl border border-white/10 bg-[#05070E] px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none">
-          <option value="Peaceful">Peaceful</option>
-          <option value="Curious">Curious</option>
-          <option value="Breakthrough">Breakthrough</option>
-          <option value="Inspired">Inspired</option>
-        </select>
-        <select id="post-visual-input" class="rounded-xl border border-white/10 bg-[#05070E] px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none">
-          <option value="none">No Image</option>
-          <option value="upload">Upload Photo / Video...</option>
-        </select>
-      </div>
-      <div id="post-topic-pills" class="flex flex-wrap items-center gap-1.5">
-        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">Topic:</span>
-        <button type="button" data-composer-topic="Meditation" class="composer-topic-pill rounded-full border border-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300 hover:border-amber-400/50">Meditation</button>
-        <button type="button" data-composer-topic="Neuroscience" class="composer-topic-pill rounded-full border border-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300 hover:border-amber-400/50">Neuroscience</button>
-        <button type="button" data-composer-topic="Consciousness" class="composer-topic-pill rounded-full border border-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300 hover:border-amber-400/50">Consciousness</button>
-        <button type="button" data-composer-topic="Habits" class="composer-topic-pill rounded-full border border-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300 hover:border-amber-400/50">Habits</button>
-        <button type="button" data-composer-topic="Cosmos" class="composer-topic-pill rounded-full border border-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300 hover:border-amber-400/50">Cosmos</button>
-      </div>
-      <div id="post-source-wrap" class="hidden">
-        <input id="post-source-input" type="url" placeholder="Attach verified source URL (paper, journal, article — optional)" class="w-full rounded-xl border border-cyan-400/30 bg-[#05070E] px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
-      </div>
-      <input id="post-file-upload" type="file" accept="image/*,video/mp4,video/webm,video/quicktime" class="hidden" />
-      <div id="post-upload-preview" class="hidden relative overflow-hidden rounded-2xl border border-white/10">
-        <img id="post-upload-img" src="" alt="Preview" class="max-h-44 w-full object-cover" />
-        <video id="post-upload-video" src="" controls muted playsinline class="hidden max-h-44 w-full object-cover bg-black"></video>
-        <button type="button" id="clear-post-upload" class="absolute right-2 top-2 rounded-full bg-black/80 px-2.5 py-0.5 text-[11px] font-bold text-white">Remove</button>
-      </div>
-      <div class="flex items-center justify-between gap-2 pt-1">
-        <button type="button" id="save-draft-btn" class="rounded-full border border-white/15 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:border-amber-400/50 hover:text-white">Save Private Draft</button>
-        <button type="button" id="publish-post-btn" class="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-4 py-1.5 text-xs font-bold text-slate-950 hover:brightness-110">
-          <i data-lucide="send" class="h-3.5 w-3.5"></i> Publish Q&amp;A
+  <!-- X-Style Create New Q&A Composer Modal -->
+  <div id="create-post-modal" class="hidden fixed inset-0 z-50 flex items-stretch sm:items-center justify-center bg-black/80 p-0 sm:p-4 backdrop-blur-sm">
+    <div id="create-post-card" class="flex flex-col w-full h-[100dvh] sm:h-auto sm:max-h-[88dvh] sm:max-w-[600px] bg-black text-white sm:rounded-2xl sm:border sm:border-white/15 overflow-hidden shadow-2xl">
+      <!-- Top Bar -->
+      <div class="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3 shrink-0">
+        <button type="button" data-close-modal="create-post-modal" class="inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-sm font-medium text-slate-300 hover:bg-white/10 hover:text-white transition" aria-label="Cancel">
+          <i data-lucide="x" class="h-5 w-5"></i>
+          <span>Cancel</span>
         </button>
+        <div class="flex items-center gap-2">
+          <button type="button" id="save-draft-btn" class="rounded-full border border-white/15 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:border-amber-400/50 hover:text-white transition">Save Draft</button>
+          <button type="button" id="publish-post-btn" disabled class="rounded-full bg-white px-4 py-1.5 text-sm font-bold text-black transition hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed">Post</button>
+        </div>
+      </div>
+
+      <!-- Scrollable Body -->
+      <div class="flex-1 overflow-y-auto px-4 py-3.5 space-y-3">
+        <div class="flex items-start gap-3">
+          <div id="composer-user-avatar" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-amber-400 to-cyan-400 text-sm font-bold text-slate-950 overflow-hidden">S</div>
+          <div class="min-w-0 flex-1 space-y-2.5">
+            <div class="flex items-center gap-2">
+              <span id="composer-user-badge" class="text-xs font-semibold text-slate-400"></span>
+              <select id="post-category-input" class="rounded-full border border-white/15 bg-[#0B0F19] px-2.5 py-0.5 text-[11px] font-semibold text-cyan-300 focus:outline-none">
+                <option value="Spirituality">Spirituality</option>
+                <option value="Science">Science</option>
+              </select>
+              <select id="post-mood-input" class="rounded-full border border-white/15 bg-[#0B0F19] px-2.5 py-0.5 text-[11px] font-semibold text-slate-300 focus:outline-none">
+                <option value="Peaceful">Peaceful</option>
+                <option value="Curious">Curious</option>
+                <option value="Breakthrough">Breakthrough</option>
+                <option value="Inspired">Inspired</option>
+              </select>
+            </div>
+            <textarea id="post-text-input" rows="3" maxlength="1000" placeholder="Ask a question or share today's insight..." class="w-full resize-none border-0 bg-transparent p-0 text-[18px] leading-relaxed text-white placeholder-slate-500 focus:outline-none focus:ring-0"></textarea>
+
+            <div id="post-source-wrap" class="hidden">
+              <input id="post-source-input" type="url" placeholder="Attach verified source URL (paper, journal, article — optional)" class="w-full rounded-xl border border-cyan-400/30 bg-[#0B0F19] px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
+            </div>
+
+            <input id="post-visual-input" type="hidden" value="none" />
+            <input id="post-file-upload" type="file" accept="image/*,video/mp4,video/webm,video/quicktime" class="hidden" />
+            <div id="post-upload-preview" class="hidden relative overflow-hidden rounded-2xl border border-white/15">
+              <img id="post-upload-img" src="" alt="Preview" class="max-h-64 w-full object-cover" />
+              <video id="post-upload-video" src="" controls muted playsinline class="hidden max-h-64 w-full object-cover bg-black"></video>
+              <button type="button" id="clear-post-upload" aria-label="Remove media" class="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-black/80 text-white hover:bg-black transition">
+                <i data-lucide="x" class="h-4 w-4"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Topic Pills + Sticky Toolbar -->
+      <div class="shrink-0 border-t border-white/10 bg-black">
+        <div id="post-topic-pills" class="flex items-center gap-1.5 overflow-x-auto px-4 py-2 no-scrollbar border-b border-white/[0.06]">
+          <button type="button" data-composer-topic="Science" class="composer-topic-pill shrink-0 rounded-full border border-white/15 px-2.5 py-1 text-[11px] font-semibold text-slate-300 hover:border-amber-400/50">Science</button>
+          <button type="button" data-composer-topic="Spirituality" class="composer-topic-pill shrink-0 rounded-full border border-white/15 px-2.5 py-1 text-[11px] font-semibold text-slate-300 hover:border-amber-400/50">Spirituality</button>
+          <button type="button" data-composer-topic="Meditation" class="composer-topic-pill shrink-0 rounded-full border border-white/15 px-2.5 py-1 text-[11px] font-semibold text-slate-300 hover:border-amber-400/50">Meditation</button>
+          <button type="button" data-composer-topic="Neuroscience" class="composer-topic-pill shrink-0 rounded-full border border-white/15 px-2.5 py-1 text-[11px] font-semibold text-slate-300 hover:border-amber-400/50">Neuroscience</button>
+          <button type="button" data-composer-topic="Consciousness" class="composer-topic-pill shrink-0 rounded-full border border-white/15 px-2.5 py-1 text-[11px] font-semibold text-slate-300 hover:border-amber-400/50">Consciousness</button>
+          <button type="button" data-composer-topic="Habits" class="composer-topic-pill shrink-0 rounded-full border border-white/15 px-2.5 py-1 text-[11px] font-semibold text-slate-300 hover:border-amber-400/50">Habits</button>
+          <button type="button" data-composer-topic="Cosmos" class="composer-topic-pill shrink-0 rounded-full border border-white/15 px-2.5 py-1 text-[11px] font-semibold text-slate-300 hover:border-amber-400/50">Cosmos</button>
+        </div>
+        <div class="flex items-center justify-between px-4 py-2.5">
+          <button type="button" id="composer-media-upload-btn" class="inline-flex h-9 w-9 items-center justify-center rounded-full text-cyan-400 hover:bg-cyan-400/15 transition" title="Add Photo or Video">
+            <i data-lucide="image" class="h-5 w-5"></i>
+          </button>
+          <span id="post-char-count" class="text-[11px] font-medium text-slate-400">0 / 1000</span>
+        </div>
       </div>
     </div>
   </div>
@@ -1018,6 +1038,6 @@
 
   <div id="toast-container" class="pointer-events-none fixed right-4 top-20 z-50 flex flex-col gap-2"></div>
 
-  <script src="spici.js?v=20261209a"></script>
+  <script src="/spici.js?v=20261209a"></script>
 </body>
 </html>

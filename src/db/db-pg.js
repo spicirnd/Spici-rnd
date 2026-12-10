@@ -255,6 +255,7 @@ function createPgDb(connectionString) {
         saved_by_json    TEXT DEFAULT '[]',
         reposted_by_json TEXT DEFAULT '[]',
         comments_json    TEXT DEFAULT '[]',
+        views_count      INTEGER DEFAULT 0,
         created_ts       BIGINT DEFAULT 0
       );
 
@@ -275,6 +276,7 @@ function createPgDb(connectionString) {
         saved_by_json    TEXT DEFAULT '[]',
         reposted_by_json TEXT DEFAULT '[]',
         comments_json    TEXT DEFAULT '[]',
+        views_count      INTEGER DEFAULT 0,
         created_ts       BIGINT DEFAULT 0
       );
 
@@ -564,6 +566,7 @@ function createPgDb(connectionString) {
       ALTER TABLE posts ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN DEFAULT FALSE;
       ALTER TABLE posts ADD COLUMN IF NOT EXISTS pinned_at BIGINT DEFAULT 0;
       ALTER TABLE posts ADD COLUMN IF NOT EXISTS reposted_by_json TEXT DEFAULT '[]';
+      ALTER TABLE posts ADD COLUMN IF NOT EXISTS views_count INT DEFAULT 0;
       ALTER TABLE reels ADD COLUMN IF NOT EXISTS edited INTEGER DEFAULT 0;
       ALTER TABLE reels ADD COLUMN IF NOT EXISTS pinned INTEGER DEFAULT 0;
       ALTER TABLE reels ADD COLUMN IF NOT EXISTS pinned_at BIGINT DEFAULT 0;
@@ -803,7 +806,7 @@ function createPgDb(connectionString) {
                 CASE WHEN image LIKE 'data:%' THEN '' ELSE image END AS image,
                 source_url, plain_summary, edited, archived, pinned, is_pinned, pinned_at,
                 date_key, created_at_label, reactions_json, saved_by_json,
-                reposted_by_json, comments_json, created_ts
+                reposted_by_json, comments_json, COALESCE(views_count, 0) AS views_count, created_ts
          FROM posts
          ORDER BY created_ts DESC
          LIMIT 100`
@@ -825,6 +828,7 @@ function createPgDb(connectionString) {
         dateKey: p.date_key,
         createdAt: p.created_at_label,
         createdTs: Number(p.created_ts || 0),
+        viewsCount: Number(p.views_count || 0),
         reactions: parseJson(p.reactions_json, { resonates: [], insightful: [], curious: [] }),
         savedBy: parseJson(p.saved_by_json, []),
         repostedBy: parseJson(p.reposted_by_json, []),
@@ -905,7 +909,7 @@ function createPgDb(connectionString) {
           const participants = row.dm_key.split('::');
           if (participants.includes(currentUserUuid)) {
             if (!dms[row.dm_key]) dms[row.dm_key] = [];
-            dms[row.dm_key].push({ fromId: row.from_id, text: row.text, time: row.time_label });
+            dms[row.dm_key].push({ fromId: row.from_id, text: row.text, time: row.time_label, createdTs: Number(row.created_ts || 0) });
           }
         }
       }
@@ -1012,6 +1016,16 @@ function createPgDb(connectionString) {
         [postId]
       );
       return r.rows[0] || null;
+    },
+
+    async incrementPostViews(ids = []) {
+      const cleanIds = [...new Set((ids || []).map((x) => String(x || '').trim()).filter(Boolean))].slice(0, 50);
+      if (!cleanIds.length) return 0;
+      const r = await query(
+        'UPDATE posts SET views_count = COALESCE(views_count, 0) + 1 WHERE id = ANY($1::text[])',
+        [cleanIds]
+      );
+      return r.rowCount || 0;
     },
 
     async createPost(p) {
