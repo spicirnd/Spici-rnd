@@ -249,7 +249,7 @@
         lang: 'en',
         mode: 'app',
         webPage: 'signin',
-        appViewState: 'gateway',
+        appViewState: 'workspace',
         activeRealm: 'Spirituality',
         appTab: 'feed',
         currentUserId: null,
@@ -1672,13 +1672,9 @@
         } else {
           webShell.classList.add('hidden');
           appShell.classList.remove('hidden');
-          if (state.appViewState === 'gateway' && gateway && workspace) {
-            gateway.classList.remove('hidden');
-            workspace.classList.add('hidden');
-            if (mobileBar) mobileBar.classList.add('hidden');
-          } else {
-            if (gateway) gateway.classList.add('hidden');
-            if (workspace) workspace.classList.remove('hidden');
+          if (gateway) gateway.classList.add('hidden');
+          if (workspace) workspace.classList.remove('hidden');
+          state.appViewState = 'workspace';
             if (state.activeRealm !== 'Science') state.activeRealm = 'Spirituality';
             if (state.appTab === 'explore') { state.appTab = 'search'; state.searchTab = 'explore'; }
             if (state.appTab === 'reels') { state.appTab = 'feed'; }
@@ -1728,7 +1724,6 @@
               const line = pill.querySelector('.realm-underline');
               if (line) line.classList.toggle('hidden', !active);
             });
-          }
         }
       }
 
@@ -2737,15 +2732,15 @@
           })
           .map((r, idx) => ({ kind: 'reel', item: r, score: extractOrderScore(r, idx) }));
 
-        const combined = [...postItems, ...reelItems].sort((a, b) => b.score - a.score);
+        const combined = [...postItems].sort((a, b) => b.score - a.score);
         if (countEl) {
-          countEl.textContent = `${q ? `${matchedUsers.length} users • ` : ''}${postItems.length} posts • ${reelItems.length} reels`;
+          countEl.textContent = `${q ? `${matchedUsers.length} users • ` : ''}${postItems.length} Q&A`;
         }
 
         if (!combined.length) {
           box.innerHTML = matchedUsers.length
-            ? `<p class="col-span-full py-6 text-center text-xs text-slate-400">No posts or reels yet for "${esc(state.searchQuery)}". Tap an account above to view their profile.</p>`
-            : `<p class="col-span-full py-10 text-center text-xs text-slate-400">No users, posts, or reels found${q ? ` for "${esc(state.searchQuery)}"` : ''}.</p>`;
+            ? `<p class="col-span-full py-6 text-center text-xs text-slate-400">No Q&amp;A yet for "${esc(state.searchQuery)}". Tap an account above to view their profile.</p>`
+            : `<p class="col-span-full py-10 text-center text-xs text-slate-400">No users or Q&amp;A found${q ? ` for "${esc(state.searchQuery)}"` : ''}.</p>`;
           return;
         }
 
