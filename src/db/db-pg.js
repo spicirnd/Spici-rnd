@@ -210,6 +210,11 @@ function createPgDb(connectionString) {
         avatar_url     TEXT DEFAULT '',
         avatar_color   TEXT DEFAULT 'from-amber-400 to-cyan-400',
         streak         INTEGER DEFAULT 1,
+        streak_count   INTEGER DEFAULT 0,
+        last_post_date DATE NULL,
+        referred_by    VARCHAR(64) DEFAULT '',
+        invite_count   INTEGER DEFAULT 0,
+        is_founding    BOOLEAN DEFAULT FALSE,
         verified       INTEGER DEFAULT 1,
         following_json TEXT DEFAULT '[]',
         followers_json TEXT DEFAULT '[]',
@@ -547,6 +552,7 @@ function createPgDb(connectionString) {
         choice    CHAR(1) NOT NULL,
         PRIMARY KEY (poll_date, user_id)
       );
+      ALTER TABLE pending_otps ADD COLUMN IF NOT EXISTS attempts INTEGER DEFAULT 0;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS streak_count INT DEFAULT 0;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS last_post_date DATE NULL;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by VARCHAR(64) DEFAULT '';

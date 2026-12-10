@@ -173,8 +173,10 @@ router.post('/register', async (req, res) => {
         otp
       });
     } catch (mailErr) {
-      await db.deletePendingOtp(rawEmail);
-      console.error('SMTP delivery error:', mailErr);
+      await db.deletePendingOtp(rawEmail).catch((delErr) => {
+        console.error('[AUTH:/register] Failed to clean up pending OTP after mail error:', delErr);
+      });
+      console.error(`[AUTH:/register] OTP delivery failed for ${rawEmail}:`, mailErr);
       return res.status(502).json({
         success: false,
         error: `Could not send OTP email to ${rawEmail}: ${mailErr.message}`
@@ -202,7 +204,7 @@ router.post('/register', async (req, res) => {
 
     return res.status(200).json(responseBody);
   } catch (err) {
-    console.error('Register send-OTP error:', err);
+    console.error('[AUTH:/register] DB/Server error:', err);
     return res.status(500).json({
       success: false,
       error: 'Could not send verification OTP. Please try again.'
@@ -389,7 +391,7 @@ router.post('/register/resend-otp', async (req, res) => {
 
     return res.json(responseBody);
   } catch (err) {
-    console.error('Resend OTP error:', err);
+    console.error('[AUTH:/register/resend-otp] OTP resend error:', err);
     return res.status(502).json({
       success: false,
       error: `Failed to resend OTP email: ${err.message}`

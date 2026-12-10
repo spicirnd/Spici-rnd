@@ -26,10 +26,29 @@ function isSmtpConfigured() {
   return isBrevoConfigured() || hasSmtpCredentials() || isResendConfigured();
 }
 
+function parseFromAddress(rawFrom, fallbackEmail = 'spicirnd@gmail.com', fallbackName = 'Spici R&D') {
+  const raw = String(rawFrom || '').trim();
+  const match = raw.match(/^(.*?)\s*<([^>]+)>$/);
+  if (match) {
+    return {
+      name: match[1].replace(/^["']|["']$/g, '').trim() || fallbackName,
+      email: match[2].trim()
+    };
+  }
+  if (raw && raw.includes('@')) {
+    return { name: fallbackName, email: raw };
+  }
+  return { name: fallbackName, email: fallbackEmail };
+}
+
 function getModeLabel() {
   if (isBrevoConfigured()) {
-    const fromEmail = String(process.env.BREVO_FROM_EMAIL || process.env.SMTP_USER || 'spicirnd@gmail.com').trim();
-    return `Live Brevo HTTPS API (from: ${fromEmail})`;
+    const sender = parseFromAddress(
+      process.env.BREVO_SENDER_EMAIL || process.env.BREVO_FROM_EMAIL || process.env.SMTP_FROM || process.env.SMTP_USER,
+      'spicirnd@gmail.com',
+      String(process.env.BREVO_FROM_NAME || 'Spici R&D').trim()
+    );
+    return `Live Brevo HTTPS API (from: ${sender.email})`;
   }
   if (hasSmtpCredentials()) {
     return `Live SMTP (${String(process.env.SMTP_USER).trim()})`;
@@ -69,37 +88,61 @@ function buildOtpHtml({ displayName, username, otp }) {
 async function sendMailMessage({ toEmail, toName = '', subject, text, html, logTag = 'MAILER', sandboxMeta = {} }) {
   let lastDiagnosticError = '';
 
-  // 1. Live Brevo HTTPS REST API (Port 443, works on Render Free Tier from verified Gmail without custom domain)
+  // 1. Live Brevo HTTPS REST API (Port 443, works on Render Free Tier from verified sender without custom domain)
   if (isBrevoConfigured()) {
     const brevoKey = String(process.env.BREVO_API_KEY).trim();
-    const senderEmail = String(process.env.BREVO_FROM_EMAIL || process.env.SMTP_USER || 'spicirnd@gmail.com').trim();
-    const senderName = String(process.env.BREVO_FROM_NAME || 'Spici R&D').trim();
-    const resp = await fetch('https://api.brevo.com/v3/smtp/email', {
-      method: 'POST',
-      headers: {
-        'api-key': brevoKey,
-        'Content-Type': 'application/json',
-        accept: 'application/json'
-      },
-      body: JSON.stringify({
-        sender: { name: senderName, email: senderEmail },
-        to: [{ email: toEmail, name: toName || toEmail }],
-        subject,
-        htmlContent: html,
-        textContent: text
-      })
-    });
-    const resJson = await resp.json().catch(() => ({}));
-    if (!resp.ok) {
-      throw new Error(resJson.message || `Brevo HTTP ${resp.status}`);
+    const fallbackName = String(process.env.BREVO_FROM_NAME || 'Spici R&D').trim();
+    const sender = parseFromAddress(
+      process.env.BREVO_SENDER_EMAIL || process.env.BREVO_FROM_EMAIL || process.env.SMTP_FROM || process.env.SMTP_USER,
+      'spicirnd@gmail.com',
+      fallbackName
+    );
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
+    try {
+      const resp = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': brevoKey,
+          'Content-Type': 'application/json',
+          accept: 'application/json'
+        },
+        body: JSON.stringify({
+          sender: { name: sender.name, email: sender.email },
+          to: [{ email: toEmail, name: toName || toEmail }],
+          subject,
+          htmlContent: html,
+          textContent: text
+        }),
+        signal: controller.signal
+      });
+      const rawBody = await resp.text().catch(() => '');
+      let resJson = {};
+      try {
+        resJson = rawBody ? JSON.parse(rawBody) : {};
+      } catch {
+        resJson = {};
+      }
+      if (!resp.ok) {
+        console.error(`[MAILER:BREVO] ${logTag} failed for ${toEmail} (HTTP ${resp.status}): ${rawBody || resp.statusText}`);
+        throw new Error(resJson.message || `Brevo HTTP ${resp.status}: ${rawBody || resp.statusText}`);
+      }
+      console.log(`[MAILER:BREVO] ${logTag} email delivered to ${toEmail} (messageId: ${resJson.messageId || 'ok'})`);
+      return {
+        deliveryMode: 'smtp',
+        provider: 'brevo',
+        sentTo: toEmail,
+        messageId: resJson.messageId || ''
+      };
+    } catch (brevoErr) {
+      const errMsg = brevoErr.name === 'AbortError'
+        ? 'Brevo HTTPS request timed out after 10s'
+        : (brevoErr.message || String(brevoErr));
+      console.error(`[MAILER:BREVO] ${logTag} error for ${toEmail} (falling back to SMTP if configured): ${errMsg}`);
+      lastDiagnosticError = errMsg;
+    } finally {
+      clearTimeout(timeoutId);
     }
-    console.log(`[MAILER:BREVO] ${logTag} email delivered to ${toEmail} (messageId: ${resJson.messageId || 'ok'})`);
-    return {
-      deliveryMode: 'smtp',
-      provider: 'brevo',
-      sentTo: toEmail,
-      messageId: resJson.messageId || ''
-    };
   }
 
   // 2. Live SMTP Mode (Gmail / Custom SMTP — tries configured port, then 587 STARTTLS fallback)
@@ -145,6 +188,7 @@ async function sendMailMessage({ toEmail, toName = '', subject, text, html, logT
         console.warn(`[MAILER:SMTP] Port ${port} failed for ${toEmail}: ${err.message}`);
       }
     }
+    console.error(`[MAILER:SMTP] ${logTag} all ports failed for ${toEmail}:`, smtpError ? smtpError.message : 'Unknown SMTP error');
     throw new Error(smtpError ? `SMTP delivery failed: ${smtpError.message}` : 'SMTP delivery failed.');
   } else if (String(process.env.SMTP_PASS || '').trim() && !String(process.env.SMTP_USER || '').trim()) {
     lastDiagnosticError = 'SMTP_USER is missing in Environment Variables (set SMTP_USER=spicirnd@gmail.com alongside SMTP_PASS).';
