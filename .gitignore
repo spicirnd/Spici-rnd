@@ -9,13 +9,17 @@ desktop.ini
 *.log
 .env
 .env.local
+!.env.example
 
 # Database & Cache files
 *.db
 *.db-shm
 *.db-wal
+*.sqlite*
+*.sql
 data/*.db*
 spici_users.db*
+uploads/
 .cache/
 
 # Dependencies / Temp

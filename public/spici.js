@@ -1655,11 +1655,10 @@
         const webShell = document.getElementById('website-shell');
         const appShell = document.getElementById('app-shell');
         const mobileBar = document.getElementById('mobile-app-bar');
-        const gateway = document.getElementById('app-realm-gateway');
         const workspace = document.getElementById('app-workspace');
         if (!webShell || !appShell) return;
 
-        const isWorkspaceActive = state.mode === 'app' && state.appViewState !== 'gateway';
+        const isWorkspaceActive = state.mode === 'app';
         if (siteHeader) siteHeader.classList.toggle('hidden', isWorkspaceActive);
 
         if (state.mode === 'website') {
@@ -1672,7 +1671,6 @@
         } else {
           webShell.classList.add('hidden');
           appShell.classList.remove('hidden');
-          if (gateway) gateway.classList.add('hidden');
           if (workspace) workspace.classList.remove('hidden');
           state.appViewState = 'workspace';
             if (state.activeRealm !== 'Science') state.activeRealm = 'Spirituality';
