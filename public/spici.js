@@ -1,5 +1,5 @@
     (function () {
-      const STORAGE_KEY = 'spici_platform_world_v4';
+      const STORAGE_KEY = 'spici_platform_world_v5';
       const DEVICE_AUTH_KEY = 'spici_device_auth';
       const SPICI_USER_CACHE_KEY = 'spici_user_v2';
       const SPICI_TODAY_FEED_KEY = 'spici_today_feed_v2';
@@ -266,7 +266,7 @@
         viewingProfileId: null,
         currentReelIndex: 0,
         reelPaused: false,
-        activeDmPartnerId: 'ananya_cosmos',
+        activeDmPartnerId: null,
         messagesSearchQuery: '',
         messagesMobileChatOpen: false,
         newsletterSubscribers: ['spicirnd@gmail.com'],
@@ -274,69 +274,7 @@
         blockedUsers: [],
         reportedPosts: [],
         rateLog: { posts: [], comments: [] },
-        users: [
-          {
-            id: 'shiva_spici',
-            name: 'Vanam Shiva Kumar',
-            username: 'shiva_spici',
-            email: 'spicirnd@gmail.com',
-            avatarUrl: 'founder-shiva-avatar.jpg',
-            passwordHash: DEMO_PW_HASH,
-            verified: true,
-            role: 'founder',
-            streak: 3,
-            focus: 'Founder • Spirituality & Science',
-            bio: 'Founder of Spici (Est. 27/11/2026, India). Learning in public — uniting stillness and scientific inquiry beyond human limitation.',
-            avatarColor: 'from-[#F5B041] to-[#22D3EE]',
-            following: ['ananya_cosmos', 'arjun_quantum'],
-            followers: ['ananya_cosmos', 'arjun_quantum', 'meera_mind']
-          },
-          {
-            id: 'ananya_cosmos',
-            name: 'Ananya Rao',
-            username: 'ananya_cosmos',
-            email: 'ananya@spici.in',
-            passwordHash: DEMO_PW_HASH,
-            verified: true,
-            role: 'fellow',
-            streak: 5,
-            focus: 'Neuroscience & Meditation',
-            bio: 'Exploring attention, alpha waves & breath physiology from Hyderabad.',
-            avatarColor: 'from-cyan-400 to-indigo-400',
-            following: ['shiva_spici', 'meera_mind'],
-            followers: ['shiva_spici', 'meera_mind']
-          },
-          {
-            id: 'arjun_quantum',
-            name: 'Arjun Verma',
-            username: 'arjun_quantum',
-            email: 'arjun@spici.in',
-            passwordHash: DEMO_PW_HASH,
-            verified: true,
-            role: 'member',
-            streak: 2,
-            focus: 'Physics & Cosmos R&D',
-            bio: 'Quantum coherence, astronomy & open scientific inquiry.',
-            avatarColor: 'from-emerald-400 to-cyan-400',
-            following: ['shiva_spici'],
-            followers: ['shiva_spici']
-          },
-          {
-            id: 'meera_mind',
-            name: 'Meera Nair',
-            username: 'meera_mind',
-            email: 'meera@spici.in',
-            passwordHash: DEMO_PW_HASH,
-            verified: true,
-            role: 'member',
-            streak: 4,
-            focus: 'Spirituality & Mindfulness',
-            bio: 'Daily silence, gratitude & calm technology.',
-            avatarColor: 'from-amber-300 to-rose-400',
-            following: ['shiva_spici', 'ananya_cosmos'],
-            followers: ['ananya_cosmos']
-          }
-        ],
+        users: [],
         blogs: [
           {
             id: 'blog-1',
@@ -403,102 +341,8 @@
             ]
           }
         ],
-        posts: [
-          {
-            id: 'post-1',
-            authorId: 'shiva_spici',
-            category: 'Spirituality',
-            mood: 'Peaceful',
-            text: 'Starting each morning with 10 minutes of silence before touching any screen completely shifts how I experience the whole day. Clarity begins inside. #spirituality #meditation #SundaySpiciPrompt',
-            image: '',
-            sourceUrl: '',
-            plainSummary: '',
-            edited: false,
-            dateKey: getDateKeyOffset(0),
-            createdAt: 'Today • Just now',
-            reactions: { resonates: ['ananya_cosmos', 'meera_mind'], insightful: ['arjun_quantum'], curious: [] },
-            savedBy: ['ananya_cosmos'],
-            comments: [
-              { id: 'c1', authorId: 'meera_mind', text: 'So true — silence resets everything before the noise starts.', time: '2m' }
-            ]
-          },
-          {
-            id: 'post-2',
-            authorId: 'arjun_quantum',
-            category: 'Science',
-            mood: 'Curious',
-            text: 'Studying how adaptive optics and modern AI denoising models help telescopes recover crisp ancient starlight through atmospheric turbulence. #science #quantum #ai',
-            image: '',
-            sourceUrl: 'https://www.eso.org/public/teles-instr/technology/adaptive_optics/',
-            plainSummary: 'Telescopes use deformable mirrors and AI to cancel out blurry air currents so Earth-based cameras see stars almost as clearly as space telescopes.',
-            edited: false,
-            dateKey: getDateKeyOffset(0),
-            createdAt: 'Today • 1h ago',
-            reactions: { resonates: ['shiva_spici'], insightful: ['ananya_cosmos', 'shiva_spici'], curious: ['meera_mind'] },
-            savedBy: ['shiva_spici'],
-            comments: [
-              { id: 'c2', authorId: 'shiva_spici', text: 'Incredible blend of optics physics and AI.', time: '35m' }
-            ]
-          },
-          {
-            id: 'post-3',
-            authorId: 'ananya_cosmos',
-            category: 'Science',
-            mood: 'Breakthrough',
-            text: 'Slow nasal exhale breathing activates parasympathetic vagal tone and measurably steadies working memory before deep research sessions. #science #meditation #ai',
-            image: '',
-            sourceUrl: 'https://www.cell.com/cell-reports-medicine/fulltext/S2666-3791(22)00474-8',
-            plainSummary: 'Making your exhale slightly longer than your inhale signals your nervous system to relax, helping your brain stay focused under pressure.',
-            edited: false,
-            dateKey: getDateKeyOffset(0),
-            createdAt: 'Today • 2h ago',
-            reactions: { resonates: ['shiva_spici'], insightful: ['shiva_spici'], curious: ['arjun_quantum'] },
-            savedBy: [],
-            comments: []
-          },
-          {
-            id: 'post-4',
-            authorId: 'meera_mind',
-            category: 'Spirituality',
-            mood: 'Inspired',
-            text: 'Writing down three honest lessons each evening keeps me grounded while learning new things every day. #spirituality #SundaySpiciPrompt',
-            image: '',
-            sourceUrl: '',
-            plainSummary: '',
-            edited: false,
-            dateKey: getDateKeyOffset(-1),
-            createdAt: 'Yesterday • 8:30 PM',
-            reactions: { resonates: ['ananya_cosmos'], insightful: [], curious: [] },
-            savedBy: [],
-            comments: []
-          },
-          {
-            id: 'post-5',
-            authorId: 'shiva_spici',
-            category: 'Science',
-            mood: 'Breakthrough',
-            text: 'Yesterday\'s R&D log: Mapped out how Spici\'s Today-Only Live Feed keeps everyone present in today while archiving previous days cleanly on each user\'s profile. #spici #science',
-            image: '',
-            sourceUrl: '',
-            plainSummary: '',
-            edited: false,
-            dateKey: getDateKeyOffset(-1),
-            createdAt: 'Yesterday • 6:15 PM',
-            reactions: { resonates: ['ananya_cosmos', 'arjun_quantum'], insightful: ['meera_mind'], curious: [] },
-            savedBy: [],
-            comments: []
-          }
-        ],
-        drafts: [
-          {
-            id: 'draft-1',
-            authorId: 'shiva_spici',
-            category: 'Science',
-            mood: 'Curious',
-            text: 'Draft note: Compare 10-minute breathwork heart-rate calm with Pomodoro study intervals this week. #meditation #science',
-            updatedAt: 'Today'
-          }
-        ],
+        posts: [],
+        drafts: [],
         reels: [],
         queries: [
           {
@@ -527,17 +371,8 @@
             answeredAt: '29/11/2026'
           }
         ],
-        notifications: [
-          { id: 'n-1', userId: 'shiva_spici', fromId: 'meera_mind', type: 'follow', text: 'started following you', time: '12m ago', read: false },
-          { id: 'n-2', userId: 'shiva_spici', fromId: 'ananya_cosmos', type: 'reaction', text: 'resonated with your morning silence reflection', time: '30m ago', read: false },
-          { id: 'n-3', userId: 'shiva_spici', fromId: 'arjun_quantum', type: 'comment', text: 'replied on your Science thread', time: '1h ago', read: true }
-        ],
-        dms: {
-          'ananya_cosmos::shiva_spici': [
-            { fromId: 'ananya_cosmos', text: 'Hi Shiva! Loved your Day 1 Spici reflection. Want to co-design Experiment #02 on breathwork & working memory?', time: '10:15 AM' },
-            { fromId: 'shiva_spici', text: 'Yes! Let’s document the protocol openly in R&D Experiments.', time: '10:18 AM' }
-          ]
-        },
+        notifications: [],
+        dms: {},
         aiConfig: {
           botName: 'Spici AI',
           styleRule: 'Keep answers exact, simple, and very short (1-3 direct sentences answering only the question, with no unnecessary elaboration or filler). Always reply in the user\'s exact language.',
@@ -11522,6 +11357,7 @@
 
       // Multi-page clean URL & query route initialization — instant Home Feed boot (<100ms, zero Login flash)
       try {
+        localStorage.removeItem('spici_platform_world_v4');
         localStorage.removeItem('spici_user');
         localStorage.removeItem('spici_today_feed');
       } catch {}
