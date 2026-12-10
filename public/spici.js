@@ -1,8 +1,8 @@
     (function () {
       const STORAGE_KEY = 'spici_platform_world_v4';
       const DEVICE_AUTH_KEY = 'spici_device_auth';
-      const SPICI_USER_CACHE_KEY = 'spici_user';
-      const SPICI_TODAY_FEED_KEY = 'spici_today_feed';
+      const SPICI_USER_CACHE_KEY = 'spici_user_v2';
+      const SPICI_TODAY_FEED_KEY = 'spici_today_feed_v2';
       let feedLoadingSkeleton = false;
       const PAGE_KIND = (document.body && document.body.dataset && document.body.dataset.page) || 'home';
       const PAGE_URLS = { home: '/', signin: '/' };
@@ -9939,16 +9939,17 @@
       function updateAppDownloadBanner() {
         const banner = document.getElementById('app-download-banner');
         if (!banner) return;
-        const me = getCurrentUser();
         let dismissed = false;
-        let isInvite = false;
         try {
           dismissed = sessionStorage.getItem('spici_banner_dismissed') === '1';
-          isInvite = localStorage.getItem('spici_invite_visit') === '1';
         } catch {}
-        const inApp = isSpiciInstalled() || relatedAppInstalled;
-        const onHomeView = (state.mode === 'app' && state.appViewState === 'workspace' && state.appTab === 'feed')
-          || (state.mode === 'website' && state.webPage === 'home');
+        const isStandalone = Boolean(
+          (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+          || window.navigator.standalone === true
+        );
+        const inApp = isStandalone || isSpiciInstalled() || relatedAppInstalled;
+        const onFeedOrLogin = (state.mode === 'app' && state.appViewState === 'workspace' && state.appTab === 'feed')
+          || (state.mode === 'website' && state.webPage === 'signin');
         const subEl = document.getElementById('app-download-banner-sub');
         const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
         if (subEl) {
@@ -9956,7 +9957,7 @@
             ? 'On iPhone/iPad: tap Share (↑) → "Add to Home Screen".'
             : 'Instant Home Feed, Q&A & Spici AI on your home screen.';
         }
-        const shouldShow = Boolean(!inApp && !dismissed && (isInvite || (me && onHomeView)));
+        const shouldShow = Boolean(!inApp && !dismissed && onFeedOrLogin);
         banner.classList.toggle('hidden', !shouldShow);
       }
 
@@ -11511,6 +11512,10 @@
       // Unified Light Theme Active
 
       // Multi-page clean URL & query route initialization — instant Home Feed boot (<100ms, zero Login flash)
+      try {
+        localStorage.removeItem('spici_user');
+        localStorage.removeItem('spici_today_feed');
+      } catch {}
       const initialHash = resolveQueryOrHashRoute();
       const cachedUser = loadSpiciUserCache();
       if (cachedUser && cachedUser.id) {
