@@ -1,9 +1,65 @@
     (function () {
       const STORAGE_KEY = 'spici_platform_world_v4';
       const DEVICE_AUTH_KEY = 'spici_device_auth';
+      const SPICI_USER_CACHE_KEY = 'spici_user';
+      const SPICI_TODAY_FEED_KEY = 'spici_today_feed';
+      let feedLoadingSkeleton = false;
       const PAGE_KIND = (document.body && document.body.dataset && document.body.dataset.page) || 'home';
       const PAGE_URLS = { home: '/', signin: '/' };
       const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
+
+      function getTodayISTDateKey() {
+        try {
+          return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+        } catch {
+          return new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10);
+        }
+      }
+
+      function saveSpiciUserCache(user) {
+        if (!user || !user.id) return;
+        try { localStorage.setItem(SPICI_USER_CACHE_KEY, JSON.stringify(user)); } catch {}
+      }
+
+      function loadSpiciUserCache() {
+        try {
+          const raw = localStorage.getItem(SPICI_USER_CACHE_KEY);
+          if (!raw) return null;
+          const parsed = JSON.parse(raw);
+          return parsed && parsed.id ? parsed : null;
+        } catch {
+          return null;
+        }
+      }
+
+      function clearSpiciUserCache() {
+        try { localStorage.removeItem(SPICI_USER_CACHE_KEY); } catch {}
+      }
+
+      function saveTodayFeedCache(posts) {
+        try {
+          localStorage.setItem(SPICI_TODAY_FEED_KEY, JSON.stringify({
+            dateKey: getTodayISTDateKey(),
+            posts: Array.isArray(posts) ? posts : []
+          }));
+        } catch {}
+      }
+
+      function loadTodayFeedCache() {
+        try {
+          const raw = localStorage.getItem(SPICI_TODAY_FEED_KEY);
+          if (!raw) return null;
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.dateKey === getTodayISTDateKey() && Array.isArray(parsed.posts)) {
+            return parsed.posts;
+          }
+        } catch {}
+        return null;
+      }
+
+      function clearTodayFeedCache() {
+        try { localStorage.removeItem(SPICI_TODAY_FEED_KEY); } catch {}
+      }
 
       function loadDeviceAuth() {
         try {
@@ -18,6 +74,7 @@
 
       function saveDeviceAuth(user, deviceToken = '') {
         if (!user || !user.id) return;
+        saveSpiciUserCache(user);
         try {
           const prev = loadDeviceAuth();
           const tokenToSave = String(deviceToken || (prev && prev.userId === user.id ? prev.deviceToken : '') || '');
@@ -30,6 +87,7 @@
       }
 
       function clearDeviceAuth() {
+        clearSpiciUserCache();
         try { localStorage.removeItem(DEVICE_AUTH_KEY); } catch {}
       }
 
@@ -1014,13 +1072,17 @@
         const res = await fetch(url, opts);
         const data = await res.json().catch(() => ({}));
         if (!res.ok || data.success === false) {
-          throw new Error(data.error || `Request failed (${res.status})`);
+          const err = new Error(data.error || `Request failed (${res.status})`);
+          err.status = res.status;
+          throw err;
         }
         return data;
       }
 
       function applyServerSnapshot(snap, currentUser) {
         if (!snap || typeof snap !== 'object') return;
+        feedLoadingSkeleton = false;
+        if (currentUser) saveSpiciUserCache(currentUser);
         if (Array.isArray(snap.users)) state.users = snap.users;
         if (Array.isArray(snap.posts)) {
           state.posts = snap.posts.map((p) => ({
@@ -1031,6 +1093,8 @@
             repostedBy: Array.isArray(p.repostedBy) ? p.repostedBy : [],
             comments: Array.isArray(p.comments) ? p.comments : []
           }));
+          const todayKey = getDateKeyOffset(0);
+          saveTodayFeedCache(state.posts.filter((p) => !p.archived && (p.dateKey || todayKey) === todayKey));
         }
         if (Array.isArray(snap.reels)) {
           state.reels = snap.reels
@@ -1221,14 +1285,36 @@
                 .catch(() => {});
             }
           }
+          if (!fromRealtime) {
+            spiciApi('/api/auth/me')
+              .then((meData) => {
+                if (meData && meData.user) {
+                  saveDeviceAuth(meData.user, meData.deviceToken);
+                }
+              })
+              .catch((authErr) => {
+                if (authErr && authErr.status === 401) {
+                  clearDeviceAuth();
+                  clearSpiciUserCache();
+                  state.currentUserId = null;
+                  if (state.mode !== 'app') {
+                    state.mode = 'app';
+                    state.appViewState = 'workspace';
+                    state.appTab = 'feed';
+                  }
+                  renderAll();
+                }
+              });
+          }
           applyServerSnapshot(data.state, data.currentUser);
           if (data.currentUser) {
             bootstrapGrokBotWorkspace(Boolean(fromRealtime));
           }
           const resolvedHash = resolveQueryOrHashRoute(initialHash);
           if (resolvedHash === '#app') {
-            if (data.currentUser) { state.mode = 'app'; state.appViewState = 'workspace'; state.appTab = 'feed'; }
-            else { state.mode = 'website'; state.webPage = 'signin'; }
+            state.mode = 'app';
+            state.appViewState = 'workspace';
+            state.appTab = 'feed';
           } else if (resolvedHash === '#signin') {
             if (data.currentUser) {
               state.mode = 'app';
@@ -1241,37 +1327,24 @@
           } else if (resolvedHash && (resolvedHash.startsWith('#/post/') || resolvedHash.startsWith('#post/'))) {
             const targetPostId = decodeURIComponent(resolvedHash.replace(/^#\/?post\//, '').trim());
             const matchedPost = state.posts.find((p) => p.id === targetPostId);
-            if (!data.currentUser) {
-              try { sessionStorage.setItem('spici_pending_hash', resolvedHash); } catch (e) {}
-              state.mode = 'website';
-              state.webPage = 'signin';
-              showToast('Please log in to view this shared post.');
-            } else if (matchedPost) {
-              state.mode = 'app';
-              state.appViewState = 'workspace';
-              state.appTab = 'feed';
+            state.mode = 'app';
+            state.appViewState = 'workspace';
+            state.appTab = 'feed';
+            if (matchedPost) {
               saveState();
               if (fromRealtime) renderWithFocusPreserved();
               else renderAll();
               openPostModal(matchedPost.id, false);
               return;
             } else {
-              state.mode = 'app';
-              state.appViewState = 'workspace';
-              state.appTab = 'feed';
               showToast('Shared post not found.', 'error');
             }
           } else if (resolvedHash && (resolvedHash.startsWith('#/reel/') || resolvedHash.startsWith('#reel/'))) {
             const targetReelId = decodeURIComponent(resolvedHash.replace(/^#\/?reel\//, '').trim());
             const matchedReel = state.reels.find((r) => r.id === targetReelId);
-            if (!data.currentUser) {
-              try { sessionStorage.setItem('spici_pending_hash', resolvedHash); } catch (e) {}
-              state.mode = 'website';
-              state.webPage = 'signin';
-              showToast('Please log in to view this shared reel.');
-            } else if (matchedReel) {
-              state.mode = 'app';
-              state.appViewState = 'workspace';
+            state.mode = 'app';
+            state.appViewState = 'workspace';
+            if (matchedReel) {
               state.appTab = 'reels';
               if (matchedReel.realm === 'Science' || matchedReel.realm === 'Spirituality') {
                 state.activeRealm = matchedReel.realm;
@@ -1280,21 +1353,13 @@
               const poolIdx = pool.findIndex((r) => r.id === matchedReel.id);
               state.currentReelIndex = poolIdx >= 0 ? poolIdx : 0;
             } else {
-              state.mode = 'app';
-              state.appViewState = 'workspace';
               state.appTab = 'feed';
               showToast('Shared reel not found.', 'error');
             }
           } else if (resolvedHash === '#/explore') {
-            if (!data.currentUser) {
-              try { sessionStorage.setItem('spici_pending_hash', '/explore'); } catch (e) {}
-              state.mode = 'website';
-              state.webPage = 'signin';
-            } else {
-              state.mode = 'app';
-              state.appViewState = 'workspace';
-              state.appTab = 'explore';
-            }
+            state.mode = 'app';
+            state.appViewState = 'workspace';
+            state.appTab = 'search';
           } else if (resolvedHash && (resolvedHash.startsWith('#/messages') || resolvedHash.startsWith('#messages'))) {
             const uname = decodeURIComponent(resolvedHash.replace(/^#\/?messages\/?/, '').trim()).replace(/^@/, '').toLowerCase();
             if (!data.currentUser) {
@@ -1318,13 +1383,8 @@
           } else if (resolvedHash && (resolvedHash.startsWith('#/profile/') || resolvedHash.startsWith('#profile/'))) {
             const uname = decodeURIComponent(resolvedHash.replace(/^#\/?profile\//, '').trim()).replace(/^@/, '').toLowerCase();
             const matched = state.users.find((u) => u.username.toLowerCase() === uname);
-            if (!data.currentUser) {
-              try { sessionStorage.setItem('spici_pending_hash', resolvedHash); } catch (e) {}
-              state.mode = 'website';
-              state.webPage = 'signin';
-              showToast('Please log in to view this shared profile.');
-            } else if (matched) {
-              state.viewingProfileId = matched.id === data.currentUser.id ? null : matched.id;
+            if (matched) {
+              state.viewingProfileId = data.currentUser && matched.id === data.currentUser.id ? null : matched.id;
               state.mode = 'app';
               state.appViewState = 'workspace';
               state.appTab = 'dashboard';
@@ -1332,11 +1392,9 @@
             } else {
               state.mode = 'app';
               state.appViewState = 'workspace';
+              state.appTab = 'feed';
               showToast('Shared profile not found.', 'error');
             }
-          } else if (!data.currentUser) {
-            state.mode = 'website';
-            state.webPage = 'signin';
           } else if (!resolvedHash || state.mode === 'website') {
             state.mode = 'app';
             state.appViewState = 'workspace';
@@ -1592,12 +1650,6 @@
 
       function enterRealm(realm, tab) {
         const targetRealm = realm === 'Science' ? 'Science' : 'Spirituality';
-        if (!getCurrentUser()) {
-          try { sessionStorage.setItem('spici_pending_realm', targetRealm); } catch (e) {}
-          showToast('Please Login or Create New Account to continue.');
-          switchMode('website', 'signin');
-          return;
-        }
         state.mode = 'app';
         state.appViewState = 'workspace';
         state.activeRealm = targetRealm;
@@ -1622,7 +1674,10 @@
           state.mode = 'website';
           state.webPage = 'signin';
         } else if (mode === 'app') {
-          if (!getCurrentUser()) { switchMode('website', 'signin'); return; }
+          if ((sub === 'dashboard' || sub === 'messages') && !getCurrentUser()) {
+            switchMode('website', 'signin');
+            return;
+          }
           state.mode = 'app';
           state.appViewState = 'workspace';
           if (sub) state.appTab = sub;
@@ -2738,9 +2793,28 @@
         // STRICT SPICI RULE: Feed shows ONLY today's live posts by default. Previous days are viewed on user profiles.
         const posts = state.posts.filter((p) => !p.archived && (p.dateKey || todayKey) === todayKey && matchesRealm(p.category, p) && matchesTopicFilter(p) && isPostVisible(p));
         document.getElementById('feed-post-count').textContent = `${posts.length} today`;
+        const skeletonHTML = `
+          <div class="space-y-4">
+            ${[1, 2].map(() => `
+              <div class="surface rounded-3xl p-4 space-y-3 animate-pulse">
+                <div class="flex items-center gap-2.5">
+                  <div class="h-9 w-9 rounded-full bg-slate-300/30"></div>
+                  <div class="space-y-1.5 flex-1">
+                    <div class="h-3 w-28 rounded bg-slate-300/30"></div>
+                    <div class="h-2.5 w-20 rounded bg-slate-300/20"></div>
+                  </div>
+                </div>
+                <div class="h-3 w-full rounded bg-slate-300/25"></div>
+                <div class="h-3 w-4/5 rounded bg-slate-300/20"></div>
+              </div>
+            `).join('')}
+          </div>
+        `;
         document.getElementById('feed-posts-list').innerHTML = topicPillsHTML + promptBannerHTML + pollCardHTML + (posts.length
           ? posts.map(buildPostCardHTML).join('')
-          : `<div class="surface-subtle rounded-3xl p-7 text-center text-xs text-slate-400">No live posts shared today yet. Tap + Create to share today's first reflection!</div>`);
+          : (feedLoadingSkeleton
+              ? skeletonHTML
+              : `<div class="surface-subtle rounded-3xl p-7 text-center text-xs text-slate-400">No live posts shared today yet. Tap + Create to share today's first reflection!</div>`));
         observeVisiblePostViews();
       }
 
@@ -7024,6 +7098,8 @@
 
       async function logoutCurrentUser() {
         clearDeviceAuth();
+        clearSpiciUserCache();
+        clearTodayFeedCache();
         try {
           await spiciApi('/api/auth/logout', { method: 'POST' });
         } catch (err) {}
@@ -7089,10 +7165,15 @@
 
         const appTabBtn = t.closest('[data-app-tab]');
         if (appTabBtn) {
+          const nextTab = appTabBtn.dataset.appTab;
+          if ((nextTab === 'dashboard' || nextTab === 'messages') && !getCurrentUser()) {
+            requireAuth(nextTab === 'messages' ? 'open Messages' : 'open Profile');
+            return;
+          }
           state.botAppMenuOpen = false;
           state.mode = 'app';
           state.appViewState = 'workspace';
-          state.appTab = appTabBtn.dataset.appTab;
+          state.appTab = nextTab;
           if (state.appTab === 'dashboard') { state.viewingProfileId = null; state.dashboardTab = 'posts'; }
           saveState(); pushNavHistory(); renderAll(); return;
         }
@@ -10762,6 +10843,7 @@
       });
 
       function completeAuthIntoApp(user, deviceToken = '') {
+        closeAllAppModals();
         saveDeviceAuth(user, deviceToken);
         state.currentUserId = user.id;
         let nextRealm = state.activeRealm || 'Spirituality';
@@ -11428,16 +11510,28 @@
 
       // Unified Light Theme Active
 
-      // Multi-page clean URL & query route initialization
+      // Multi-page clean URL & query route initialization — instant Home Feed boot (<100ms, zero Login flash)
       const initialHash = resolveQueryOrHashRoute();
-      const hasDeviceLogin = Boolean(loadDeviceAuth() && getCurrentUser());
-      if (hasDeviceLogin && (!initialHash || initialHash === '#app' || initialHash === '#signin')) {
+      const cachedUser = loadSpiciUserCache();
+      if (cachedUser && cachedUser.id) {
+        if (!state.currentUserId) state.currentUserId = cachedUser.id;
+        if (!state.users.some((u) => u.id === cachedUser.id)) {
+          state.users.unshift(cachedUser);
+        }
+      }
+      const cachedTodayPosts = loadTodayFeedCache();
+      if (cachedTodayPosts && cachedTodayPosts.length && !state.posts.length) {
+        state.posts = cachedTodayPosts;
+      }
+      feedLoadingSkeleton = !state.posts.length;
+
+      if (initialHash === '#signin' && !getCurrentUser()) {
+        state.mode = 'website';
+        state.webPage = 'signin';
+      } else {
         state.mode = 'app';
         state.appViewState = 'workspace';
         state.appTab = 'feed';
-      } else {
-        state.mode = 'website';
-        state.webPage = 'signin';
       }
 
       renderAll();

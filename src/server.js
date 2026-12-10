@@ -37,6 +37,9 @@ if (db.isCloud && db.pool) {
     createTableIfMissing: true
   });
 }
+// Zero-DB health endpoint for cron-job.org / Render keep-alive
+app.get('/api/health', (req, res) => res.status(200).json({ ok: true }));
+
 app.use(session(sessionConfig));
 
 // ── API Routes ──────────────────────────────────────────────────────────────

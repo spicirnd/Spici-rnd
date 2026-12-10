@@ -2,7 +2,7 @@
   "name": "Spici",
   "short_name": "Spici",
   "description": "Uniting personal spiritual experiences and modern scientific R&D beyond human limitation.",
-  "start_url": "/index.html#app",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "theme_color": "#000000",
