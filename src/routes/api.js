@@ -239,6 +239,79 @@ router.post('/poll/vote', requireAuth, async (req, res) => {
   }
 });
 
+// ── Auto-detect STT Transcription (Groq Whisper / Gemini Audio) ───────────
+const sttUpload = require('multer')({
+  storage: require('multer').memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 }
+});
+
+function detectTranscriptScriptLang(txt) {
+  const s = String(txt || '');
+  if (/[\u0C00-\u0C7F]/.test(s)) return 'te-IN';
+  if (/[\u0900-\u097F]/.test(s)) return 'hi-IN';
+  return 'en-IN';
+}
+
+router.post('/ai/transcribe', sttUpload.single('audio'), async (req, res) => {
+  try {
+    const file = req.file;
+    if (!file || !file.buffer || !file.buffer.length) {
+      return res.status(400).json({ success: false, error: 'Audio file is required.' });
+    }
+    const groqKey = String(process.env.GROQ_API_KEY || '').trim();
+    if (groqKey) {
+      const form = new FormData();
+      const mime = file.mimetype || 'audio/webm';
+      const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
+      form.append('file', new Blob([file.buffer], { type: mime }), `voice.${ext}`);
+      form.append('model', 'whisper-large-v3-turbo');
+      form.append('prompt', 'Transcribe accurately in Telugu (తెలుగు), Hindi (हिन्दी), or English.');
+      const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${groqKey}` },
+        body: form
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data.text) {
+        const text = String(data.text).trim();
+        return res.json({ success: true, text, lang: detectTranscriptScriptLang(text) });
+      }
+    }
+
+    const geminiKey = String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+    if (geminiKey) {
+      const b64 = file.buffer.toString('base64');
+      const mime = file.mimetype || 'audio/webm';
+      const baseUrl = String(process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
+      const resp = await fetch(
+        `${baseUrl}/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{
+              parts: [
+                { text: 'Transcribe the exact spoken words in Telugu (తెలుగు script), Hindi (हिन्दी Devanagari script), or English. Output ONLY the transcription.' },
+                { inlineData: { mimeType: mime, data: b64 } }
+              ]
+            }]
+          })
+        }
+      );
+      const data = await resp.json().catch(() => ({}));
+      const text = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+      if (resp.ok && text) {
+        return res.json({ success: true, text, lang: detectTranscriptScriptLang(text) });
+      }
+    }
+
+    return res.status(503).json({ success: false, error: 'Server STT not configured.' });
+  } catch (err) {
+    console.error('STT transcribe error:', err);
+    return res.status(500).json({ success: false, error: 'Transcription failed.' });
+  }
+});
+
 // ── Health & Runtime Diagnostics (No secrets exposed) ───────────────────────
 router.get('/health', (req, res) => {
   return res.json({
@@ -509,7 +582,7 @@ router.post('/posts', requireAuth, async (req, res) => {
       dateKey: db.getDateKeyOffset(0),
       createdAt: 'Today • Just now'
     });
-    if (spiciBot.hasSpiciMention(text)) {
+    if (!req.body.skipAiAutoReply && spiciBot.hasSpiciMention(text)) {
       const aiText = await spiciAgent.runQuickSpiciMention({
         text,
         category,

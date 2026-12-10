@@ -652,3 +652,19 @@
       50% { height: 48px; }
       100% { height: 22px; }
     }
+
+    @media (max-width: 640px) {
+      #app-shell,
+      #app-workspace,
+      #app-view-dashboard,
+      #dashboard-view-content {
+        overflow-x: hidden;
+        min-width: 0;
+      }
+      #app-view-dashboard {
+        padding-bottom: 5.5rem;
+      }
+      #dashboard-view-content .surface {
+        min-width: 0;
+      }
+    }

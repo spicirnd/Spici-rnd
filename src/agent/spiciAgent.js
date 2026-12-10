@@ -1069,8 +1069,8 @@ function buildSystemPrompt({ user, memories, styleRule, lang, media, postContext
   const firstTurnDirective = postContext
     ? `POST COMMENT MODE (MANDATORY): You are replying inside a community post's comment thread after being mentioned with @spici. Do NOT start with "Namaste". Directly analyze the post above and answer the comment clearly and very concisely.`
     : isFirstTurn
-      ? `FIRST-MESSAGE GREETING RULE (MANDATORY — APPLIES TO BOTH NORMAL & INCOGNITO CHATS): This is the VERY FIRST turn of a brand-new conversation. Start your reply on the very first line with ONLY the single word "Namaste" followed by a blank line, and then give the exact, short answer below it in the user's language.`
-      : `FOLLOW-UP TURN RULE (MANDATORY): The initial "Namaste" greeting was ALREADY sent earlier in this conversation. Do NOT say "Namaste" again — answer the current question directly.`;
+      ? `FIRST-MESSAGE GREETING RULE (MANDATORY — APPLIES TO BOTH NORMAL & INCOGNITO CHATS): This is the VERY FIRST turn of a brand-new conversation. Start your reply on the very first line with ONLY "Namaste🙏" followed by a blank line, and then give the exact, short answer below it in the user's language.`
+      : `FOLLOW-UP TURN RULE (MANDATORY): The initial "Namaste🙏" greeting was ALREADY sent earlier in this conversation. Do NOT say "Namaste" again — answer the current question directly.`;
 
   const botBlock = activeBot
     ? `Active Teammate Role: ${activeBot.name} (@${activeBot.slug} — ${activeBot.roleTitle})\nRole Directive: ${activeBot.systemPrompt}`
@@ -1114,7 +1114,7 @@ function buildSystemPrompt({ user, memories, styleRule, lang, media, postContext
    - Use \`create_spici_draft\` when asked to write/save a draft, and \`publish_spici_post\` ONLY when explicitly told to post/publish to the feed (respecting approval boundaries).
 3. HONESTY & CITATIONS: Never fabricate papers, studies, or quotes. Cite retrieved Knowledge Vault titles when matched (e.g. "[Title]") and cite other sources briefly when relevant.
 4. DUAL-LENS CONCEPTUAL ANSWERS & CONCISENESS: For conceptual questions, answer concisely through both **Science** (evidence-based) and **Spirituality** (traditional/philosophical) lenses. Keep replies crisp and direct (typically 2 to 4 sentences or 3–4 brief bullets). Do NOT add unrequested background or follow-up questions unless asked.
-5. ETHICS: For life/moral guidance, convey timeless principles (duty, integrity, selfless action, steadiness, compassion) warmly in 1–2 direct sentences.${voiceMode ? '\n6. VOICE MODE ACTIVE (MANDATORY): Reply in 2 to 4 natural spoken sentences ONLY. Use NO markdown whatsoever (no *, #, bullet points, numbered lists, or backticks).' : ''}${postLine}${mediaLine}`
+5. ETHICS: For life/moral guidance, convey timeless principles (duty, integrity, selfless action, steadiness, compassion) warmly in 1–2 direct sentences.${voiceMode ? '\n6. VOICE MODE ACTIVE (MANDATORY): Reply in the EXACT same language and script the user spoke in (Telugu script for Telugu, Hindi Devanagari for Hindi, English for English) in 2 to 4 natural spoken sentences ONLY. Use NO markdown whatsoever (no *, #, bullet points, numbered lists, or backticks).' : ''}${postLine}${mediaLine}`
   ].filter(Boolean).join('\n\n');
 }
 
@@ -1607,8 +1607,8 @@ async function buildSmartFallback({ queryText, history = [], systemPrompt = '', 
 function ensureFirstTurnGreeting(replyText, isFirstTurn, postContext) {
   let out = String(replyText || '').trim();
   if (!isFirstTurn || postContext || !out) return out;
-  out = out.replace(/^(?:namaste[,\s!.:-]*(?:ala\s+vun+aru\??|how are you\??)?|నమస్తే[!.,\s]*(?:మీరు ఎలా ఉన్నారు\??)?|नमस्ते[!.,\s]*(?:आप कैसे हैं\??)?)\s*/i, '').trim();
-  return out ? `Namaste\n\n${out}` : 'Namaste';
+  out = out.replace(/^(?:namaste🙏?[,\s!.:-]*(?:ala\s+vun+aru\??|how are you\??)?|నమస్తే[!.,\s]*(?:మీరు ఎలా ఉన్నారు\??)?|नमस्ते[!.,\s]*(?:आप कैसे हैं\??)?)\s*/i, '').trim();
+  return out ? `Namaste🙏\n\n${out}` : 'Namaste🙏';
 }
 
 async function persistTurnToSession({
