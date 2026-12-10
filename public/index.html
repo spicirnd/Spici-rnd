@@ -34,7 +34,7 @@
       }
     };
   </script>
-  <link rel="stylesheet" href="/spici.css?v=fix4" />
+  <link rel="stylesheet" href="/spici.css?v=fix5" />
 </head>
 <body id="app-body" data-page="home" class="canvas-bg min-h-screen text-slate-900 antialiased selection:bg-amber-200/40 selection:text-slate-900">
   <header id="site-main-header" class="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-xl">
@@ -78,9 +78,8 @@
         <div class="leading-tight">
           <div class="flex items-center gap-1.5">
             <span class="font-sans text-base font-extrabold tracking-wider text-white sm:text-[17px]">SPICI</span>
-            <span class="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-amber-700">R&amp;D India</span>
           </div>
-          <p class="text-[10.5px] text-slate-400 sm:text-[11px]">Research &amp; Development &middot; Spirituality &amp; Science</p>
+          <p class="text-[10.5px] text-slate-400 sm:text-[11px]">Spirituality &amp; Science</p>
         </div>
       </a>
       <div class="flex shrink-0 items-center gap-2">
@@ -91,10 +90,22 @@
       </div>
     </div>
   </header>
-  <main id="website-shell" class="spici-fluid-shell px-3 pb-16 pt-4 sm:px-5 lg:px-8 xl:px-10 lg:pt-6">
+  <main id="website-shell" class="hidden spici-fluid-shell px-3 pb-16 pt-4 sm:px-5 lg:px-8 xl:px-10 lg:pt-6">
     <!-- SIGN IN / REGISTER (Real-Time Email OTP Ready + Strong Password + Photo + Optional Phone) -->
     <section id="page-signin" class="web-page fade-in">
-      <div class="mx-auto w-full max-w-xl">
+      <div class="mx-auto w-full max-w-xl space-y-3">
+        <!-- Slim Persistent Install Banner (Top of Login) -->
+        <div class="spici-install-banner flex items-center justify-between gap-2.5 rounded-2xl border border-slate-200 dark:border-white/15 bg-white/95 dark:bg-[#14171f] px-3.5 py-2.5 shadow-sm">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <img src="/spici-icon-192.png" alt="Spici" class="h-7 w-7 shrink-0 rounded-lg" />
+            <div class="min-w-0">
+              <p class="truncate text-xs font-bold text-slate-900 dark:text-white">Install Spici App for a better experience</p>
+              <p class="spici-install-sub truncate text-[10.5px] text-slate-500 dark:text-slate-400">Fast full-screen Home Feed &amp; Q&amp;A</p>
+            </div>
+          </div>
+          <button type="button" class="spici-install-trigger shrink-0 rounded-full bg-slate-900 dark:bg-white px-3.5 py-1 text-[11px] font-bold text-white dark:text-slate-950 hover:opacity-90 transition">Install</button>
+        </div>
+
         <div class="surface rounded-2xl p-6">
           <div id="signin-active-card" class="hidden space-y-4 text-center py-4">
             <div id="signin-active-avatar" class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-[#F5B041] to-[#22D3EE] text-xl font-bold text-slate-950"></div>
@@ -110,9 +121,26 @@
           </div>
 
           <div id="signin-auth-forms">
-            <div class="mb-5 text-center space-y-1.5">
-              <p class="font-display text-2xl font-extrabold tracking-tight text-white">SPICI</p>
-              <p class="text-xs sm:text-sm font-medium text-slate-300 leading-relaxed">Strictly Spirituality &amp; Science. Exploring beyond human limitations through Customized Intelligence.</p>
+            <div class="text-center">
+              <div class="mx-auto inline-flex h-12 w-[112px] items-center justify-center rounded-xl border border-white/15 bg-black px-2.5 shadow-md" aria-label="Spici Prism Wordmark">
+                <svg viewBox="0 0 132 48" class="h-8 w-full" role="img" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="spiciPrismLogin" x1="0" y1="1" x2="1" y2="0">
+                      <stop offset="0%" stop-color="#F5B041"/>
+                      <stop offset="52%" stop-color="#22D3EE"/>
+                      <stop offset="100%" stop-color="#A78BFA"/>
+                    </linearGradient>
+                  </defs>
+                  <text x="6" y="34" font-family="Georgia, serif" font-weight="800" font-size="29" fill="#ffffff">S</text>
+                  <circle cx="31" cy="24" r="2.2" fill="#F5B041"/>
+                  <text x="39" y="29" font-family="Inter, sans-serif" font-weight="700" font-size="15" fill="#ffffff">P</text>
+                  <line x1="54" y1="39" x2="72" y2="9" stroke="url(#spiciPrismLogin)" stroke-width="3.6" stroke-linecap="round"/>
+                  <text x="73" y="33" font-family="Inter, sans-serif" font-weight="700" font-size="15" fill="#ffffff">C</text>
+                  <circle cx="94" cy="24" r="2.2" fill="#22D3EE"/>
+                  <text x="104" y="34" font-family="Georgia, serif" font-weight="800" font-size="28" fill="#ffffff">I</text>
+                </svg>
+              </div>
+              <p style="color: #6b7280; font-size: 13.5px; line-height: 1.5; max-width: 320px; margin: 8px auto 20px;">Strictly Spirituality &amp; Science. Exploring beyond human limitations through Customized Intelligence.</p>
             </div>
             <div class="mb-5 grid grid-cols-2 rounded-xl bg-[#060913] p-1 border border-white/[0.06]">
               <button type="button" id="auth-tab-login" class="rounded-lg bg-white/10 py-2 text-xs font-bold text-white">Login</button>
@@ -349,21 +377,19 @@
         </div>
       </div>
     </section>
-    <!-- Footer: Privacy, Terms & Disclaimer -->
-    <footer class="mt-12 border-t border-white/[0.07] pt-6 text-[11px] text-slate-500 space-y-2">
-      <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <span>Spici (S · P/C · I) • Spirituality &amp; Science R&amp;D • India • Est. 27/11/2026</span>
-        <div class="flex flex-wrap items-center gap-3">
-          <button type="button" data-open-policy="code" class="hover:text-amber-300 underline">Code of Inquiry</button>
-          <button type="button" data-open-policy="privacy" class="hover:text-cyan-300 underline">DPDP Privacy &amp; Terms</button>
-          <a href="mailto:spicirnd@gmail.com" class="text-cyan-300 hover:underline">spicirnd@gmail.com</a>
-        </div>
+    <!-- Footer: Minimal -->
+    <footer class="mt-8 pt-4 text-center text-[11px] text-slate-500">
+      <div class="flex flex-wrap items-center justify-center gap-2">
+        <button type="button" data-open-policy="code" class="hover:text-amber-300 hover:underline">Code of Inquiry</button>
+        <span>&middot;</span>
+        <button type="button" data-open-policy="privacy" class="hover:text-cyan-300 hover:underline">DPDP Privacy &amp; Terms</button>
+        <span>&middot;</span>
+        <a href="mailto:spicirnd@gmail.com" class="hover:text-cyan-300 hover:underline">spicirnd@gmail.com</a>
       </div>
-      <p class="text-[10px] text-slate-500">Educational &amp; personal reflection platform only — content on Spici is not medical or mental-health advice and never replaces licensed healthcare professionals.</p>
     </footer>
   </main>
   <!-- ====================================================================== -->
-  <div id="app-shell" class="hidden spici-fluid-shell px-3 pb-24 pt-4 sm:px-5 lg:px-8 xl:px-10 lg:pb-10">
+  <div id="app-shell" class="spici-fluid-shell px-3 pb-24 pt-4 sm:px-5 lg:px-8 xl:px-10 lg:pb-10">
 
     <!-- REALM GATEWAY -->
     <section id="app-realm-gateway" class="fade-in py-2 sm:py-6">
@@ -443,6 +469,39 @@
 
           <!-- APP VIEW 1: FEED -->
           <div id="app-view-feed" class="app-view fade-in space-y-4">
+            <!-- Slim Persistent Install Banner (Top of Home Feed) -->
+            <div class="spici-install-banner flex items-center justify-between gap-2.5 rounded-2xl border border-slate-200 dark:border-white/15 bg-white/95 dark:bg-[#14171f] px-3.5 py-2 shadow-sm">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <img src="/spici-icon-192.png" alt="Spici" class="h-7 w-7 shrink-0 rounded-lg" />
+                <div class="min-w-0">
+                  <p class="truncate text-xs font-bold text-slate-900 dark:text-white">Install Spici App for a better experience</p>
+                  <p class="spici-install-sub truncate text-[10.5px] text-slate-500 dark:text-slate-400">Fast full-screen Home Feed &amp; Q&amp;A</p>
+                </div>
+              </div>
+              <button type="button" class="spici-install-trigger shrink-0 rounded-full bg-slate-900 dark:bg-white px-3.5 py-1 text-[11px] font-bold text-white dark:text-slate-950 hover:opacity-90 transition">Install</button>
+            </div>
+
+            <!-- Guest Home Quick Bar (Shown when not logged in) -->
+            <div id="feed-guest-quick-bar" class="hidden flex items-center justify-between gap-2 px-1">
+              <div class="flex items-center gap-2 min-w-0">
+                <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-black shadow-sm">
+                  <svg viewBox="0 0 64 64" class="h-6 w-6" role="img" aria-label="Spici Logo">
+                    <defs>
+                      <linearGradient id="spiciGuestLogoGrad" x1="0" y1="1" x2="1" y2="0">
+                        <stop offset="0%" stop-color="#F5B041"/>
+                        <stop offset="52%" stop-color="#22D3EE"/>
+                        <stop offset="100%" stop-color="#A78BFA"/>
+                      </linearGradient>
+                    </defs>
+                    <text x="10" y="45" font-family="Georgia, serif" font-weight="800" font-size="35" fill="#ffffff">S</text>
+                    <line x1="33" y1="50" x2="49" y2="14" stroke="url(#spiciGuestLogoGrad)" stroke-width="4.8" stroke-linecap="round"/>
+                    <circle cx="52" cy="46" r="4.2" fill="#F5B041"/>
+                  </svg>
+                </div>
+                <span class="font-sans text-xs font-extrabold tracking-widest text-slate-900 dark:text-white">SPICI</span>
+              </div>
+              <button type="button" data-web-page="signin" class="rounded-full bg-slate-900 dark:bg-white px-4 py-1.5 text-xs font-bold text-white dark:text-slate-950 shadow-sm hover:opacity-90 transition">Sign In</button>
+            </div>
             <!-- Logged-in Only Home Quick Bar (Spici Avatar Logo + Create + Notifications + Messages) -->
             <div id="feed-auth-quick-actions" class="hidden flex items-center justify-between gap-2 px-1">
               <button type="button" id="feed-spici-icon-btn" class="group flex items-center gap-2 min-w-0 cursor-pointer rounded-full pr-2 py-0.5 transition hover:bg-white/5 focus:outline-none" title="Install Spici App" aria-label="Spici App — Install App">
@@ -1046,6 +1105,6 @@
 
   <div id="toast-container" class="pointer-events-none fixed right-4 top-20 z-50 flex flex-col gap-2"></div>
 
-  <script src="/spici.js?v=fix4"></script>
+  <script src="/spici.js?v=fix5"></script>
 </body>
 </html>

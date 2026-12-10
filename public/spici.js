@@ -247,7 +247,7 @@
         theme: 'light',
         themeV2: 'light',
         lang: 'en',
-        mode: 'website',
+        mode: 'app',
         webPage: 'signin',
         appViewState: 'gateway',
         activeRealm: 'Spirituality',
@@ -1752,10 +1752,16 @@
           }
         }
         if (hName) hName.textContent = me ? '@' + me.username : 'Login';
+        const headerUserBtn = document.getElementById('header-user-btn');
+        if (headerUserBtn) {
+          headerUserBtn.classList.toggle('hidden', state.mode === 'website' && state.webPage === 'signin');
+        }
 
-        // Unread notifications badge & logged-in Home quick actions
+        // Unread notifications badge & logged-in/guest Home quick actions
         const quickAuthBar = document.getElementById('feed-auth-quick-actions');
         if (quickAuthBar) quickAuthBar.classList.toggle('hidden', !me);
+        const guestQuickBar = document.getElementById('feed-guest-quick-bar');
+        if (guestQuickBar) guestQuickBar.classList.toggle('hidden', Boolean(me));
         const myNotifs = me ? state.notifications.filter((n) => n.userId === me.id && !n.read) : [];
         const badge = document.getElementById('notif-unread-badge');
         if (badge) {
@@ -9937,28 +9943,25 @@
       }
 
       function updateAppDownloadBanner() {
-        const banner = document.getElementById('app-download-banner');
-        if (!banner) return;
-        let dismissed = false;
-        try {
-          dismissed = sessionStorage.getItem('spici_banner_dismissed') === '1';
-        } catch {}
         const isStandalone = Boolean(
           (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
           || window.navigator.standalone === true
+          || isSpiciInstalled()
+          || relatedAppInstalled
         );
-        const inApp = isStandalone || isSpiciInstalled() || relatedAppInstalled;
-        const onFeedOrLogin = (state.mode === 'app' && state.appViewState === 'workspace' && state.appTab === 'feed')
-          || (state.mode === 'website' && state.webPage === 'signin');
-        const subEl = document.getElementById('app-download-banner-sub');
         const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
-        if (subEl) {
-          subEl.textContent = (isIos && !deferredInstallPrompt)
-            ? 'On iPhone/iPad: tap Share (↑) → "Add to Home Screen".'
-            : 'Instant Home Feed, Q&A & Spici AI on your home screen.';
-        }
-        const shouldShow = Boolean(!inApp && !dismissed && onFeedOrLogin);
-        banner.classList.toggle('hidden', !shouldShow);
+        const subText = (isIos && !deferredInstallPrompt)
+          ? 'On iPhone/iPad: tap Share (↑) → "Add to Home Screen".'
+          : 'Fast full-screen Home Feed, Q&A & Spici AI';
+
+        document.querySelectorAll('.spici-install-banner').forEach((el) => {
+          el.classList.toggle('hidden', isStandalone);
+          const sub = el.querySelector('.spici-install-sub');
+          if (sub) sub.textContent = subText;
+        });
+
+        const floatingBanner = document.getElementById('app-download-banner');
+        if (floatingBanner) floatingBanner.classList.add('hidden');
       }
 
       function openInstallAppModal() {
@@ -10018,6 +10021,12 @@
       on('app-download-banner-btn', 'click', () => {
         if (deferredInstallPrompt) triggerInstallApp();
         else openInstallAppModal();
+      });
+      document.querySelectorAll('.spici-install-trigger').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (deferredInstallPrompt) triggerInstallApp();
+          else openInstallAppModal();
+        });
       });
       on('app-download-banner-close', 'click', () => {
         try { sessionStorage.setItem('spici_banner_dismissed', '1'); } catch {}

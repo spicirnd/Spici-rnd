@@ -577,6 +577,7 @@ function createPgDb(connectionString) {
     `);
 
     await cleanupExpiredRows();
+    await cleanupDemoUsers();
     if (!cleanupTimer) {
       cleanupTimer = setInterval(() => {
         cleanupExpiredRows().catch((err) => console.warn('[Spici DB] Scheduled cleanup failed:', err.message));
@@ -586,6 +587,28 @@ function createPgDb(connectionString) {
   }
 
   let cleanupTimer = null;
+
+  async function cleanupDemoUsers() {
+    const demoNames = ['shiva_spici', 'ananya_cosmos', 'arjun_quantum', 'meera_mind'];
+    try {
+      const found = await query(
+        'SELECT uuid FROM users WHERE LOWER(username) = ANY($1::text[])',
+        [demoNames]
+      );
+      const ids = Array.from(new Set([...demoNames, ...found.rows.map((r) => r.uuid).filter(Boolean)]));
+      await query('DELETE FROM posts WHERE author_id = ANY($1::text[])', [ids]);
+      await query('DELETE FROM reels WHERE author_id = ANY($1::text[])', [ids]);
+      await query('DELETE FROM stories WHERE author_id = ANY($1::text[])', [ids]);
+      await query('DELETE FROM highlights WHERE user_id = ANY($1::text[])', [ids]);
+      await query('DELETE FROM drafts WHERE user_id = ANY($1::text[])', [ids]);
+      await query('DELETE FROM notifications WHERE user_id = ANY($1::text[]) OR from_id = ANY($1::text[])', [ids]);
+      await query('DELETE FROM dms WHERE from_id = ANY($1::text[])', [ids]);
+      await query('DELETE FROM daily_poll_votes WHERE user_id = ANY($1::text[])', [ids]);
+      await query('DELETE FROM users WHERE LOWER(username) = ANY($1::text[])', [demoNames]);
+    } catch (err) {
+      console.warn('[Spici DB] Demo user cleanup skipped:', err.message);
+    }
+  }
 
   async function cleanupExpiredRows() {
     try {

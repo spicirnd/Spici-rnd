@@ -813,9 +813,29 @@ function ensureUserDemoHighlights() {
   for (const row of seeded) stmt.run(...row);
 }
 
-if (process.env.SEED_DEMO === 'true') {
+if (false) {
   seedIfEmpty();
   ensureUserDemoHighlights();
+}
+
+function cleanupDemoUsersSqlite() {
+  const demoNames = ['shiva_spici', 'ananya_cosmos', 'arjun_quantum', 'meera_mind'];
+  try {
+    const rows = db.prepare(`SELECT uuid FROM users WHERE LOWER(username) IN ('shiva_spici', 'ananya_cosmos', 'arjun_quantum', 'meera_mind')`).all();
+    const ids = Array.from(new Set([...demoNames, ...rows.map((r) => r.uuid).filter(Boolean)]));
+    const placeholders = ids.map(() => '?').join(', ');
+    db.prepare(`DELETE FROM posts WHERE author_id IN (${placeholders})`).run(...ids);
+    db.prepare(`DELETE FROM reels WHERE author_id IN (${placeholders})`).run(...ids);
+    db.prepare(`DELETE FROM stories WHERE author_id IN (${placeholders})`).run(...ids);
+    db.prepare(`DELETE FROM highlights WHERE user_id IN (${placeholders})`).run(...ids);
+    db.prepare(`DELETE FROM drafts WHERE user_id IN (${placeholders})`).run(...ids);
+    db.prepare(`DELETE FROM notifications WHERE user_id IN (${placeholders}) OR from_id IN (${placeholders})`).run(...ids, ...ids);
+    db.prepare(`DELETE FROM dms WHERE from_id IN (${placeholders})`).run(...ids);
+    db.prepare(`DELETE FROM daily_poll_votes WHERE user_id IN (${placeholders})`).run(...ids);
+    db.prepare(`DELETE FROM users WHERE LOWER(username) IN ('shiva_spici', 'ananya_cosmos', 'arjun_quantum', 'meera_mind')`).run();
+  } catch (err) {
+    console.warn('[Spici SQLite] Demo user cleanup skipped:', err.message);
+  }
 }
 
 // ── Query & Mutation Exports ──────────────────────────────────────────────────
@@ -2045,7 +2065,7 @@ const SYNC_HELPERS = new Set(['getDateKeyOffset', 'formatUserForClient']);
 const exported = {
   isCloud: false,
   pool: null,
-  init: async () => {},
+  init: async () => { cleanupDemoUsersSqlite(); },
   db
 };
 for (const [k, v] of Object.entries(sqliteApi)) {
