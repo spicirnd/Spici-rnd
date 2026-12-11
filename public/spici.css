@@ -800,14 +800,27 @@
       opacity: 0.45 !important;
     }
 
-    /* High-contrast Toast Notification (fixes light-mode .text-white override) */
-    #toast-container > div {
-      background: #1e293b !important;
-      color: #ffffff !important;
-      border: 1px solid rgba(255, 255, 255, 0.15) !important;
+    /* Grok / Gemini-style Bottom Snackbar Toast */
+    @keyframes spiciToastSlideUp {
+      from { opacity: 0; transform: translateY(10px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
     }
-    #toast-container > div.bg-rose-950\/95 {
-      background: #4c0519 !important;
+    #toast-container > div {
+      background: rgba(24, 24, 27, 0.96) !important;
+      color: #ffffff !important;
+      border: 1px solid rgba(255, 255, 255, 0.1) !important;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+      animation: spiciToastSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    #toast-container > div.spici-toast-exit {
+      opacity: 0 !important;
+      transform: translateY(8px) scale(0.98) !important;
+    }
+    #toast-container > div.spici-toast-error {
+      background: rgba(42, 10, 16, 0.96) !important;
       color: #ffe4e6 !important;
       border-color: rgba(244, 63, 94, 0.4) !important;
     }

@@ -1402,15 +1402,27 @@
         return [founderBadge, verifiedTick].filter(Boolean).join(' ');
       }
 
+      let activeToastTimer = null;
       function showToast(msg, type) {
         const container = document.getElementById('toast-container');
         if (!container) return;
+        if (activeToastTimer) {
+          clearTimeout(activeToastTimer);
+          activeToastTimer = null;
+        }
+        container.innerHTML = '';
         const el = document.createElement('div');
-        const tone = type === 'error' ? 'border-rose-500/40 bg-rose-950/95 text-rose-100' : 'border-white/15 bg-[#0B1020]/95 text-white';
-        el.className = `pointer-events-auto fade-in rounded-full border px-4 py-2 text-xs font-semibold shadow-2xl ${tone}`;
-        el.textContent = msg;
+        const isErr = type === 'error';
+        el.className = `pointer-events-auto flex max-w-[min(92vw,380px)] items-center gap-2.5 rounded-full border px-4 py-2.5 text-xs font-medium leading-snug shadow-2xl ${isErr ? 'spici-toast-error' : ''}`;
+        const iconSvg = isErr
+          ? `<svg viewBox="0 0 20 20" class="h-4 w-4 shrink-0 text-rose-400" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>`
+          : `<svg viewBox="0 0 20 20" class="h-4 w-4 shrink-0 text-emerald-400" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>`;
+        el.innerHTML = `${iconSvg}<span class="truncate">${esc(String(msg || ''))}</span>`;
         container.appendChild(el);
-        setTimeout(() => el.remove(), 2600);
+        activeToastTimer = setTimeout(() => {
+          el.classList.add('spici-toast-exit');
+          setTimeout(() => { if (el.parentNode) el.remove(); }, 220);
+        }, 2200);
       }
 
       function getFollowStatus(targetId) {
@@ -4356,19 +4368,26 @@
         }
       }
 
-      function updateBotMicButtonUi(listening) {
+      function updateBotMicButtonUi(mode) {
         const btn = document.getElementById('bot-voice-btn');
         if (!btn) return;
-        btn.title = listening ? 'Stop & Transcribe' : 'Voice Dictation';
+        const listening = mode === true || mode === 'listening';
+        const transcribing = mode === 'transcribing';
+        btn.disabled = transcribing;
+        btn.title = listening ? 'Stop & Transcribe' : (transcribing ? 'Processing voice...' : 'Voice Dictation');
         btn.setAttribute('aria-label', listening ? 'Stop and transcribe voice dictation' : 'Voice Dictation');
-        btn.classList.toggle('border-rose-300', Boolean(listening));
-        btn.classList.toggle('bg-rose-100', Boolean(listening));
-        btn.classList.toggle('text-rose-700', Boolean(listening));
+        btn.classList.toggle('border-rose-300', listening);
+        btn.classList.toggle('bg-rose-100', listening);
+        btn.classList.toggle('text-rose-700', listening);
+        btn.classList.toggle('animate-pulse', transcribing);
+        btn.classList.toggle('opacity-70', transcribing);
         btn.classList.toggle('border-slate-200', !listening);
         btn.classList.toggle('bg-slate-100', !listening);
         btn.classList.toggle('text-slate-700', !listening);
-        btn.innerHTML = `<i data-lucide="${listening ? 'pause' : 'mic'}" class="h-4 w-4"></i>`;
-        if (window.lucide) window.lucide.createIcons({ nodes: [btn] });
+        btn.innerHTML = transcribing
+          ? `<span class="inline-block h-3.5 w-3.5 rounded-full border-2 border-slate-500 border-t-transparent animate-spin"></span>`
+          : `<i data-lucide="${listening ? 'pause' : 'mic'}" class="h-4 w-4"></i>`;
+        if (!transcribing && window.lucide) window.lucide.createIcons({ nodes: [btn] });
       }
 
       function updateVoiceBubbleStatusUi(status, subtitleText = '') {
@@ -4434,9 +4453,6 @@
         clearSpeechWatchdog();
         stopTtsAudio();
         stopVoiceMediaRecorder();
-        if (window.SpiciLiveVoice && window.SpiciLiveVoice.isActive()) {
-          window.SpiciLiveVoice.stop();
-        }
         spiciVoiceMode = false;
         voiceLiveStatus = 'listening';
         liveUserMsgId = null;
@@ -4451,9 +4467,20 @@
         isVoiceModeMuted = false;
         voiceLiveTranscript = '';
         voiceNoSpeechRetries = 0;
+        if (window.SpiciLiveVoice && window.SpiciLiveVoice.isActive()) {
+          window.SpiciLiveVoice.stop();
+        }
         try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
-        renderBotView();
-        if (window.lucide) window.lucide.createIcons();
+        const voiceHost = document.getElementById('bot-voice-overlay-host');
+        if (voiceHost) voiceHost.innerHTML = '';
+        const orb = document.getElementById('spici-voice-floating-orb');
+        if (orb && orb.parentNode) orb.remove();
+        const liveBtn = document.getElementById('bot-live-voice-btn');
+        if (liveBtn) liveBtn.classList.remove('active');
+        if (state.appTab === 'bot') {
+          renderBotView();
+          if (window.lucide) window.lucide.createIcons();
+        }
       }
 
       async function startVoiceModeListening() {
@@ -4630,12 +4657,13 @@
             showToast('No audio captured — try speaking closer to the mic.', 'error');
             return;
           }
-          showToast('Transcribing...');
+          updateBotMicButtonUi('transcribing');
           const fd = new FormData();
           const ext = recorded.mimeType.includes('mp4') ? 'm4a' : recorded.mimeType.includes('aac') ? 'aac' : 'webm';
           fd.append('audio', recorded.blob, `dictate.${ext}`);
           const resp = await fetch('/api/ai/transcribe', { method: 'POST', credentials: 'same-origin', body: fd });
           const data = await resp.json().catch(() => ({}));
+          updateBotMicButtonUi(false);
           if (resp.ok && data && data.text) {
             const spoken = String(data.text).trim();
             const inp = document.getElementById('bot-prompt-input');
@@ -5406,8 +5434,7 @@
 
         const waveIconSvg = `<svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="5" y1="9" x2="5" y2="15"/><line x1="9.5" y1="5" x2="9.5" y2="19"/><line x1="14.5" y1="7" x2="14.5" y2="17"/><line x1="19" y1="10" x2="19" y2="14"/></svg>`;
 
-        const composerHTML = `
-          <div class="w-full space-y-2">
+        const composerExtrasHTML = `
             ${pendingApprovals.length ? `
               <div class="space-y-1.5 rounded-2xl border border-amber-300 bg-amber-50/90 p-2.5 text-xs">
                 ${pendingApprovals.slice(0, 2).map((ap) => `
@@ -5452,6 +5479,11 @@
                 <span>Today's Pulse</span>
               </button>
             </div>
+        `;
+
+        const composerHTML = `
+          <div class="w-full space-y-2">
+            <div id="bot-composer-extras" class="space-y-2">${composerExtrasHTML}</div>
             <form id="bot-chat-form" autocomplete="off" class="grok-pill-composer flex items-center gap-1.5 rounded-full px-3 py-1.5 sm:px-3.5 sm:py-2">
               <input id="bot-media-input" type="file" accept="image/*,video/*" class="hidden" />
               <button type="button" id="bot-upload-media-btn" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900" title="Attach image or video">
@@ -5471,6 +5503,188 @@
             </form>
           </div>
         `;
+
+        const voiceOverlayHTML = spiciVoiceMode ? `
+          <div id="spici-voice-floating-orb" class="pointer-events-none absolute bottom-24 sm:bottom-20 right-3 sm:right-5 z-30 flex flex-col items-end fade-in">
+            <div id="spici-voice-bubble" class="pointer-events-auto relative flex w-56 cursor-pointer flex-col items-center gap-2 rounded-3xl border border-slate-200/90 bg-white/95 p-4 shadow-2xl backdrop-blur-md select-none" title="Tap to interrupt">
+              <button type="button" id="bot-voice-mode-end-btn" class="absolute right-2.5 top-2.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-rose-600 text-white hover:bg-rose-700 transition shadow-sm" title="End Voice Mode" aria-label="End Voice Mode">
+                <i data-lucide="x" class="h-3.5 w-3.5"></i>
+              </button>
+              <div class="voice-orb-ring voice-orb-compact ${voiceStage}">
+                <div class="voice-orb-bars" aria-hidden="true">
+                  <span></span><span></span><span></span><span></span><span></span>
+                </div>
+              </div>
+              <p id="spici-voice-live-subtitle" class="w-full text-center text-[11px] font-bold leading-snug text-slate-800">${voiceStage === 'speaking' ? 'Speaking...' : voiceStage === 'thinking' ? 'Thinking...' : 'Listening...'}</p>
+              <p id="spici-voice-live-transcript" class="w-full line-clamp-2 text-center text-[11px] leading-snug text-slate-600 ${voiceLiveTranscript ? '' : 'hidden'}">${esc(voiceLiveTranscript || '')}</p>
+            </div>
+          </div>
+        ` : '';
+
+        const chatBodyHTML = isFresh ? `
+                <div class="mx-auto flex w-full max-w-[680px] min-h-0 flex-1 flex-col items-center justify-center px-4 py-4 sm:py-8 overflow-y-auto">
+                  ${state.botTempMode ? `
+                    <div class="mb-4 flex w-full items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900 px-4 py-3 text-white shadow-sm">
+                      <div class="flex items-center gap-2.5">
+                        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/15"><i data-lucide="venetian-mask" class="h-4 w-4"></i></span>
+                        <div>
+                          <p class="text-xs font-bold tracking-tight">Incognito Mode Active · Chats are temporary</p>
+                          <p class="text-[11px] text-slate-300">Messages in this session are temporary and won't be saved to your chat history.</p>
+                        </div>
+                      </div>
+                      <button type="button" data-toggle-incognito="true" class="shrink-0 rounded-full border border-white/25 bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/20">Exit</button>
+                    </div>
+                  ` : ''}
+                  ${activeProj ? `<span class="mb-3 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-[11px] font-semibold text-sky-700">Project: ${esc(activeProj.name)}</span>` : ''}
+                  <h2 class="mb-1.5 text-center text-3xl sm:text-4xl font-bold tracking-tight"><span class="dual-text">${state.botTempMode ? 'Incognito Chat' : 'Namaste'}</span></h2>
+                  <p class="text-center text-sm font-medium text-slate-500">${state.botTempMode ? 'Chats are temporary and stay private to this session.' : 'You name it, we have it.'}</p>
+                </div>
+        ` : `
+                <div id="bot-messages-list" class="mx-auto w-full max-w-[740px] flex-1 space-y-4 overflow-y-auto px-4 py-4 min-h-0">
+                  ${state.botTempMode ? `
+                    <div class="flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900 px-3.5 py-2.5 text-xs text-white">
+                      <span class="flex items-center gap-2 font-semibold"><i data-lucide="venetian-mask" class="h-4 w-4 text-sky-300"></i> Chats are temporary · This incognito conversation won't be saved.</span>
+                      <button type="button" data-toggle-incognito="true" class="shrink-0 rounded-full border border-white/20 bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/20">Exit Incognito</button>
+                    </div>
+                  ` : ''}
+                  ${msgs.map((m, idx) => {
+                    if (m.role === 'user') {
+                      return `
+                        <div class="flex justify-end">
+                          <div class="max-w-[82%] rounded-2xl bg-slate-100 border border-slate-200 px-4 py-2.5 text-sm text-slate-900 space-y-2">
+                            ${m.media ? (m.media.type === 'video'
+                              ? `<video src="${esc(m.media.url)}" controls class="max-h-44 rounded-xl"></video>`
+                              : `<img src="${esc(m.media.url)}" alt="Uploaded" class="max-h-44 rounded-xl object-cover" />`) : ''}
+                            <p class="whitespace-pre-line">${esc(m.text)}</p>
+                          </div>
+                        </div>
+                      `;
+                    }
+                    const menuOpen = activeBotMsgMenuIdx === idx;
+                    const isSpeakingThis = isBotSpeaking && speakingMsgIdx === idx;
+                    const displayAiName = (!cfg.botName || /spici\s*bot/i.test(cfg.botName)) ? 'Spici AI' : cfg.botName;
+                    return `
+                      <div class="flex items-start gap-3">
+                        <span class="mt-0.5 h-7 w-7 shrink-0 rounded-xl overflow-hidden border border-slate-200">${SPICI_BOT_LOGO_SVG}</span>
+                        <div class="min-w-0 flex-1 space-y-1.5 text-sm text-slate-800">
+                          <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2 min-w-0">
+                              <span class="text-xs font-bold text-slate-900">${esc(m.botUsed && m.botUsed.slug !== 'coordinator' ? m.botUsed.name : displayAiName)}</span>
+                              ${m.skillUsed ? `<span class="rounded-full bg-sky-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-700">/${esc(m.skillUsed)}</span>` : ''}
+                            </div>
+                            <button type="button" data-speak-msg="${idx}" class="${isSpeakingThis ? 'inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-100' : 'text-slate-400 hover:text-slate-900 shrink-0 p-1 rounded-md hover:bg-slate-100'}" title="${isSpeakingThis ? 'Mute / Stop Speaking' : 'Listen / Read Aloud'}"><i data-lucide="${isSpeakingThis ? 'volume-x' : 'volume-2'}" class="h-3.5 w-3.5"></i>${isSpeakingThis ? '<span>Mute</span>' : ''}</button>
+                          </div>
+                          ${m.statusText ? `
+                            <div class="flex items-center gap-2 text-xs text-sky-600 py-0.5">
+                              <span class="inline-block h-3.5 w-3.5 rounded-full border-2 border-sky-600 border-t-transparent animate-spin shrink-0"></span>
+                              <span class="font-medium">${esc(m.statusText)}</span>
+                            </div>
+                          ` : ''}
+                          <div class="leading-relaxed space-y-1.5 text-[13.5px] ${state.spiciSettings?.appearance?.wrapCodeBlocks ? 'break-words' : 'overflow-x-auto'}">${formatAgentReplyHTML(m.text, isSpeakingThis ? activeSpeechChunkText : '')}</div>
+                          ${m.images && m.images.length ? `
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
+                              ${m.images.map((imgItem, iIdx) => `
+                                <div class="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 shadow-xs">
+                                  <a href="${esc(imgItem.url)}" target="_blank" rel="noopener noreferrer" class="block bg-white">
+                                    <img src="${esc(imgItem.url)}" alt="${esc(imgItem.title || 'Generated image')}" class="max-h-72 w-full object-contain bg-slate-100" loading="lazy" />
+                                  </a>
+                                  <div class="flex items-center justify-between gap-2 px-3 py-2 text-xs">
+                                    <span class="font-semibold text-slate-800 truncate">${esc(imgItem.title || 'Generated Image')}</span>
+                                    <button type="button" data-download-msg-img="${idx}" data-img-idx="${iIdx}" class="inline-flex shrink-0 items-center gap-1 rounded-full bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-600"><i data-lucide="download" class="h-3 w-3"></i><span>Download</span></button>
+                                  </div>
+                                </div>
+                              `).join('')}
+                            </div>
+                          ` : ''}
+                          ${m.documents && m.documents.length ? `
+                            <div class="space-y-2 pt-2">
+                              ${m.documents.map((docItem, dIdx) => {
+                                const docKey = `${idx}:${dIdx}`;
+                                const isDocExpanded = activeDocPreviewKey === docKey;
+                                const fmtLabel = String(docItem.format || 'md').toUpperCase();
+                                const kbLabel = Math.max(1, Math.round(((docItem.sizeBytes || String(docItem.content || '').length) / 1024) * 10) / 10);
+                                return `
+                                  <div class="rounded-2xl border border-slate-200 bg-slate-50/90 p-3 text-xs space-y-2">
+                                    <div class="flex flex-wrap items-center justify-between gap-2">
+                                      <div class="flex items-center gap-2 min-w-0">
+                                        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-100 text-sky-700"><i data-lucide="file-text" class="h-4 w-4"></i></span>
+                                        <div class="min-w-0">
+                                          <p class="font-bold text-slate-900 truncate">${esc(docItem.title || 'Generated Document')} <span class="ml-1 rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-700">${esc(fmtLabel)}</span></p>
+                                          <p class="text-[11px] text-slate-500 truncate">${esc(docItem.downloadName || docItem.filePath || 'document')} · ${kbLabel} KB</p>
+                                        </div>
+                                      </div>
+                                      <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                                        <button type="button" data-toggle-doc-preview="${esc(docKey)}" class="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"><i data-lucide="${isDocExpanded ? 'eye-off' : 'eye'}" class="h-3 w-3"></i><span>${isDocExpanded ? 'Hide' : 'Preview'}</span></button>
+                                        <button type="button" data-download-msg-doc="${idx}" data-doc-idx="${dIdx}" data-doc-format="${esc(docItem.format || 'md')}" class="inline-flex items-center gap-1 rounded-full bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-600"><i data-lucide="download" class="h-3 w-3"></i><span>Download</span></button>
+                                        ${fmtLabel !== 'DOC' ? `<button type="button" data-download-msg-doc="${idx}" data-doc-idx="${dIdx}" data-doc-format="doc" class="rounded-full border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100">Word</button>` : ''}
+                                        ${fmtLabel !== 'PDF' ? `<button type="button" data-download-msg-doc="${idx}" data-doc-idx="${dIdx}" data-doc-format="pdf" class="rounded-full border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100">PDF</button>` : ''}
+                                      </div>
+                                    </div>
+                                    ${isDocExpanded ? `
+                                      <div class="max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-3.5 text-[12.5px] leading-relaxed text-slate-800 space-y-1.5">${formatAgentReplyHTML(docItem.content || '')}</div>
+                                    ` : ''}
+                                  </div>
+                                `;
+                              }).join('')}
+                            </div>
+                          ` : ''}
+                          ${m.actionsTaken && m.actionsTaken.length ? `<div class="flex flex-wrap gap-1 pt-1">${m.actionsTaken.map((a) => `<span class="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-800">⚡ ${esc(a.label || a.type)}</span>`).join('')}</div>` : ''}
+                          ${!m.statusText && m.text ? `
+                            <div class="relative flex items-center gap-1 pt-1.5 text-slate-500">
+                              <button type="button" data-copy-msg="${idx}" class="inline-flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 hover:text-slate-900 transition" title="Copy response"><i data-lucide="copy" class="h-3.5 w-3.5"></i></button>
+                              <button type="button" data-share-msg="${idx}" class="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-amber-700 hover:bg-amber-50 transition" title="Share"><i data-lucide="share-2" class="h-3.5 w-3.5"></i><span>Share</span></button>
+                              <button type="button" data-publish-bot-msg="${idx}" class="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-sky-700 hover:bg-sky-50 transition" title="Publish to Today's Feed"><i data-lucide="send" class="h-3.5 w-3.5"></i><span>Publish to Today's Feed</span></button>
+                              <button type="button" data-rate-msg="${idx}" data-rate="good" class="inline-flex h-7 w-7 items-center justify-center rounded-lg transition ${m.rating === 'good' ? 'bg-emerald-50 text-emerald-600' : 'hover:bg-slate-100 hover:text-slate-900'}" title="Good response"><i data-lucide="thumbs-up" class="h-3.5 w-3.5"></i></button>
+                              <button type="button" data-rate-msg="${idx}" data-rate="bad" class="inline-flex h-7 w-7 items-center justify-center rounded-lg transition ${m.rating === 'bad' ? 'bg-rose-50 text-rose-600' : 'hover:bg-slate-100 hover:text-slate-900'}" title="Bad response"><i data-lucide="thumbs-down" class="h-3.5 w-3.5"></i></button>
+                              <button type="button" data-more-msg="${idx}" class="inline-flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 hover:text-slate-900 transition" title="More actions"><i data-lucide="more-horizontal" class="h-3.5 w-3.5"></i></button>
+                              ${menuOpen ? `
+                                <div class="bot-msg-more-menu absolute left-0 top-8 z-30 w-52 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl text-xs space-y-0.5 fade-in">
+                                  <div class="px-2.5 py-1.5 text-[11px] font-semibold text-slate-400 border-b border-slate-100">Today • ${esc(m.time && m.time !== 'Now' ? m.time : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</div>
+                                  <button type="button" data-branch-msg="${idx}" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="git-branch" class="h-3.5 w-3.5 text-slate-500"></i><span>Branch in New Chat</span></button>
+                                  <button type="button" data-share-msg="${idx}" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="share-2" class="h-3.5 w-3.5 text-slate-500"></i><span>Share</span></button>
+                                  <button type="button" data-speak-msg="${idx}" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left font-medium ${isSpeakingThis ? 'text-rose-600 bg-rose-50 hover:bg-rose-100' : 'text-slate-700 hover:bg-slate-100'}"><i data-lucide="${isSpeakingThis ? 'volume-x' : 'volume-2'}" class="h-3.5 w-3.5 ${isSpeakingThis ? 'text-rose-600' : 'text-slate-500'}"></i><span>${isSpeakingThis ? 'Mute' : 'Read Aloud'}</span></button>
+                                  <button type="button" data-export-pdf-msg="${idx}" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="file-text" class="h-3.5 w-3.5 text-slate-500"></i><span>Export to PDF</span></button>
+                                  <div class="my-0.5 border-t border-slate-100"></div>
+                                  <button type="button" data-report-msg="${idx}" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left font-medium text-rose-600 hover:bg-rose-50"><i data-lucide="flag" class="h-3.5 w-3.5"></i><span>Report Message</span></button>
+                                </div>
+                              ` : ''}
+                            </div>
+                          ` : ''}
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+        `;
+
+        const existingInput = box.querySelector('#bot-prompt-input');
+        const existingMainBody = box.querySelector('#bot-main-body');
+        const existingExtras = box.querySelector('#bot-composer-extras');
+        const existingVoiceHost = box.querySelector('#bot-voice-overlay-host');
+        if (
+          existingInput &&
+          existingMainBody &&
+          existingExtras &&
+          !state.botPanelOpen &&
+          !(state.botProjectViewOpen && activeProj)
+        ) {
+          existingMainBody.innerHTML = chatBodyHTML;
+          existingExtras.innerHTML = composerExtrasHTML;
+          if (existingVoiceHost) existingVoiceHost.innerHTML = voiceOverlayHTML;
+          const liveBtn = box.querySelector('#bot-live-voice-btn');
+          if (liveBtn) liveBtn.classList.toggle('active', Boolean(spiciVoiceMode));
+          const modalsHost = box.querySelector('#bot-modals-host');
+          if (modalsHost) modalsHost.innerHTML = renderBotSettingsAndModalsHTML();
+          syncBotComposerActionButtons();
+          if (window.lucide) {
+            window.lucide.createIcons({ nodes: [existingMainBody, existingExtras, existingVoiceHost, modalsHost].filter(Boolean) });
+          }
+          if (isBotStreaming || isBotThinking) {
+            const listEl = document.getElementById('bot-messages-list');
+            if (listEl) listEl.scrollTop = listEl.scrollHeight;
+          }
+          return;
+        }
 
         box.innerHTML = `
           <div class="grok-shell relative flex w-full">
@@ -5866,166 +6080,18 @@
                     `).join('') : '<p class="text-xs text-slate-500">No chats yet — click Create New Chat above to begin.</p>'}
                   </div>
                 </div>
-              ` : isFresh ? `
-                <div class="mx-auto flex w-full max-w-[680px] min-h-0 flex-1 flex-col items-center justify-center px-4 py-4 sm:py-8 overflow-y-auto">
-                  ${state.botTempMode ? `
-                    <div class="mb-4 flex w-full items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900 px-4 py-3 text-white shadow-sm">
-                      <div class="flex items-center gap-2.5">
-                        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/15"><i data-lucide="venetian-mask" class="h-4 w-4"></i></span>
-                        <div>
-                          <p class="text-xs font-bold tracking-tight">Incognito Mode Active · Chats are temporary</p>
-                          <p class="text-[11px] text-slate-300">Messages in this session are temporary and won't be saved to your chat history.</p>
-                        </div>
-                      </div>
-                      <button type="button" data-toggle-incognito="true" class="shrink-0 rounded-full border border-white/25 bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/20">Exit</button>
-                    </div>
-                  ` : ''}
-                  ${activeProj ? `<span class="mb-3 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-[11px] font-semibold text-sky-700">Project: ${esc(activeProj.name)}</span>` : ''}
-                  <h2 class="mb-1.5 text-center text-3xl sm:text-4xl font-bold tracking-tight"><span class="dual-text">${state.botTempMode ? 'Incognito Chat' : 'Namaste'}</span></h2>
-                  <p class="text-center text-sm font-medium text-slate-500">${state.botTempMode ? 'Chats are temporary and stay private to this session.' : 'You name it, we have it.'}</p>
-                </div>
-                <div class="mx-auto w-full max-w-[740px] px-4 pb-5 pt-2 shrink-0">
-                  ${composerHTML}
-                </div>
               ` : `
-                <div id="bot-messages-list" class="mx-auto w-full max-w-[740px] flex-1 space-y-4 overflow-y-auto px-4 py-4 min-h-0">
-                  ${state.botTempMode ? `
-                    <div class="flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900 px-3.5 py-2.5 text-xs text-white">
-                      <span class="flex items-center gap-2 font-semibold"><i data-lucide="venetian-mask" class="h-4 w-4 text-sky-300"></i> Chats are temporary · This incognito conversation won't be saved.</span>
-                      <button type="button" data-toggle-incognito="true" class="shrink-0 rounded-full border border-white/20 bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/20">Exit Incognito</button>
-                    </div>
-                  ` : ''}
-                  ${msgs.map((m, idx) => {
-                    if (m.role === 'user') {
-                      return `
-                        <div class="flex justify-end">
-                          <div class="max-w-[82%] rounded-2xl bg-slate-100 border border-slate-200 px-4 py-2.5 text-sm text-slate-900 space-y-2">
-                            ${m.media ? (m.media.type === 'video'
-                              ? `<video src="${esc(m.media.url)}" controls class="max-h-44 rounded-xl"></video>`
-                              : `<img src="${esc(m.media.url)}" alt="Uploaded" class="max-h-44 rounded-xl object-cover" />`) : ''}
-                            <p class="whitespace-pre-line">${esc(m.text)}</p>
-                          </div>
-                        </div>
-                      `;
-                    }
-                    const menuOpen = activeBotMsgMenuIdx === idx;
-                    const isSpeakingThis = isBotSpeaking && speakingMsgIdx === idx;
-                    const displayAiName = (!cfg.botName || /spici\s*bot/i.test(cfg.botName)) ? 'Spici AI' : cfg.botName;
-                    return `
-                      <div class="flex items-start gap-3">
-                        <span class="mt-0.5 h-7 w-7 shrink-0 rounded-xl overflow-hidden border border-slate-200">${SPICI_BOT_LOGO_SVG}</span>
-                        <div class="min-w-0 flex-1 space-y-1.5 text-sm text-slate-800">
-                          <div class="flex items-center justify-between gap-2">
-                            <div class="flex items-center gap-2 min-w-0">
-                              <span class="text-xs font-bold text-slate-900">${esc(m.botUsed && m.botUsed.slug !== 'coordinator' ? m.botUsed.name : displayAiName)}</span>
-                              ${m.skillUsed ? `<span class="rounded-full bg-sky-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-700">/${esc(m.skillUsed)}</span>` : ''}
-                            </div>
-                            <button type="button" data-speak-msg="${idx}" class="${isSpeakingThis ? 'inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-100' : 'text-slate-400 hover:text-slate-900 shrink-0 p-1 rounded-md hover:bg-slate-100'}" title="${isSpeakingThis ? 'Mute / Stop Speaking' : 'Listen / Read Aloud'}"><i data-lucide="${isSpeakingThis ? 'volume-x' : 'volume-2'}" class="h-3.5 w-3.5"></i>${isSpeakingThis ? '<span>Mute</span>' : ''}</button>
-                          </div>
-                          ${m.statusText ? `
-                            <div class="flex items-center gap-2 text-xs text-sky-600 py-0.5">
-                              <span class="inline-block h-3.5 w-3.5 rounded-full border-2 border-sky-600 border-t-transparent animate-spin shrink-0"></span>
-                              <span class="font-medium">${esc(m.statusText)}</span>
-                            </div>
-                          ` : ''}
-                          <div class="leading-relaxed space-y-1.5 text-[13.5px] ${state.spiciSettings?.appearance?.wrapCodeBlocks ? 'break-words' : 'overflow-x-auto'}">${formatAgentReplyHTML(m.text, isSpeakingThis ? activeSpeechChunkText : '')}</div>
-                          ${m.images && m.images.length ? `
-                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
-                              ${m.images.map((imgItem, iIdx) => `
-                                <div class="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 shadow-xs">
-                                  <a href="${esc(imgItem.url)}" target="_blank" rel="noopener noreferrer" class="block bg-white">
-                                    <img src="${esc(imgItem.url)}" alt="${esc(imgItem.title || 'Generated image')}" class="max-h-72 w-full object-contain bg-slate-100" loading="lazy" />
-                                  </a>
-                                  <div class="flex items-center justify-between gap-2 px-3 py-2 text-xs">
-                                    <span class="font-semibold text-slate-800 truncate">${esc(imgItem.title || 'Generated Image')}</span>
-                                    <button type="button" data-download-msg-img="${idx}" data-img-idx="${iIdx}" class="inline-flex shrink-0 items-center gap-1 rounded-full bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-600"><i data-lucide="download" class="h-3 w-3"></i><span>Download</span></button>
-                                  </div>
-                                </div>
-                              `).join('')}
-                            </div>
-                          ` : ''}
-                          ${m.documents && m.documents.length ? `
-                            <div class="space-y-2 pt-2">
-                              ${m.documents.map((docItem, dIdx) => {
-                                const docKey = `${idx}:${dIdx}`;
-                                const isDocExpanded = activeDocPreviewKey === docKey;
-                                const fmtLabel = String(docItem.format || 'md').toUpperCase();
-                                const kbLabel = Math.max(1, Math.round(((docItem.sizeBytes || String(docItem.content || '').length) / 1024) * 10) / 10);
-                                return `
-                                  <div class="rounded-2xl border border-slate-200 bg-slate-50/90 p-3 text-xs space-y-2">
-                                    <div class="flex flex-wrap items-center justify-between gap-2">
-                                      <div class="flex items-center gap-2 min-w-0">
-                                        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-100 text-sky-700"><i data-lucide="file-text" class="h-4 w-4"></i></span>
-                                        <div class="min-w-0">
-                                          <p class="font-bold text-slate-900 truncate">${esc(docItem.title || 'Generated Document')} <span class="ml-1 rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-700">${esc(fmtLabel)}</span></p>
-                                          <p class="text-[11px] text-slate-500 truncate">${esc(docItem.downloadName || docItem.filePath || 'document')} · ${kbLabel} KB</p>
-                                        </div>
-                                      </div>
-                                      <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-                                        <button type="button" data-toggle-doc-preview="${esc(docKey)}" class="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"><i data-lucide="${isDocExpanded ? 'eye-off' : 'eye'}" class="h-3 w-3"></i><span>${isDocExpanded ? 'Hide' : 'Preview'}</span></button>
-                                        <button type="button" data-download-msg-doc="${idx}" data-doc-idx="${dIdx}" data-doc-format="${esc(docItem.format || 'md')}" class="inline-flex items-center gap-1 rounded-full bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-600"><i data-lucide="download" class="h-3 w-3"></i><span>Download</span></button>
-                                        ${fmtLabel !== 'DOC' ? `<button type="button" data-download-msg-doc="${idx}" data-doc-idx="${dIdx}" data-doc-format="doc" class="rounded-full border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100">Word</button>` : ''}
-                                        ${fmtLabel !== 'PDF' ? `<button type="button" data-download-msg-doc="${idx}" data-doc-idx="${dIdx}" data-doc-format="pdf" class="rounded-full border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100">PDF</button>` : ''}
-                                      </div>
-                                    </div>
-                                    ${isDocExpanded ? `
-                                      <div class="max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-3.5 text-[12.5px] leading-relaxed text-slate-800 space-y-1.5">${formatAgentReplyHTML(docItem.content || '')}</div>
-                                    ` : ''}
-                                  </div>
-                                `;
-                              }).join('')}
-                            </div>
-                          ` : ''}
-                          ${m.actionsTaken && m.actionsTaken.length ? `<div class="flex flex-wrap gap-1 pt-1">${m.actionsTaken.map((a) => `<span class="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-800">⚡ ${esc(a.label || a.type)}</span>`).join('')}</div>` : ''}
-                          ${!m.statusText && m.text ? `
-                            <div class="relative flex items-center gap-1 pt-1.5 text-slate-500">
-                              <button type="button" data-copy-msg="${idx}" class="inline-flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 hover:text-slate-900 transition" title="Copy response"><i data-lucide="copy" class="h-3.5 w-3.5"></i></button>
-                              <button type="button" data-share-msg="${idx}" class="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-amber-700 hover:bg-amber-50 transition" title="Share"><i data-lucide="share-2" class="h-3.5 w-3.5"></i><span>Share</span></button>
-                              <button type="button" data-publish-bot-msg="${idx}" class="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-sky-700 hover:bg-sky-50 transition" title="Publish to Today's Feed"><i data-lucide="send" class="h-3.5 w-3.5"></i><span>Publish to Today's Feed</span></button>
-                              <button type="button" data-rate-msg="${idx}" data-rate="good" class="inline-flex h-7 w-7 items-center justify-center rounded-lg transition ${m.rating === 'good' ? 'bg-emerald-50 text-emerald-600' : 'hover:bg-slate-100 hover:text-slate-900'}" title="Good response"><i data-lucide="thumbs-up" class="h-3.5 w-3.5"></i></button>
-                              <button type="button" data-rate-msg="${idx}" data-rate="bad" class="inline-flex h-7 w-7 items-center justify-center rounded-lg transition ${m.rating === 'bad' ? 'bg-rose-50 text-rose-600' : 'hover:bg-slate-100 hover:text-slate-900'}" title="Bad response"><i data-lucide="thumbs-down" class="h-3.5 w-3.5"></i></button>
-                              <button type="button" data-more-msg="${idx}" class="inline-flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 hover:text-slate-900 transition" title="More actions"><i data-lucide="more-horizontal" class="h-3.5 w-3.5"></i></button>
-                              ${menuOpen ? `
-                                <div class="bot-msg-more-menu absolute left-0 top-8 z-30 w-52 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl text-xs space-y-0.5 fade-in">
-                                  <div class="px-2.5 py-1.5 text-[11px] font-semibold text-slate-400 border-b border-slate-100">Today • ${esc(m.time && m.time !== 'Now' ? m.time : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</div>
-                                  <button type="button" data-branch-msg="${idx}" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="git-branch" class="h-3.5 w-3.5 text-slate-500"></i><span>Branch in New Chat</span></button>
-                                  <button type="button" data-share-msg="${idx}" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="share-2" class="h-3.5 w-3.5 text-slate-500"></i><span>Share</span></button>
-                                  <button type="button" data-speak-msg="${idx}" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left font-medium ${isSpeakingThis ? 'text-rose-600 bg-rose-50 hover:bg-rose-100' : 'text-slate-700 hover:bg-slate-100'}"><i data-lucide="${isSpeakingThis ? 'volume-x' : 'volume-2'}" class="h-3.5 w-3.5 ${isSpeakingThis ? 'text-rose-600' : 'text-slate-500'}"></i><span>${isSpeakingThis ? 'Mute' : 'Read Aloud'}</span></button>
-                                  <button type="button" data-export-pdf-msg="${idx}" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="file-text" class="h-3.5 w-3.5 text-slate-500"></i><span>Export to PDF</span></button>
-                                  <div class="my-0.5 border-t border-slate-100"></div>
-                                  <button type="button" data-report-msg="${idx}" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left font-medium text-rose-600 hover:bg-rose-50"><i data-lucide="flag" class="h-3.5 w-3.5"></i><span>Report Message</span></button>
-                                </div>
-                              ` : ''}
-                            </div>
-                          ` : ''}
-                        </div>
-                      </div>
-                    `;
-                  }).join('')}
+                <div id="bot-main-body" class="flex min-h-0 flex-1 flex-col">
+                  ${chatBodyHTML}
                 </div>
-                <div class="mx-auto w-full max-w-[740px] px-4 pb-5 pt-2 shrink-0">
+                <div id="bot-composer-wrap" class="mx-auto w-full max-w-[740px] px-4 pb-5 pt-2 shrink-0">
                   ${composerHTML}
                 </div>
               `}
-              ${spiciVoiceMode ? `
-                <div id="spici-voice-floating-orb" class="pointer-events-none absolute bottom-24 sm:bottom-20 right-3 sm:right-5 z-30 flex flex-col items-end fade-in">
-                  <div id="spici-voice-bubble" class="pointer-events-auto relative flex w-56 cursor-pointer flex-col items-center gap-2 rounded-3xl border border-slate-200/90 bg-white/95 p-4 shadow-2xl backdrop-blur-md select-none" title="Tap to interrupt">
-                    <button type="button" id="bot-voice-mode-end-btn" class="absolute right-2.5 top-2.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-rose-600 text-white hover:bg-rose-700 transition shadow-sm" title="End Voice Mode" aria-label="End Voice Mode">
-                      <i data-lucide="x" class="h-3.5 w-3.5"></i>
-                    </button>
-                    <div class="voice-orb-ring voice-orb-compact ${voiceStage}">
-                      <div class="voice-orb-bars" aria-hidden="true">
-                        <span></span><span></span><span></span><span></span><span></span>
-                      </div>
-                    </div>
-                    <p id="spici-voice-live-subtitle" class="w-full text-center text-[11px] font-bold leading-snug text-slate-800">${voiceStage === 'speaking' ? 'Speaking...' : voiceStage === 'thinking' ? 'Thinking...' : 'Listening...'}</p>
-                    <p id="spici-voice-live-transcript" class="w-full line-clamp-2 text-center text-[11px] leading-snug text-slate-600 ${voiceLiveTranscript ? '' : 'hidden'}">${esc(voiceLiveTranscript || '')}</p>
-                  </div>
-                </div>
-              ` : ''}
+              <div id="bot-voice-overlay-host">${voiceOverlayHTML}</div>
             </div>
           </div>
-          ${renderBotSettingsAndModalsHTML()}
+          <div id="bot-modals-host">${renderBotSettingsAndModalsHTML()}</div>
         `;
         syncBotComposerActionButtons();
       }
@@ -6062,6 +6128,9 @@
       }
 
       function renderAll() {
+        if (spiciVoiceMode && (state.mode !== 'app' || state.appTab !== 'bot')) {
+          stopSpiciVoiceMode();
+        }
         renderHeader();
         if (PAGE_KIND !== 'home') {
           if (PAGE_KIND === 'blogs') renderBlogs();
@@ -7139,6 +7208,7 @@
             requireAuth(nextTab === 'messages' ? 'open Messages' : 'open Profile');
             return;
           }
+          if (spiciVoiceMode && nextTab !== 'bot') stopSpiciVoiceMode();
           state.botAppMenuOpen = false;
           state.mode = 'app';
           state.appViewState = 'workspace';
@@ -8657,6 +8727,7 @@
           return;
         }
         if (t.closest('#bot-new-chat-btn') || t.closest('#bot-top-new-chat-btn') || t.closest('#bot-clear-chat-btn')) {
+          if (spiciVoiceMode) stopSpiciVoiceMode();
           isBotStreaming = false;
           isBotThinking = false;
           state.botMessages = [];

@@ -295,6 +295,12 @@ function parseVoiceJsonPayload(rawText) {
 }
 
 router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
+  if (req.session && req.session.userUuid) {
+    req.currentUser = { uuid: req.session.userUuid };
+    if (!checkDailyVoiceQuota(req, res)) return;
+  } else if (!checkGuestAgentRateLimit(req, res)) {
+    return;
+  }
   try {
     const file = req.file;
     if (!file || !file.buffer || !file.buffer.length) {
@@ -509,6 +515,9 @@ router.post('/ai/live-token', async (req, res) => {
 });
 
 router.post('/ai/transcribe', dictateUpload.single('audio'), async (req, res) => {
+  if (!(req.session && req.session.userUuid) && !checkGuestAgentRateLimit(req, res)) {
+    return;
+  }
   try {
     const file = req.file;
     if (!file || !file.buffer || !file.buffer.length) {
@@ -519,7 +528,7 @@ router.post('/ai/transcribe', dictateUpload.single('audio'), async (req, res) =>
     const groqKey = String(process.env.GROQ_API_KEY || '').trim();
     if (groqKey) {
       const form = new FormData();
-      const ext = cleanMime.includes('mp4') ? 'm4a' : cleanMime.includes('ogg') ? 'ogg' : 'webm';
+      const ext = cleanMime.includes('mp4') ? 'm4a' : cleanMime.includes('aac') ? 'aac' : cleanMime.includes('ogg') ? 'ogg' : 'webm';
       form.append('file', new Blob([file.buffer], { type: cleanMime }), `voice.${ext}`);
       form.append('model', 'whisper-large-v3-turbo');
       form.append('prompt', 'Transcribe accurately in native script: Telugu (తెలుగు), Hindi (हिन्दी), or English.');

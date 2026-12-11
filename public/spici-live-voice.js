@@ -222,6 +222,7 @@
   }
 
   async function runVoiceLoop() {
+    let consecutiveErrors = 0;
     while (active) {
       setStatus('listening');
       let recorded = null;
@@ -266,9 +267,19 @@
             stop();
             return;
           }
+          consecutiveErrors += 1;
+          if (consecutiveErrors >= 3) {
+            if (typeof callbacks.onError === 'function') {
+              callbacks.onError('Voice mode paused after repeated errors.');
+            }
+            stop();
+            return;
+          }
+          await new Promise((r) => setTimeout(r, 1500));
           continue;
         }
 
+        consecutiveErrors = 0;
         const language = String(data.language || data.lang || '').trim() || 'en-IN';
         const transcript = String(data.transcript || '').trim();
         const reply = String(data.reply || '').trim();
@@ -282,9 +293,18 @@
         await speakReply(reply, language);
       } catch {
         if (!active) return;
+        consecutiveErrors += 1;
+        if (consecutiveErrors >= 3) {
+          if (typeof callbacks.onError === 'function') {
+            callbacks.onError('Voice mode paused — check your connection.');
+          }
+          stop();
+          return;
+        }
         if (typeof callbacks.onError === 'function') {
           callbacks.onError('Could not reach Spici AI voice service.');
         }
+        await new Promise((r) => setTimeout(r, 1500));
       }
     }
   }

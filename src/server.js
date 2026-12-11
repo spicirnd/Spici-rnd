@@ -57,6 +57,7 @@ function ensureDbReady() {
 }
 
 app.use(async (req, res, next) => {
+  if (req.path === '/api/health') return next();
   try {
     await ensureDbReady();
     next();
