@@ -411,14 +411,45 @@ router.post('/ai/transcribe', sttUpload.single('audio'), async (req, res) => {
     if (!file || !file.buffer || !file.buffer.length) {
       return res.status(400).json({ success: false, error: 'Audio file is required.' });
     }
+    let lastProviderError = null;
+    const mime = String(file.mimetype || 'audio/webm').split(';')[0].trim().toLowerCase() || 'audio/webm';
+    const geminiKey = String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+    if (geminiKey) {
+      const b64 = file.buffer.toString('base64');
+      const baseUrl = String(process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
+      const geminiModel = String(process.env.GEMINI_VOICE_MODEL || 'gemini-2.5-flash').trim();
+      const resp = await fetch(
+        `${baseUrl}/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{
+              parts: [
+                { text: 'Transcribe the exact spoken words in their native script: Telugu script (తెలుగు) for Telugu, Hindi Devanagari (हिन्दी) for Hindi, or English for English. NEVER Romanize Telugu or Hindi. Output ONLY the transcription.' },
+                { inlineData: { mimeType: mime, data: b64 } }
+              ]
+            }],
+            generationConfig: { temperature: 0.1 }
+          })
+        }
+      );
+      const data = await resp.json().catch(() => ({}));
+      const text = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+      if (resp.ok && text) {
+        return res.json({ success: true, text, lang: detectTranscriptScriptLang(text) });
+      }
+      lastProviderError = { status: resp.status, message: data?.error?.message || `STT primary status ${resp.status}` };
+      console.error('STT primary provider error:', resp.status, data?.error || data);
+    }
+
     const groqKey = String(process.env.GROQ_API_KEY || '').trim();
     if (groqKey) {
       const form = new FormData();
-      const mime = file.mimetype || 'audio/webm';
       const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
       form.append('file', new Blob([file.buffer], { type: mime }), `voice.${ext}`);
       form.append('model', 'whisper-large-v3-turbo');
-      form.append('prompt', 'Transcribe accurately in Telugu (తెలుగు), Hindi (हिन्दी), or English.');
+      form.append('prompt', 'Transcribe accurately in native script: Telugu (తెలుగు), Hindi (हिन्दी), or English.');
       const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
         method: 'POST',
         headers: { Authorization: `Bearer ${groqKey}` },
@@ -429,39 +460,83 @@ router.post('/ai/transcribe', sttUpload.single('audio'), async (req, res) => {
         const text = String(data.text).trim();
         return res.json({ success: true, text, lang: detectTranscriptScriptLang(text) });
       }
+      lastProviderError = { status: resp.status, message: data?.error?.message || `STT fallback status ${resp.status}` };
+      console.error('STT fallback provider error:', resp.status, data?.error || data);
     }
 
-    const geminiKey = String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
-    if (geminiKey) {
-      const b64 = file.buffer.toString('base64');
-      const mime = file.mimetype || 'audio/webm';
-      const baseUrl = String(process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
-      const resp = await fetch(
-        `${baseUrl}/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{
-              parts: [
-                { text: 'Transcribe the exact spoken words in Telugu (తెలుగు script), Hindi (हिन्दी Devanagari script), or English. Output ONLY the transcription.' },
-                { inlineData: { mimeType: mime, data: b64 } }
-              ]
-            }]
-          })
-        }
-      );
-      const data = await resp.json().catch(() => ({}));
-      const text = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
-      if (resp.ok && text) {
-        return res.json({ success: true, text, lang: detectTranscriptScriptLang(text) });
-      }
-    }
-
-    const errOut = getSpiciAiErrorResponse(null);
+    const errOut = getSpiciAiErrorResponse(lastProviderError);
     return res.status(errOut.status).json({ error: errOut.error });
   } catch (err) {
     console.error('STT transcribe error:', err);
+    const errOut = getSpiciAiErrorResponse(err);
+    return res.status(errOut.status).json({ error: errOut.error });
+  }
+});
+
+function buildWavHeader(pcmByteLength, sampleRate = 24000, channels = 1, bitsPerSample = 16) {
+  const buf = Buffer.alloc(44);
+  const blockAlign = (channels * bitsPerSample) >> 3;
+  const byteRate = sampleRate * blockAlign;
+  buf.write('RIFF', 0);
+  buf.writeUInt32LE(36 + pcmByteLength, 4);
+  buf.write('WAVE', 8);
+  buf.write('fmt ', 12);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(channels, 22);
+  buf.writeUInt32LE(sampleRate, 24);
+  buf.writeUInt32LE(byteRate, 28);
+  buf.writeUInt16LE(blockAlign, 32);
+  buf.writeUInt16LE(bitsPerSample, 34);
+  buf.write('data', 36);
+  buf.writeUInt32LE(pcmByteLength, 40);
+  return buf;
+}
+
+router.post('/ai/tts', async (req, res) => {
+  try {
+    const text = String(req.body.text || '').trim().slice(0, 1200);
+    if (!text) {
+      return res.status(400).json({ error: 'Text is required.' });
+    }
+    const geminiKey = String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+    if (!geminiKey) {
+      const errOut = getSpiciAiErrorResponse(null);
+      return res.status(errOut.status).json({ error: errOut.error });
+    }
+    const resp = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(geminiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text }] }],
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: 'Aoede' }
+              }
+            }
+          }
+        })
+      }
+    );
+    const data = await resp.json().catch(() => ({}));
+    const inlineAudio = data?.candidates?.[0]?.content?.parts?.find((p) => p?.inlineData?.data)?.inlineData;
+    if (!resp.ok || !inlineAudio || !inlineAudio.data) {
+      console.error('Gemini TTS error:', resp.status, data?.error || data);
+      const errOut = getSpiciAiErrorResponse({ status: resp.status, message: data?.error?.message });
+      return res.status(errOut.status).json({ error: errOut.error });
+    }
+    const rawBuf = Buffer.from(inlineAudio.data, 'base64');
+    const mime = String(inlineAudio.mimeType || '').toLowerCase();
+    const outBuf = mime.includes('wav') ? rawBuf : Buffer.concat([buildWavHeader(rawBuf.length, 24000, 1, 16), rawBuf]);
+    res.setHeader('Content-Type', 'audio/wav');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(outBuf);
+  } catch (err) {
+    console.error('Gemini TTS error:', err);
     const errOut = getSpiciAiErrorResponse(err);
     return res.status(errOut.status).json({ error: errOut.error });
   }

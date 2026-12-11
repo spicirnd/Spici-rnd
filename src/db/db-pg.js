@@ -561,6 +561,9 @@ function createPgDb(connectionString) {
       ALTER TABLE users ADD COLUMN IF NOT EXISTS invite_count INT DEFAULT 0;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS is_founding BOOLEAN DEFAULT FALSE;
       ALTER TABLE posts ADD COLUMN IF NOT EXISTS topic VARCHAR(32) DEFAULT '';
+      ALTER TABLE posts ADD COLUMN IF NOT EXISTS realm TEXT DEFAULT 'spirituality';
+      UPDATE posts SET realm = 'science', category = 'Science' WHERE LOWER(TRIM(COALESCE(topic, ''))) IN ('science', 'neuroscience', 'physics', 'cosmos', 'habits') OR (TRIM(COALESCE(topic, '')) = '' AND LOWER(COALESCE(category, '')) LIKE '%science%');
+      UPDATE posts SET realm = 'spirituality', category = 'Spirituality' WHERE LOWER(TRIM(COALESCE(topic, ''))) IN ('spirituality', 'meditation', 'philosophy', 'consciousness') OR (TRIM(COALESCE(topic, '')) = '' AND LOWER(COALESCE(category, '')) NOT LIKE '%science%');
       ALTER TABLE posts ADD COLUMN IF NOT EXISTS archived INTEGER DEFAULT 0;
       ALTER TABLE posts ADD COLUMN IF NOT EXISTS pinned INTEGER DEFAULT 0;
       ALTER TABLE posts ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN DEFAULT FALSE;
@@ -838,7 +841,7 @@ function createPgDb(connectionString) {
         return (s === 'visual:lotus' || s === 'visual:mandala' || s === 'visual:observatory') ? '' : s;
       };
       const posts = (await query(
-        `SELECT id, author_id, category, mood, topic, text,
+        `SELECT id, author_id, category, realm, mood, topic, text,
                 CASE WHEN image LIKE 'data:%' THEN '' ELSE image END AS image,
                 source_url, plain_summary, edited, archived, pinned, is_pinned, pinned_at,
                 date_key, created_at_label, reactions_json, saved_by_json,
@@ -850,6 +853,7 @@ function createPgDb(connectionString) {
         id: p.id,
         authorId: p.author_id,
         category: p.category,
+        realm: (p.realm || (String(p.category || '').toLowerCase().includes('science') ? 'science' : 'spirituality')).toLowerCase(),
         mood: p.mood,
         topic: p.topic || '',
         text: p.text,
@@ -1066,10 +1070,12 @@ function createPgDb(connectionString) {
 
     async createPost(p) {
       await query(
-        `INSERT INTO posts (id, author_id, category, mood, topic, text, image, source_url, plain_summary, edited, date_key, created_at_label, reactions_json, saved_by_json, comments_json, created_ts)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,$11,$12,'[]','[]',$13)`,
+        `INSERT INTO posts (id, author_id, category, realm, mood, topic, text, image, source_url, plain_summary, edited, date_key, created_at_label, reactions_json, saved_by_json, comments_json, created_ts)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,0,$11,$12,$13,'[]','[]',$14)`,
         [
-          p.id, p.authorId, p.category || 'Spirituality', p.mood || 'Peaceful', String(p.topic || '').slice(0, 32), p.text,
+          p.id, p.authorId, p.category || 'Spirituality',
+          (p.realm || (String(p.category || '').toLowerCase().includes('science') ? 'science' : 'spirituality')).toLowerCase(),
+          p.mood || 'Peaceful', String(p.topic || '').slice(0, 32), p.text,
           p.image || '', p.sourceUrl || '', p.plainSummary || '', p.dateKey || getDateKeyOffset(0),
           p.createdAt || 'Today • Just now', JSON.stringify({ resonates: [], insightful: [], curious: [] }), Date.now()
         ]
@@ -1713,7 +1719,7 @@ function createPgDb(connectionString) {
       const ex = await query('SELECT created_ts FROM agent_sessions WHERE id = $1 AND user_id = $2 LIMIT 1', [id, userId]);
       const now = Date.now();
       const createdTs = ex.rows[0] ? Number(ex.rows[0].created_ts) : now;
-      const cappedMessages = Array.isArray(messages) ? messages.slice(-5) : [];
+      const cappedMessages = Array.isArray(messages) ? messages.slice(-20) : [];
       await query(
         `INSERT INTO agent_sessions (id, user_id, title, messages_json, model_mode, updated_label, created_ts, updated_ts)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8)

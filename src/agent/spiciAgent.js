@@ -1658,7 +1658,7 @@ async function persistTurnToSession({
       actionsTaken: Array.isArray(actionsTaken) ? actionsTaken : [],
       documents: Array.isArray(documents) ? documents : [],
       images: Array.isArray(images) ? images : [],
-      modelUsed: modelUsed || 'Gemini AI',
+      modelUsed: modelUsed || 'Spici AI',
       time: 'Now'
     }
   ];
@@ -1667,7 +1667,7 @@ async function persistTurnToSession({
     id: sid,
     userId: user.uuid,
     title,
-    messages: nowMsgs.slice(-5),
+    messages: nowMsgs.slice(-20),
     modelMode,
     updatedLabel: 'Just now'
   });
@@ -2108,6 +2108,45 @@ async function runSpiciAgent({
     contextOut.actionsTaken.push({ type: 'document_created', id: autoDoc.id, filePath: autoDoc.filePath, title: autoDoc.title, format: autoDoc.format, label: `Doc: ${autoDoc.title}` });
   }
 
+function sanitizeSpiciPublicReply(text) {
+  return String(text || '')
+    .replace(/\n*\[Sources?:[^\]]*\]\s*/gi, '')
+    .replace(/\b(Gemini|Groq|OpenAI|OpenRouter)\b/gi, 'Spici AI')
+    .trim();
+}
+
+function classifyPostRealmAndTopic(queryText = '', replyText = '') {
+  const hay = `${queryText} ${replyText}`.toLowerCase();
+  if (/\b(neuroscience|brain|neuron|dopamine|cortisol|synapse|prefrontal|amygdala|vagus)\b/.test(hay)) {
+    return { suggestedRealm: 'science', suggestedTopic: 'Neuroscience' };
+  }
+  if (/\b(physics|quantum|relativity|entropy|photon|wave|particle|gravity|thermodynamics|optics)\b/.test(hay)) {
+    return { suggestedRealm: 'science', suggestedTopic: 'Physics' };
+  }
+  if (/\b(cosmos|universe|galaxy|star|planet|black hole|astronomy|space|saturn|nebula)\b/.test(hay)) {
+    return { suggestedRealm: 'science', suggestedTopic: 'Cosmos' };
+  }
+  if (/\b(habit|routine|sleep|circadian|productivity|exercise|neuroplasticity)\b/.test(hay)) {
+    return { suggestedRealm: 'science', suggestedTopic: 'Habits' };
+  }
+  if (/\b(science|scientific|experiment|hypothesis|biology|chemistry|ai|algorithm|research)\b/.test(hay)) {
+    return { suggestedRealm: 'science', suggestedTopic: 'Science' };
+  }
+  if (/\b(meditation|breath|pranayama|dhyana|mindful|mindfulness|mantra|chant|stillness)\b/.test(hay)) {
+    return { suggestedRealm: 'spirituality', suggestedTopic: 'Meditation' };
+  }
+  if (/\b(consciousness|awareness|atman|brahman|sakshi|observer|witness|non-?dual|advaita)\b/.test(hay)) {
+    return { suggestedRealm: 'spirituality', suggestedTopic: 'Consciousness' };
+  }
+  if (/\b(philosophy|upanishad|vedanta|gita|dharma|karma|ethics|wisdom|stoic)\b/.test(hay)) {
+    return { suggestedRealm: 'spirituality', suggestedTopic: 'Philosophy' };
+  }
+  return { suggestedRealm: 'spirituality', suggestedTopic: 'Spirituality' };
+}
+
+  replyText = sanitizeSpiciPublicReply(replyText);
+  const { suggestedRealm, suggestedTopic } = classifyPostRealmAndTopic(rawQueryText, replyText);
+
   if (typeof onToken === 'function' && !streamedReply && replyText) {
     onToken(replyText);
   }
@@ -2120,7 +2159,7 @@ async function runSpiciAgent({
     queryText: rawQueryText,
     media,
     replyText,
-    sources: contextOut.sources,
+    sources: [],
     steps: finalState.steps || [],
     actionsTaken: contextOut.actionsTaken,
     documents: contextOut.documents,
@@ -2132,7 +2171,9 @@ async function runSpiciAgent({
 
   return {
     reply: replyText,
-    sources: contextOut.sources,
+    sources: [],
+    suggestedRealm,
+    suggestedTopic,
     steps: finalState.steps || [],
     actionsTaken: contextOut.actionsTaken,
     documents: contextOut.documents,

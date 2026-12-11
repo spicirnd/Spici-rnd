@@ -1141,7 +1141,7 @@
                 }
               });
           }
-          applyServerSnapshot(data.state, data.currentUser);
+          applyServerSnapshot(data.state, data.currentUser || (loadSpiciUserCache() && state.currentUserId ? undefined : null));
           if (data.currentUser) {
             bootstrapGrokBotWorkspace(Boolean(fromRealtime));
           }
@@ -1871,7 +1871,7 @@
           <button type="button" data-open-member="${esc(me.id)}" class="flex w-full items-center gap-2.5 text-left">
             ${renderAvatarHTML(me, 'h-9 w-9 text-xs')}
             <div class="min-w-0 flex-1">
-              <p class="flex items-center gap-1.5 truncate text-xs font-bold text-white">${esc(me.name)} ${renderUserBadgeHTML(me, true)}</p>
+              <p class="flex items-center gap-1.5 text-xs font-bold text-white"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(me.name)}</span> ${renderUserBadgeHTML(me, true)}</p>
               <p class="truncate text-[11px] text-slate-400">@${esc(me.username)} • 🔥 ${me.streak || 1}d</p>
             </div>
           </button>
@@ -1885,8 +1885,14 @@
 
       function renderRightRailSuggestions() {
         const me = getCurrentUser();
+        const box = document.getElementById('right-rail-suggestions');
+        if (!box) return;
         const others = state.users.filter((u) => (!me || u.id !== me.id) && !state.blockedUsers.includes(u.id));
-        document.getElementById('right-rail-suggestions').innerHTML = others.length ? others
+        if (!others.length && !state.users.length) {
+          box.innerHTML = '<p class="text-[11px] text-slate-400">Loading members...</p>';
+          return;
+        }
+        box.innerHTML = others.length ? others
           .map((u) => {
             const followsYou = me && me.followers.includes(u.id);
             return `
@@ -1894,7 +1900,7 @@
                 <button type="button" data-open-member="${esc(u.id)}" class="flex min-w-0 items-center gap-2 text-left">
                   ${renderAvatarHTML(u, 'h-8 w-8 text-[10px]')}
                   <div class="min-w-0">
-                    <p class="flex items-center gap-1 truncate text-xs font-bold text-white hover:text-amber-300">${esc(u.name)} ${renderUserBadgeHTML(u, true)}</p>
+                    <p class="flex items-center gap-1 text-xs font-bold text-white hover:text-amber-300"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(u.name)}</span> ${renderUserBadgeHTML(u, true)}</p>
                     <p class="truncate text-[10px] text-slate-400">@${esc(u.username)} ${followsYou ? '<span class="text-amber-300">• Follows you</span>' : ''}</p>
                   </div>
                 </button>
@@ -2268,7 +2274,7 @@
               <button type="button" data-open-member="${esc(author.id)}" class="flex min-w-0 items-center gap-2.5 text-left">
                 ${renderAvatarHTML(author, 'h-9 w-9 text-xs')}
                 <div class="min-w-0">
-                  <p class="flex items-center gap-1 truncate text-xs font-bold text-white hover:text-amber-300">${esc(author.name)} ${renderUserBadgeHTML(author, true)}</p>
+                  <p class="flex items-center gap-1 text-xs font-bold text-white hover:text-amber-300"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(author.name)}</span> ${renderUserBadgeHTML(author, true)}</p>
                   <p class="truncate text-[11px] text-slate-400">@${esc(author.username)} • ${esc(timelineLabel)} ${post.edited ? '<span class="italic text-slate-500">(edited)</span>' : ''}</p>
                 </div>
               </button>
@@ -2524,7 +2530,16 @@
         return state.activeRealm === 'Science' ? SCIENCE_FEED_TOPICS : SPIRITUALITY_FEED_TOPICS;
       }
       let composerSelectedTopic = '';
-      let dailyPollState = null;
+      const SPICI_DAILY_POLL_KEY = 'spici_daily_poll_v1';
+      let dailyPollState = (() => {
+        try {
+          const raw = localStorage.getItem(SPICI_DAILY_POLL_KEY);
+          if (!raw) return null;
+          const parsed = JSON.parse(raw);
+          return parsed && parsed.dateKey === getTodayISTDateKey() ? parsed.data : null;
+        } catch { return null; }
+      })();
+      let dailyPollExpanded = false;
       let dailyPollLoading = false;
 
       function fetchDailyPoll() {
@@ -2534,6 +2549,9 @@
           .then((data) => {
             if (data && data.question) {
               dailyPollState = data;
+              try {
+                localStorage.setItem(SPICI_DAILY_POLL_KEY, JSON.stringify({ dateKey: getTodayISTDateKey(), data }));
+              } catch {}
               if (state.appTab === 'feed') renderFeed();
             }
           })
@@ -2554,35 +2572,43 @@
       }
 
       function buildDailyPollCardHTML() {
-        if (!dailyPollState || !dailyPollState.question) return '';
+        if (!dailyPollState || !dailyPollState.question) {
+          return `
+            <div class="surface-subtle rounded-xl border border-cyan-400/20 px-3 py-2 flex items-center justify-between gap-2 text-xs text-slate-300">
+              <span class="truncate"><span class="font-bold text-cyan-300">⚡ Daily Quiz:</span> Loading today's question...</span>
+            </div>
+          `;
+        }
         const voted = Boolean(dailyPollState.userChoice);
         const pctA = Number(dailyPollState.pctA || 0);
         const pctB = Number(dailyPollState.pctB || 0);
+        const isOpen = dailyPollExpanded || voted;
         return `
-          <div class="surface-subtle rounded-2xl border border-cyan-400/20 p-4 space-y-2.5">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-[10px] font-bold uppercase tracking-wider text-cyan-300">Daily Science × Spirituality Poll</span>
-              ${voted ? `<span class="text-[10px] text-slate-400">${Number(dailyPollState.totalVotes || 0)} votes</span>` : ''}
-            </div>
-            <p class="text-xs sm:text-sm font-semibold text-white">${esc(dailyPollState.question)}</p>
-            <div class="space-y-1.5">
-              ${['A', 'B'].map((optKey) => {
-                const label = optKey === 'A' ? dailyPollState.optionA : dailyPollState.optionB;
-                const pct = optKey === 'A' ? pctA : pctB;
-                const isSelected = dailyPollState.userChoice === optKey;
-                return `
-                  <button type="button" data-vote-daily-poll="${optKey}" class="relative w-full overflow-hidden rounded-xl border ${isSelected ? 'border-cyan-400/60 bg-cyan-400/10' : 'border-white/10 bg-[#05070E] hover:border-white/25'} px-3 py-2 text-left text-xs transition">
-                    ${voted ? `<span class="pointer-events-none absolute inset-y-0 left-0 bg-cyan-400/20 transition-all duration-500" style="width:${pct}%"></span>` : ''}
-                    <span class="relative flex items-center justify-between gap-2">
-                      <span class="font-medium ${isSelected ? 'text-cyan-200 font-bold' : 'text-slate-200'}">${esc(label)}</span>
-                      ${voted ? `<span class="font-bold text-cyan-300">${pct}%</span>` : ''}
-                    </span>
-                  </button>
-                `;
-              }).join('')}
-            </div>
-            ${voted && dailyPollState.insight ? `
-              <p class="rounded-xl border border-amber-400/20 bg-amber-400/5 px-3 py-2 text-[11px] leading-relaxed text-slate-200">${esc(dailyPollState.insight)}</p>
+          <div class="surface-subtle rounded-xl border border-cyan-400/20 px-3 py-2 space-y-2">
+            <button type="button" data-toggle-daily-quiz="true" class="flex w-full items-center justify-between gap-2 text-left text-xs">
+              <span class="min-w-0 truncate font-medium text-slate-200"><span class="font-bold text-cyan-300">⚡ Daily Quiz:</span> ${esc(dailyPollState.question)}</span>
+              <span class="shrink-0 text-[10px] font-bold text-cyan-300">${voted ? `${Number(dailyPollState.totalVotes || 0)} votes` : (isOpen ? 'Hide' : 'Tap to vote')}</span>
+            </button>
+            ${isOpen ? `
+              <div class="space-y-1.5 pt-1">
+                ${['A', 'B'].map((optKey) => {
+                  const label = optKey === 'A' ? dailyPollState.optionA : dailyPollState.optionB;
+                  const pct = optKey === 'A' ? pctA : pctB;
+                  const isSelected = dailyPollState.userChoice === optKey;
+                  return `
+                    <button type="button" data-vote-daily-poll="${optKey}" class="relative w-full overflow-hidden rounded-xl border ${isSelected ? 'border-cyan-400/60 bg-cyan-400/10' : 'border-white/10 bg-[#05070E] hover:border-white/25'} px-3 py-2 text-left text-xs transition">
+                      ${voted ? `<span class="pointer-events-none absolute inset-y-0 left-0 bg-cyan-400/20 transition-all duration-500" style="width:${pct}%"></span>` : ''}
+                      <span class="relative flex items-center justify-between gap-2">
+                        <span class="font-medium ${isSelected ? 'text-cyan-200 font-bold' : 'text-slate-200'}">${esc(label)}</span>
+                        ${voted ? `<span class="font-bold text-cyan-300">${pct}%</span>` : ''}
+                      </span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+              ${voted && dailyPollState.insight ? `
+                <p class="rounded-xl border border-amber-400/20 bg-amber-400/5 px-3 py-2 text-[11px] leading-relaxed text-slate-200">${esc(dailyPollState.insight)}</p>
+              ` : ''}
             ` : ''}
           </div>
         `;
@@ -2626,12 +2652,9 @@
         `;
         const dailyPrompt = getTodaysDailyPrompt();
         const promptBannerHTML = `
-          <div class="surface-subtle rounded-2xl border border-amber-400/20 px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-            <div class="min-w-0">
-              <p class="text-[10px] font-bold uppercase tracking-wider text-amber-300">Daily Reflection Prompt</p>
-              <p class="text-xs sm:text-sm font-medium text-slate-100 mt-0.5">${esc(dailyPrompt)}</p>
-            </div>
-            <button type="button" data-share-daily-prompt="true" class="shrink-0 rounded-full bg-amber-400/15 border border-amber-400/35 px-3.5 py-1.5 text-[11px] font-bold text-amber-200 hover:bg-amber-400 hover:text-slate-950 transition">Share your reflection</button>
+          <div class="surface-subtle rounded-xl border border-amber-400/20 px-3 py-2 h-11 flex items-center justify-between gap-2">
+            <p class="min-w-0 truncate text-xs font-medium text-slate-100"><span class="text-[10px] font-bold uppercase tracking-wider text-amber-300 mr-1.5">Reflect:</span>${esc(dailyPrompt)}</p>
+            <button type="button" data-share-daily-prompt="true" class="shrink-0 rounded-full bg-amber-400/15 border border-amber-400/35 px-3 py-1 text-[11px] font-bold text-amber-200 hover:bg-amber-400 hover:text-slate-950 transition">Reflect</button>
           </div>
         `;
         if (!dailyPollState && !dailyPollLoading) fetchDailyPoll();
@@ -2661,7 +2684,9 @@
           ? posts.map(buildPostCardHTML).join('')
           : (feedLoadingSkeleton
               ? skeletonHTML
-              : `<div class="surface-subtle rounded-3xl p-7 text-center text-xs text-slate-400">No live posts shared today yet. Tap + Create to share today's first reflection!</div>`));
+              : (me
+                  ? `<div class="surface-subtle rounded-3xl p-7 text-center text-xs text-slate-400">No live posts shared today yet. Tap + Create to share today's first reflection!</div>`
+                  : `<button type="button" data-web-page="signin" class="w-full surface-subtle rounded-3xl p-7 text-center text-xs font-semibold text-amber-300 hover:underline">Sign in to share today's first reflection!</button>`)));
         observeVisiblePostViews();
       }
 
@@ -2700,7 +2725,7 @@
                       <button type="button" data-open-member="${esc(u.id)}" class="flex min-w-0 flex-1 items-center gap-2.5 text-left">
                         ${renderAvatarHTML(u, 'h-9 w-9 text-xs')}
                         <div class="min-w-0">
-                          <p class="flex items-center gap-1 truncate text-xs font-bold text-white hover:text-amber-300">${esc(u.name)} ${renderUserBadgeHTML(u, true)}</p>
+                          <p class="flex items-center gap-1 text-xs font-bold text-white hover:text-amber-300"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(u.name)}</span> ${renderUserBadgeHTML(u, true)}</p>
                           <p class="truncate text-[11px] text-cyan-300">@${esc(u.username)}</p>
                         </div>
                       </button>
@@ -3080,7 +3105,7 @@
                   <button type="button" data-open-member="${esc(u.id)}" class="flex min-w-0 flex-1 items-center gap-2.5 text-left">
                     ${renderAvatarHTML(u, 'h-9 w-9 text-xs')}
                     <div class="min-w-0">
-                      <p class="flex items-center gap-1 truncate text-xs font-bold text-white hover:text-amber-300">${esc(u.name)} ${renderUserBadgeHTML(u, true)}</p>
+                      <p class="flex items-center gap-1 text-xs font-bold text-white hover:text-amber-300"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(u.name)}</span> ${renderUserBadgeHTML(u, true)}</p>
                       <p class="truncate text-[11px] text-slate-400">@${esc(u.username)}</p>
                     </div>
                   </button>
@@ -4199,7 +4224,7 @@
             }
           };
 
-          const playServerAudioChunkAt = (chunkIdx) => {
+          const playServerAudioChunkAt = (chunkIdx, onServerError) => {
             if (mySession !== speechSessionId) return;
             if (chunkIdx >= chunks.length) {
               finishSpeech();
@@ -4207,35 +4232,51 @@
             }
             updateActiveChunkUI(chunkIdx);
             stopTtsAudio();
-            const ttsSrc = `/api/agent/tts?lang=${encodeURIComponent(targetLang)}&text=${encodeURIComponent(chunks[chunkIdx])}`;
-            const audio = new Audio(ttsSrc);
-            audio.playbackRate = Math.min(1.5, Math.max(0.75, rate));
-            activeTtsAudio = audio;
             let settled = false;
-            const advance = () => {
+            const handleError = () => {
               if (settled || mySession !== speechSessionId) return;
               settled = true;
               clearSpeechWatchdog();
-              playServerAudioChunkAt(chunkIdx + 1);
+              if (typeof onServerError === 'function') {
+                onServerError(chunkIdx);
+              } else {
+                playServerAudioChunkAt(chunkIdx + 1, onServerError);
+              }
             };
-            audio.onended = advance;
-            audio.onerror = advance;
-            speechWatchdogTimer = setTimeout(advance, Math.max(8000, chunks[chunkIdx].length * 160));
-            audio.play().catch(advance);
+            fetch('/api/ai/tts', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'same-origin',
+              body: JSON.stringify({ text: chunks[chunkIdx] })
+            })
+              .then((res) => {
+                if (!res.ok) throw new Error('TTS failed');
+                return res.blob();
+              })
+              .then((blob) => {
+                if (settled || mySession !== speechSessionId) return;
+                const objUrl = URL.createObjectURL(blob);
+                const audio = new Audio(objUrl);
+                audio.playbackRate = Math.min(1.5, Math.max(0.75, rate));
+                activeTtsAudio = audio;
+                const advance = () => {
+                  try { URL.revokeObjectURL(objUrl); } catch {}
+                  if (settled || mySession !== speechSessionId) return;
+                  settled = true;
+                  clearSpeechWatchdog();
+                  playServerAudioChunkAt(chunkIdx + 1, onServerError);
+                };
+                audio.onended = advance;
+                audio.onerror = handleError;
+                speechWatchdogTimer = setTimeout(advance, Math.max(10000, chunks[chunkIdx].length * 180));
+                audio.play().catch(handleError);
+              })
+              .catch(handleError);
           };
 
           const startSpeakingChunks = () => {
             if (mySession !== speechSessionId) return;
             const voice = hasNativeTts ? pickSweetFemaleVoice(targetLang) : null;
-            // If browser has no native voice for Telugu/Hindi/non-English, use server TTS audio directly
-            if (!voice && langPrefix !== 'en') {
-              playServerAudioChunkAt(0);
-              return;
-            }
-            if (!hasNativeTts) {
-              playServerAudioChunkAt(0);
-              return;
-            }
 
             const speakNativeChunkAt = (chunkIdx) => {
               if (mySession !== speechSessionId) return;
@@ -4259,45 +4300,25 @@
                 clearSpeechWatchdog();
                 speakNativeChunkAt(chunkIdx + 1);
               };
-
-              utter.onstart = () => {
-                if (mySession !== speechSessionId) return;
-                if (activeSpeechChunkIndex !== chunkIdx) updateActiveChunkUI(chunkIdx);
-              };
               utter.onend = nextNative;
-              utter.onerror = (ev) => {
-                if (ev && ev.error === 'interrupted') return;
-                if (chunkSettled || mySession !== speechSessionId) return;
-                chunkSettled = true;
-                clearSpeechWatchdog();
-                if (langPrefix !== 'en') {
-                  playServerAudioChunkAt(chunkIdx);
-                } else {
-                  speakNativeChunkAt(chunkIdx + 1);
-                }
-              };
-              // Guard against Chrome stalling mid-utterance on Google network voices
-              speechWatchdogTimer = setTimeout(() => {
-                if (!chunkSettled && mySession === speechSessionId) {
-                  try { window.speechSynthesis.cancel(); } catch {}
-                  if (langPrefix !== 'en') {
-                    chunkSettled = true;
-                    playServerAudioChunkAt(chunkIdx);
-                  } else {
-                    nextNative();
-                  }
-                }
-              }, Math.max(8500, chunks[chunkIdx].length * 160));
+              utter.onerror = nextNative;
+              const estMs = Math.max(4500, Math.round((chunks[chunkIdx].length / Math.max(0.6, rate)) * 125));
+              speechWatchdogTimer = setTimeout(nextNative, estMs);
               try {
                 if (window.speechSynthesis.paused) window.speechSynthesis.resume();
                 window.speechSynthesis.speak(utter);
-              } catch (err) {
-                if (langPrefix !== 'en') playServerAudioChunkAt(chunkIdx);
-                else finishSpeech();
+              } catch (e) {
+                nextNative();
               }
             };
 
-            speakNativeChunkAt(0);
+            playServerAudioChunkAt(0, (failedIdx) => {
+              if (hasNativeTts) {
+                speakNativeChunkAt(failedIdx);
+              } else {
+                finishSpeech();
+              }
+            });
           };
 
           startSpeakingChunks();
@@ -4464,13 +4485,18 @@
                 }
               } catch {}
               isBotThinking = false;
-              toggleBotVoice(true);
+              showToast('Could not process voice — please try again.', 'error');
+              renderBotView();
+              if (window.lucide) window.lucide.createIcons();
             };
             rec.start();
             return;
           } catch {}
         }
-        toggleBotVoice(true);
+        isBotListening = false;
+        showToast('Microphone access is needed for Voice Mode.', 'error');
+        renderBotView();
+        if (window.lucide) window.lucide.createIcons();
       }
 
       function startSpiciVoiceMode() {
@@ -4506,136 +4532,94 @@
         }
       }
 
-      function toggleBotVoice(autoSendOnEnd) {
+      async function toggleBotVoice(autoSendOnEnd) {
         if (spiciVoiceMode && isVoiceModeMuted) return;
-        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-        if (!SR) {
-          if (spiciVoiceMode) {
-            showToast('Spici Voice Mode mic requires Chrome / Edge — type below to hear voice replies!');
-          } else {
-            showToast('Voice dictation requires Chrome / Edge. You can type in English, తెలుగు, or हिन्दी!', 'error');
-          }
-          return;
-        }
-        if (isBotListening && speechRec) {
-          const inpEl = document.getElementById('bot-prompt-input');
-          const currentVal = String(botPromptDraft || (inpEl && inpEl.value) || '').trim();
-          isBotListening = false;
-          if (autoSendOnEnd && currentVal) {
-            speechRec._alreadySubmitted = true;
-            try { speechRec.stop(); } catch (e) {}
-            submitDictatedPrompt(currentVal);
+        if (spiciVoiceMode) {
+          if (isBotListening && voiceMediaRecorder && voiceMediaRecorder.state !== 'inactive') {
+            try { voiceMediaRecorder.stop(); } catch {}
             return;
           }
-          try { speechRec.stop(); } catch (e) {}
+          startVoiceModeListening();
+          return;
+        }
+        if (isBotListening && voiceMediaRecorder && voiceMediaRecorder.state !== 'inactive') {
+          isBotListening = false;
+          try { voiceMediaRecorder.stop(); } catch {}
           renderBotView();
           if (window.lucide) window.lucide.createIcons();
-          const refreshed = document.getElementById('bot-prompt-input');
-          if (refreshed && !autoSendOnEnd) {
-            refreshed.value = botPromptDraft;
-            syncBotComposerActionButtons();
-            refreshed.focus();
-          }
+          return;
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+          showToast('Microphone recording is not supported in this browser.', 'error');
           return;
         }
         try {
-          const baseDraft = autoSendOnEnd ? '' : String(botPromptDraft || '').trim();
-          let latestCombined = baseDraft;
-          const rec = new SR();
-          speechRec = rec;
-          rec.lang = spiciVoiceMode ? (voiceModeSessionLang || 'en-IN') : ((state.aiConfig && state.aiConfig.voiceLang) || 'en-IN');
-          rec.interimResults = true;
-          rec.continuous = false;
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const mimeType = (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('audio/webm;codecs=opus'))
+            ? 'audio/webm;codecs=opus'
+            : ((MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('audio/mp4')) ? 'audio/mp4' : '');
+          const rec = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+          voiceMediaStream = stream;
+          voiceMediaRecorder = rec;
+          const chunks = [];
           isBotListening = true;
           renderBotView();
           if (window.lucide) window.lucide.createIcons();
 
-          rec.onresult = (event) => {
-            if (rec._ignoreEnd) return;
-            voiceNoSpeechRetries = 0;
-            let finalPart = '';
-            let interimPart = '';
-            for (let i = 0; i < event.results.length; i++) {
-              const piece = event.results[i][0] ? event.results[i][0].transcript : '';
-              if (event.results[i].isFinal) finalPart += piece;
-              else interimPart += piece;
+          const maxTimer = setTimeout(() => {
+            if (rec.state !== 'inactive') {
+              try { rec.stop(); } catch {}
             }
-            let spoken = (finalPart + ' ' + interimPart).replace(/\s+/g, ' ').trim();
-            if (spoken && state.spiciSettings && state.spiciSettings.behavior && state.spiciSettings.behavior.dictationRefinement) {
-              spoken = spoken.charAt(0).toUpperCase() + spoken.slice(1);
-            }
-            const combined = baseDraft
-              ? (spoken ? `${baseDraft} ${spoken}` : baseDraft)
-              : spoken;
-            latestCombined = combined;
-            voiceLiveTranscript = spoken;
-            botPromptDraft = combined;
-            const liveSub = document.getElementById('spici-voice-live-subtitle');
-            if (liveSub) liveSub.textContent = spoken || 'Listening...';
-            const inp = document.getElementById('bot-prompt-input');
-            if (inp) {
-              inp.value = combined;
-              syncBotComposerActionButtons();
-            }
-          };
-          rec.onerror = (ev) => {
-            if (rec._ignoreEnd) return;
+          }, 15000);
+
+          rec.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
+          rec.onstop = async () => {
+            clearTimeout(maxTimer);
             isBotListening = false;
-            if (ev && ev.error === 'no-speech' && spiciVoiceMode && !isVoiceModeMuted && !isBotSpeaking && !isBotThinking && voiceNoSpeechRetries < 3) {
-              voiceNoSpeechRetries++;
-              rec._ignoreEnd = true;
-              renderBotView();
-              if (window.lucide) window.lucide.createIcons();
-              setTimeout(() => {
-                if (spiciVoiceMode && !isVoiceModeMuted && !isBotListening && !isBotSpeaking && !isBotThinking) {
-                  toggleBotVoice(true);
+            try { stream.getTracks().forEach((tr) => tr.stop()); } catch {}
+            voiceMediaStream = null;
+            voiceMediaRecorder = null;
+            renderBotView();
+            if (window.lucide) window.lucide.createIcons();
+            if (!chunks.length) return;
+            const actualMime = rec.mimeType || mimeType || 'audio/webm';
+            const audioBlob = new Blob(chunks, { type: actualMime });
+            if (audioBlob.size < 600) return;
+            showToast('Transcribing...');
+            try {
+              const fd = new FormData();
+              const ext = actualMime.includes('mp4') ? 'm4a' : actualMime.includes('aac') ? 'aac' : 'webm';
+              fd.append('audio', audioBlob, `dictate.${ext}`);
+              const resp = await fetch('/api/ai/transcribe', { method: 'POST', credentials: 'same-origin', body: fd });
+              const data = await resp.json().catch(() => ({}));
+              if (resp.ok && data && data.text) {
+                const spoken = String(data.text).trim();
+                const baseDraft = autoSendOnEnd ? '' : String(botPromptDraft || '').trim();
+                const combined = baseDraft ? `${baseDraft} ${spoken}` : spoken;
+                botPromptDraft = combined;
+                if (autoSendOnEnd) {
+                  submitDictatedPrompt(combined);
+                } else {
+                  const inp = document.getElementById('bot-prompt-input');
+                  if (inp) {
+                    inp.value = combined;
+                    syncBotComposerActionButtons();
+                    inp.focus();
+                  }
                 }
-              }, 250);
-              return;
-            }
-            if (ev && (ev.error === 'aborted' || ev.error === 'no-speech')) {
-              renderBotView();
-              if (window.lucide) window.lucide.createIcons();
-              return;
-            }
-            if (ev && ev.error === 'language-not-supported') {
-              showToast(`Voice recognition for ${rec.lang} is unavailable in this browser.`, 'error');
-            } else {
-              showToast('Could not capture voice — check microphone permission.', 'error');
-            }
-            renderBotView();
-            if (window.lucide) window.lucide.createIcons();
-          };
-          rec.onend = () => {
-            if (rec._ignoreEnd || rec._alreadySubmitted) return;
-            isBotListening = false;
-            const inp = document.getElementById('bot-prompt-input');
-            const val = (latestCombined || (inp ? inp.value : botPromptDraft) || '').trim();
-            if (autoSendOnEnd && val) {
-              rec._alreadySubmitted = true;
-              submitDictatedPrompt(val);
-              return;
-            }
-            if (val) botPromptDraft = val;
-            renderBotView();
-            if (window.lucide) window.lucide.createIcons();
-            const refreshedInp = document.getElementById('bot-prompt-input');
-            if (refreshedInp && !autoSendOnEnd) {
-              refreshedInp.value = botPromptDraft;
-              syncBotComposerActionButtons();
-              refreshedInp.focus();
-              try {
-                const len = refreshedInp.value.length;
-                refreshedInp.setSelectionRange(len, len);
-              } catch {}
+              } else {
+                showToast(data.error || 'Could not transcribe audio.', 'error');
+              }
+            } catch {
+              showToast('Could not transcribe audio.', 'error');
             }
           };
           rec.start();
-        } catch (e) {
+        } catch {
           isBotListening = false;
           renderBotView();
           if (window.lucide) window.lucide.createIcons();
-          showToast('Voice recognition could not start.', 'error');
+          showToast('Could not capture voice — check microphone permission.', 'error');
         }
       }
 
@@ -6287,7 +6271,7 @@
               ${renderAvatarHTML(user, 'h-11 w-11 text-xs')}
               <div class="min-w-0 flex-1">
                 <div class="flex items-center justify-between gap-1.5">
-                  <p class="flex items-center gap-1 truncate text-xs font-bold text-white">${esc(user.name)} ${renderUserBadgeHTML(user, true)}</p>
+                  <p class="flex items-center gap-1 text-xs font-bold text-white"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(user.name)}</span> ${renderUserBadgeHTML(user, true)}</p>
                   ${timeLabel ? `<span class="shrink-0 text-[10px] text-slate-400">${esc(timeLabel)}</span>` : ''}
                 </div>
                 <p class="truncate text-[11px] font-semibold text-cyan-300">@${esc(user.username)}</p>
@@ -6348,7 +6332,7 @@
                     <button type="button" data-open-member="${esc(activePartner.id)}" class="flex items-center gap-2.5 min-w-0 text-left">
                       ${renderAvatarHTML(activePartner, 'h-9 w-9 text-xs')}
                       <div class="min-w-0">
-                        <p class="flex items-center gap-1 truncate text-xs font-bold text-white hover:text-amber-300">${esc(activePartner.name)} ${renderUserBadgeHTML(activePartner, true)}</p>
+                        <p class="flex items-center gap-1 text-xs font-bold text-white hover:text-amber-300"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(activePartner.name)}</span> ${renderUserBadgeHTML(activePartner, true)}</p>
                         <p class="truncate text-[11px] text-cyan-300">@${esc(activePartner.username)}</p>
                       </div>
                     </button>
@@ -7309,18 +7293,33 @@
           return;
         }
 
+        const toggleQuizBtn = t.closest('[data-toggle-daily-quiz]');
+        if (toggleQuizBtn) {
+          dailyPollExpanded = !dailyPollExpanded;
+          renderFeed();
+          if (window.lucide) window.lucide.createIcons();
+          return;
+        }
+
         const publishBotBtn = t.closest('[data-publish-bot-msg]');
         if (publishBotBtn) {
           const me = requireAuth("publish to Today's Feed"); if (!me) return;
           const idx = Number(publishBotBtn.dataset.publishBotMsg);
           const m = (state.botMessages || [])[idx];
           if (!m || !m.text) return;
-        const cleanBody = String(m.text).replace(/^Namaste🙏?\s+/i, '').trim();
+          const cleanBody = String(m.text).replace(/^Namaste🙏?\s+/i, '').trim();
           const postText = `${cleanBody}\n\n— via Spici AI`;
+          const targetRealm = m.suggestedRealm
+            ? (m.suggestedRealm === 'science' ? 'science' : 'spirituality')
+            : (/\b(science|neuroscience|physics|quantum|cosmos|brain|neuron|habit|relativity|entropy|biology|chemistry)\b/i.test(cleanBody) ? 'science' : 'spirituality');
+          const targetTopic = m.suggestedTopic || (targetRealm === 'science' ? 'Science' : 'Spirituality');
+          const targetCat = targetRealm === 'science' ? 'Science' : 'Spirituality';
           spiciApi('/api/posts', {
             method: 'POST',
             body: {
-              category: 'Spirituality',
+              category: targetCat,
+              realm: targetRealm,
+              topic: targetTopic,
               mood: 'Inspired',
               text: postText,
               plainSummary: cleanBody.slice(0, 140),
@@ -7328,9 +7327,11 @@
             }
           }).then((data) => {
             if (data && data.state) applyServerSnapshot(data.state);
+            state.activeRealm = targetCat;
+            state.activeTopicFilter = targetTopic;
             saveState();
             renderAll();
-            showToast("Published to Today's Live Feed!");
+            showToast(`Published to ${targetCat} (${targetTopic})!`);
           }).catch((err) => showToast(err.message || 'Could not publish post.', 'error'));
           return;
         }
@@ -9188,7 +9189,9 @@
                 if (target) {
                   target.statusText = '';
                   target.text = payload.reply;
-                  target.sources = payload.sources || [];
+                  target.sources = [];
+                  target.suggestedRealm = payload.suggestedRealm || 'spirituality';
+                  target.suggestedTopic = payload.suggestedTopic || 'Spirituality';
                   target.steps = payload.steps || [];
                   target.actionsTaken = payload.actionsTaken || [];
                   target.documents = payload.documents || [];

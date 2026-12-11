@@ -386,6 +386,9 @@ ensureColumn('users', 'referred_by', "TEXT DEFAULT ''");
 ensureColumn('users', 'invite_count', 'INTEGER DEFAULT 0');
 ensureColumn('users', 'is_founding', 'INTEGER DEFAULT 0');
 ensureColumn('posts', 'topic', "TEXT DEFAULT ''");
+ensureColumn('posts', 'realm', "TEXT DEFAULT 'spirituality'");
+db.exec("UPDATE posts SET realm = 'science', category = 'Science' WHERE LOWER(TRIM(COALESCE(topic, ''))) IN ('science', 'neuroscience', 'physics', 'cosmos', 'habits') OR (TRIM(COALESCE(topic, '')) = '' AND LOWER(COALESCE(category, '')) LIKE '%science%')");
+db.exec("UPDATE posts SET realm = 'spirituality', category = 'Spirituality' WHERE LOWER(TRIM(COALESCE(topic, ''))) IN ('spirituality', 'meditation', 'philosophy', 'consciousness') OR (TRIM(COALESCE(topic, '')) = '' AND LOWER(COALESCE(category, '')) NOT LIKE '%science%')");
 ensureColumn('users', 'verified', 'INTEGER DEFAULT 1');
 ensureColumn('users', 'following_json', "TEXT DEFAULT '[]'");
 ensureColumn('users', 'followers_json', "TEXT DEFAULT '[]'");
@@ -719,6 +722,7 @@ const sqliteApi = {
       id: p.id,
       authorId: p.author_id,
       category: p.category,
+      realm: (p.realm || (String(p.category || '').toLowerCase().includes('science') ? 'science' : 'spirituality')).toLowerCase(),
       mood: p.mood,
       topic: p.topic || '',
       text: p.text,
@@ -957,12 +961,13 @@ const sqliteApi = {
 
   createPost(p) {
     db.prepare(`
-      INSERT INTO posts (id, author_id, category, mood, topic, text, image, source_url, plain_summary, edited, date_key, created_at_label, reactions_json, saved_by_json, comments_json, created_ts)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, '[]', '[]', ?)
+      INSERT INTO posts (id, author_id, category, realm, mood, topic, text, image, source_url, plain_summary, edited, date_key, created_at_label, reactions_json, saved_by_json, comments_json, created_ts)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, '[]', '[]', ?)
     `).run(
       p.id,
       p.authorId,
       p.category || 'Spirituality',
+      (p.realm || (String(p.category || '').toLowerCase().includes('science') ? 'science' : 'spirituality')).toLowerCase(),
       p.mood || 'Peaceful',
       String(p.topic || '').slice(0, 32),
       p.text,
@@ -1401,10 +1406,11 @@ const sqliteApi = {
     const existing = db.prepare('SELECT created_ts FROM agent_sessions WHERE id = ? AND user_id = ?').get(id, userId);
     const now = Date.now();
     const createdTs = existing ? existing.created_ts : now;
+    const cappedMessages = Array.isArray(messages) ? messages.slice(-20) : [];
     db.prepare(`
       INSERT OR REPLACE INTO agent_sessions (id, user_id, title, messages_json, model_mode, updated_label, created_ts, updated_ts)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, userId, title || 'New Chat', JSON.stringify(messages || []), modelMode, updatedLabel, createdTs, now);
+    `).run(id, userId, title || 'New Chat', JSON.stringify(cappedMessages), modelMode, updatedLabel, createdTs, now);
     return this.getAgentSession(id, userId);
   },
   deleteAgentSession(sessionId, userId) {

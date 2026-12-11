@@ -1,4 +1,4 @@
-const SW_CACHE_VERSION = 'spici-cache-white1';
+const SW_CACHE_VERSION = 'spici-cache-v6';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -16,5 +16,19 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.pathname.startsWith('/api/')) return;
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(event.request)
+        .then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(SW_CACHE_VERSION).then((cache) => cache.put(event.request, copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => caches.match(event.request))
+    );
+    return;
+  }
   event.respondWith(fetch(event.request));
 });
