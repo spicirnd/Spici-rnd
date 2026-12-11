@@ -2497,7 +2497,7 @@
         ctx.stroke();
         ctx.fillStyle = '#94A3B8';
         ctx.font = '600 26px Inter, system-ui, sans-serif';
-        ctx.fillText('SPICI • spicirnd.onrender.com', 96, 1268);
+        ctx.fillText(`SPICI • ${window.location.origin}`, 96, 1268);
 
         const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
         if (!blob) return;
