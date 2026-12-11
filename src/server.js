@@ -44,8 +44,28 @@ if (db.isCloud && db.pool) {
     createTableIfMissing: true
   });
 }
-// Zero-DB health endpoint for cron-job.org / Render keep-alive
+// Zero-DB health endpoint for cron-job.org / keep-alive
 app.get('/api/health', (req, res) => res.status(200).json({ ok: true }));
+
+let dbInitPromise = null;
+function ensureDbReady() {
+  if (!dbInitPromise) {
+    dbInitPromise = db.init().catch((err) => {
+      dbInitPromise = null;
+      throw err;
+    });
+  }
+  return dbInitPromise;
+}
+
+app.use(async (req, res, next) => {
+  try {
+    await ensureDbReady();
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
 
 app.use(session(sessionConfig));
 
@@ -54,7 +74,9 @@ app.use('/api/auth', authRoutes);
 app.use('/api', apiRoutes);
 
 // ── Static Site, Uploads (Disk + DB Fallback w/ HTTP Range Streaming) & Flags ─
-const uploadsDir = path.join(__dirname, '..', 'uploads');
+const uploadsDir = process.env.VERCEL
+  ? path.join('/tmp', 'spici-uploads')
+  : path.join(__dirname, '..', 'uploads');
 fs.mkdirSync(uploadsDir, { recursive: true });
 if (r2.isConfigured()) {
   r2.clearLocalUploadsCache(uploadsDir);
@@ -221,7 +243,7 @@ app.get('*', (req, res) => {
 
 // ── Start Server ────────────────────────────────────────────────────────────
 async function startServer() {
-  await db.init();
+  await ensureDbReady();
   routines.startScheduler(30000);
   const server = app.listen(PORT, () => {
     console.log('');
@@ -244,7 +266,11 @@ async function startServer() {
   });
 }
 
-startServer().catch((err) => {
-  console.error('Fatal server startup error:', err);
-  process.exit(1);
-});
+if (!process.env.VERCEL) {
+  startServer().catch((err) => {
+    console.error('Fatal server startup error:', err);
+    process.exit(1);
+  });
+}
+
+module.exports = app;

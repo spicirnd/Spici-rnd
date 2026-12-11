@@ -11566,28 +11566,14 @@
       updateMidnightCountdown();
       setInterval(updateMidnightCountdown, 60000);
 
-      if (typeof window.EventSource === 'function') {
-        sseSource = new EventSource('/api/events');
-        sseSource.onmessage = (evt) => {
-          try {
-            const payload = JSON.parse(evt.data || '{}');
-            if (payload.type === 'connected' || payload.type === 'presence') {
-              const countEl = document.getElementById('feed-presence-count');
-              if (countEl && payload.count !== undefined) {
-                countEl.textContent = String(Math.max(1, Number(payload.count || 1)));
-              }
-              return;
-            }
-            if (payload.event === 'routine_completed' && payload.title) {
-              showToast(`Routine "${payload.title}" completed!`);
-            } else if (payload.event === 'approval_required' && payload.title) {
-              showToast(`Approval needed: ${payload.title}`);
-            }
-          } catch (e) {}
-          clearTimeout(sseSyncTimer);
-          sseSyncTimer = setTimeout(() => {
-            syncFromBackend({ fromRealtime: true });
-          }, 120);
-        };
-      }
+      const pollUpdates = () => {
+        if (document.visibilityState !== 'visible') return;
+        syncFromBackend({ fromRealtime: true });
+      };
+      sseSyncTimer = setInterval(pollUpdates, 8000);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          syncFromBackend({ fromRealtime: true });
+        }
+      });
     })();

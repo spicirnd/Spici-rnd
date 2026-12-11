@@ -229,7 +229,7 @@ let schedulerTimer = null;
 let ticking = false;
 
 function startScheduler(pollMs = 30000) {
-  if (schedulerTimer) return;
+  if (process.env.VERCEL || schedulerTimer) return;
   schedulerTimer = setInterval(async () => {
     if (ticking) return;
     ticking = true;

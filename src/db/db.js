@@ -4,7 +4,14 @@ if (DATABASE_URL) {
   module.exports = require('./db-pg').createPgDb(DATABASE_URL);
 } else {
   console.log('[Spici DB] No DATABASE_URL -> Connected to SQLite');
-const Database = require('better-sqlite3');
+let Database;
+try {
+  Database = require('better-sqlite3');
+} catch (err) {
+  throw new Error(
+    `SQLite fallback requires "better-sqlite3" when DATABASE_URL is not set. Install it locally or set DATABASE_URL. (${err.message})`
+  );
+}
 const bcrypt = require('bcryptjs');
 const fs = require('fs');
 const path = require('path');

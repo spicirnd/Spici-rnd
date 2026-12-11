@@ -152,7 +152,7 @@ function normalizePgConfig(rawConnectionString) {
       password: decodeSafe(parsedUrl.password || '') || undefined,
       database: decodeSafe(parsedUrl.pathname.replace(/^\/+/, '')) || 'neondb',
       ssl: { rejectUnauthorized: false },
-      max: 10,
+      max: process.env.VERCEL ? 3 : 10,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 10000
     }
@@ -583,7 +583,7 @@ function createPgDb(connectionString) {
 
     await cleanupExpiredRows();
     await cleanupDemoUsers();
-    if (!cleanupTimer) {
+    if (!process.env.VERCEL && !cleanupTimer) {
       cleanupTimer = setInterval(() => {
         cleanupExpiredRows().catch((err) => console.warn('[Spici DB] Scheduled cleanup failed:', err.message));
       }, 24 * 60 * 60 * 1000);

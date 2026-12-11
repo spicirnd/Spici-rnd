@@ -13,7 +13,6 @@
     "@langchain/google-genai": "^2.3.8",
     "@langchain/langgraph": "^1.7.7",
     "bcryptjs": "^2.4.3",
-    "better-sqlite3": "^11.6.0",
     "compression": "^1.7.4",
     "connect-pg-simple": "^10.0.0",
     "dotenv": "^18.0.10",
