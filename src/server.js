@@ -199,7 +199,7 @@ app.get('/qa/:id', sendPostOgHtml);
 app.get('/post/:id', sendPostOgHtml);
 app.get('/@:username', sendProfileOgHtml);
 app.get('/u/:username', sendProfileOgHtml);
-app.get(['/explore', '/messages', '/messages/:username'], (req, res) => {
+app.get(['/explore', '/notifications', '/messages', '/messages/:username'], (req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   return res.send(renderDynamicOgHtml({}));
 });

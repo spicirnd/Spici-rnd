@@ -860,6 +860,7 @@
       function computeNavPath(snap) {
         if (!snap || snap.mode === 'website') return '/';
         if (snap.appTab === 'explore') return '/explore';
+        if (snap.appTab === 'notifications') return '/notifications';
         if (snap.appTab === 'dashboard') {
           const u = snap.viewingProfileId ? getUserById(snap.viewingProfileId) : getCurrentUser();
           if (u && u.username) return '/@' + encodeURIComponent(u.username);
@@ -1075,6 +1076,7 @@
         else if (/^\/post\/[^/]+/i.test(h)) h = '#/post/' + h.slice(6);
         else if (/^\/reel\/[^/]+/i.test(h)) h = '#/reel/' + h.slice(6);
         else if (/^\/explore\/?$/i.test(h)) h = '#/explore';
+        else if (/^\/notifications\/?$/i.test(h)) h = '#/notifications';
         else if (/^\/messages(\/.*)?$/i.test(h)) h = '#' + h;
 
         if (!h && window.location.search) {
@@ -1195,6 +1197,10 @@
             state.mode = 'app';
             state.appViewState = 'workspace';
             state.appTab = 'search';
+          } else if (resolvedHash === '#/notifications') {
+            state.mode = 'app';
+            state.appViewState = 'workspace';
+            state.appTab = 'notifications';
           } else if (resolvedHash && (resolvedHash.startsWith('#/messages') || resolvedHash.startsWith('#messages'))) {
             const uname = decodeURIComponent(resolvedHash.replace(/^#\/?messages\/?/, '').trim()).replace(/^@/, '').toLowerCase();
             if (!data.currentUser) {
@@ -1599,11 +1605,14 @@
         const guestQuickBar = document.getElementById('feed-guest-quick-bar');
         if (guestQuickBar) guestQuickBar.classList.toggle('hidden', Boolean(me));
         const myNotifs = me ? state.notifications.filter((n) => n.userId === me.id && !n.read) : [];
-        const badge = document.getElementById('notif-unread-badge');
-        if (badge) {
-          badge.textContent = String(myNotifs.length);
-          badge.classList.toggle('hidden', myNotifs.length === 0);
-        }
+        let dailyUnseen = false;
+        try {
+          dailyUnseen = localStorage.getItem('spici_notif_seen_ist') !== getDateKeyOffset(0);
+        } catch {}
+        const showNotifDot = Boolean(me) && (myNotifs.length > 0 || dailyUnseen);
+        document.querySelectorAll('.notif-unread-dot').forEach((dot) => {
+          dot.classList.toggle('hidden', !showNotifDot);
+        });
 
         // Founder Admin sidebar visibility
         const isFounder = me && me.role === 'founder';
@@ -2553,6 +2562,7 @@
                 localStorage.setItem(SPICI_DAILY_POLL_KEY, JSON.stringify({ dateKey: getTodayISTDateKey(), data }));
               } catch {}
               if (state.appTab === 'feed') renderFeed();
+              if (state.appTab === 'notifications') renderNotificationsView();
             }
           })
           .catch(() => {})
@@ -2574,41 +2584,38 @@
       function buildDailyPollCardHTML() {
         if (!dailyPollState || !dailyPollState.question) {
           return `
-            <div class="surface-subtle rounded-xl border border-cyan-400/20 px-3 py-2 flex items-center justify-between gap-2 text-xs text-slate-300">
-              <span class="truncate"><span class="font-bold text-cyan-300">⚡ Daily Quiz:</span> Loading today's question...</span>
+            <div class="rounded-2xl border border-[#e5e7eb] bg-white px-4 py-3 text-xs text-[#6b7280]">
+              <span class="font-bold text-[#111827]">⚡ Daily Quiz:</span> Loading today's question...
             </div>
           `;
         }
         const voted = Boolean(dailyPollState.userChoice);
         const pctA = Number(dailyPollState.pctA || 0);
         const pctB = Number(dailyPollState.pctB || 0);
-        const isOpen = dailyPollExpanded || voted;
         return `
-          <div class="surface-subtle rounded-xl border border-cyan-400/20 px-3 py-2 space-y-2">
-            <button type="button" data-toggle-daily-quiz="true" class="flex w-full items-center justify-between gap-2 text-left text-xs">
-              <span class="min-w-0 truncate font-medium text-slate-200"><span class="font-bold text-cyan-300">⚡ Daily Quiz:</span> ${esc(dailyPollState.question)}</span>
-              <span class="shrink-0 text-[10px] font-bold text-cyan-300">${voted ? `${Number(dailyPollState.totalVotes || 0)} votes` : (isOpen ? 'Hide' : 'Tap to vote')}</span>
-            </button>
-            ${isOpen ? `
-              <div class="space-y-1.5 pt-1">
-                ${['A', 'B'].map((optKey) => {
-                  const label = optKey === 'A' ? dailyPollState.optionA : dailyPollState.optionB;
-                  const pct = optKey === 'A' ? pctA : pctB;
-                  const isSelected = dailyPollState.userChoice === optKey;
-                  return `
-                    <button type="button" data-vote-daily-poll="${optKey}" class="relative w-full overflow-hidden rounded-xl border ${isSelected ? 'border-cyan-400/60 bg-cyan-400/10' : 'border-white/10 bg-[#05070E] hover:border-white/25'} px-3 py-2 text-left text-xs transition">
-                      ${voted ? `<span class="pointer-events-none absolute inset-y-0 left-0 bg-cyan-400/20 transition-all duration-500" style="width:${pct}%"></span>` : ''}
-                      <span class="relative flex items-center justify-between gap-2">
-                        <span class="font-medium ${isSelected ? 'text-cyan-200 font-bold' : 'text-slate-200'}">${esc(label)}</span>
-                        ${voted ? `<span class="font-bold text-cyan-300">${pct}%</span>` : ''}
-                      </span>
-                    </button>
-                  `;
-                }).join('')}
-              </div>
-              ${voted && dailyPollState.insight ? `
-                <p class="rounded-xl border border-amber-400/20 bg-amber-400/5 px-3 py-2 text-[11px] leading-relaxed text-slate-200">${esc(dailyPollState.insight)}</p>
-              ` : ''}
+          <div class="rounded-2xl border border-[#e5e7eb] bg-white p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <p class="text-sm font-semibold text-[#111827]"><span class="font-bold text-sky-700 mr-1">⚡ Daily Quiz:</span>${esc(dailyPollState.question)}</p>
+              ${voted ? `<span class="shrink-0 text-[11px] font-semibold text-[#6b7280]">${Number(dailyPollState.totalVotes || 0)} votes</span>` : ''}
+            </div>
+            <div class="space-y-2">
+              ${['A', 'B'].map((optKey) => {
+                const label = optKey === 'A' ? dailyPollState.optionA : dailyPollState.optionB;
+                const pct = optKey === 'A' ? pctA : pctB;
+                const isSelected = dailyPollState.userChoice === optKey;
+                return `
+                  <button type="button" data-vote-daily-poll="${optKey}" class="relative w-full min-h-[44px] overflow-hidden rounded-xl border ${isSelected ? 'border-sky-500 bg-sky-50' : 'border-[#e5e7eb] bg-white hover:bg-slate-50'} px-3.5 py-2.5 text-left text-xs transition duration-150">
+                    ${voted ? `<span class="pointer-events-none absolute inset-y-0 left-0 bg-sky-500/15 transition-all duration-500" style="width:${pct}%"></span>` : ''}
+                    <span class="relative flex items-center justify-between gap-2">
+                      <span class="font-medium ${isSelected ? 'text-sky-900 font-bold' : 'text-[#111827]'}">${esc(label)}</span>
+                      ${voted ? `<span class="font-bold text-sky-700">${pct}%</span>` : ''}
+                    </span>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+            ${voted && dailyPollState.insight ? `
+              <p class="rounded-xl border border-[#e5e7eb] bg-slate-50 px-3.5 py-2.5 text-xs leading-relaxed text-[#374151]"><span class="font-bold text-[#111827]">Science × Spirituality:</span> ${esc(dailyPollState.insight)}</p>
             ` : ''}
           </div>
         `;
@@ -2650,16 +2657,7 @@
             `).join('')}
           </div>
         `;
-        const dailyPrompt = getTodaysDailyPrompt();
-        const promptBannerHTML = `
-          <div class="surface-subtle rounded-xl border border-amber-400/20 px-3 py-2 h-11 flex items-center justify-between gap-2">
-            <p class="min-w-0 truncate text-xs font-medium text-slate-100"><span class="text-[10px] font-bold uppercase tracking-wider text-amber-300 mr-1.5">Reflect:</span>${esc(dailyPrompt)}</p>
-            <button type="button" data-share-daily-prompt="true" class="shrink-0 rounded-full bg-amber-400/15 border border-amber-400/35 px-3 py-1 text-[11px] font-bold text-amber-200 hover:bg-amber-400 hover:text-slate-950 transition">Reflect</button>
-          </div>
-        `;
-        if (!dailyPollState && !dailyPollLoading) fetchDailyPoll();
         updateMidnightCountdown();
-        const pollCardHTML = buildDailyPollCardHTML();
         // STRICT SPICI RULE: Feed shows ONLY today's live posts by default. Previous days are viewed on user profiles.
         const posts = state.posts.filter((p) => !p.archived && (p.dateKey || todayKey) === todayKey && matchesRealm(p.category, p) && matchesTopicFilter(p) && isPostVisible(p));
         document.getElementById('feed-post-count').textContent = `${posts.length} today`;
@@ -2680,7 +2678,7 @@
             `).join('')}
           </div>
         `;
-        document.getElementById('feed-posts-list').innerHTML = topicPillsHTML + promptBannerHTML + pollCardHTML + (posts.length
+        document.getElementById('feed-posts-list').innerHTML = topicPillsHTML + (posts.length
           ? posts.map(buildPostCardHTML).join('')
           : (feedLoadingSkeleton
               ? skeletonHTML
@@ -6001,6 +5999,7 @@
           if (state.appTab === 'reels') renderReels(true);
           if (state.appTab === 'dashboard') renderDashboard();
           if (state.appTab === 'messages') renderMessagesView();
+          if (state.appTab === 'notifications') renderNotificationsView();
           if (state.appTab === 'admin') renderAdminPanel();
         }
         const postModal = document.getElementById('post-modal');
@@ -6040,6 +6039,7 @@
           if (state.appTab === 'reels') renderReels(true);
           if (state.appTab === 'dashboard') renderDashboard();
           if (state.appTab === 'messages') renderMessagesView();
+          if (state.appTab === 'notifications') renderNotificationsView();
           if (state.appTab === 'admin') renderAdminPanel();
         }
         if (typeof updateAppDownloadBanner === 'function') updateAppDownloadBanner();
@@ -6124,35 +6124,62 @@
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
 
-      function openNotificationsModal() {
-        const me = requireAuth('view notifications');
-        if (!me) return;
-        const list = state.notifications.filter((n) => n.userId === me.id);
+      function renderNotificationsView() {
+        const container = document.getElementById('notifications-view-content');
+        if (!container) return;
+        const me = getCurrentUser();
+        try { localStorage.setItem('spici_notif_seen_ist', getDateKeyOffset(0)); } catch {}
+        if (!dailyPollState && !dailyPollLoading) fetchDailyPoll();
+        const list = me ? (state.notifications || []).filter((n) => n.userId === me.id).slice(0, 30) : [];
         const hasUnread = list.some((n) => !n.read);
-        list.forEach((n) => { n.read = true; });
-        saveState();
-        renderHeader();
-        if (hasUnread) {
+        if (me && hasUnread) {
+          list.forEach((n) => { n.read = true; });
+          saveState();
           spiciApi('/api/notifications/read', { method: 'POST' })
-            .then((d) => applyServerSnapshot(d.state))
+            .then((d) => { if (d && d.state) applyServerSnapshot(d.state); })
             .catch(() => {});
         }
-        document.getElementById('notifications-list').innerHTML = list.length
-          ? list.map((n) => {
-              const from = getUserById(n.fromId) || { id: '', name: 'Member', username: 'member' };
-              return `
-                <div class="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#05070E] p-3 text-xs">
-                  <div class="min-w-0">
-                    <p class="text-slate-200"><button type="button" data-open-member="${esc(from.id)}" class="font-bold text-white hover:text-amber-300">@${esc(from.username)}</button> ${esc(n.text)}</p>
-                    <p class="text-[10px] text-slate-500">${esc(n.time)}</p>
-                  </div>
-                  ${n.type === 'follow' ? renderFollowButton(from.id, true) : ''}
-                </div>
-              `;
-            }).join('')
-          : `<p class="text-center text-xs text-slate-500 py-6">No notifications yet.</p>`;
-        document.getElementById('notifications-modal').classList.remove('hidden');
-        pushNavHistory();
+        renderHeader();
+
+        const dailyPrompt = getTodaysDailyPrompt();
+        const pollCardHTML = buildDailyPollCardHTML();
+        const activityHTML = !me
+          ? `<div class="rounded-2xl border border-[#e5e7eb] bg-white p-6 text-center text-xs text-[#6b7280]">Sign in to view your likes, comments, follows, and @spici replies.</div>`
+          : (list.length
+              ? list.map((n) => {
+                  const from = getUserById(n.fromId) || { id: '', name: 'Member', username: 'member' };
+                  return `
+                    <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5e7eb] bg-white p-3.5 text-xs transition duration-150 hover:bg-slate-50/70">
+                      <div class="min-w-0 flex-1 space-y-0.5">
+                        <p class="text-[#111827] leading-relaxed"><button type="button" data-open-member="${esc(from.id)}" class="font-bold text-[#111827] hover:underline">@${esc(from.username)}</button> <span class="text-[#374151]">${esc(n.text)}</span></p>
+                        <p class="text-[11px] text-[#6b7280]">${esc(n.time)}</p>
+                      </div>
+                      ${n.type === 'follow' ? renderFollowButton(from.id, true) : ''}
+                    </div>
+                  `;
+                }).join('')
+              : `<div class="rounded-2xl border border-[#e5e7eb] bg-white p-6 text-center text-xs text-[#6b7280]">No activity yet. Likes, comments, follows, and @spici replies will appear here.</div>`);
+
+        container.innerHTML = `
+          <div class="rounded-2xl border border-[#e5e7eb] bg-white p-4 sm:p-5 space-y-4 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="font-display text-base font-bold text-[#111827]">Notifications &amp; Daily Inquiry</h2>
+              <span class="text-[11px] font-medium text-[#6b7280]">${esc(getDateKeyOffset(0))}</span>
+            </div>
+            <div class="rounded-2xl border border-[#e5e7eb] bg-slate-50/60 p-4 flex flex-wrap items-center justify-between gap-3">
+              <div class="min-w-0 flex-1 space-y-1">
+                <p class="text-[11px] font-bold uppercase tracking-wider text-amber-700">Today's Reflection Prompt</p>
+                <p class="text-sm font-medium text-[#111827] leading-snug">${esc(dailyPrompt)}</p>
+              </div>
+              <button type="button" data-share-daily-prompt="true" class="shrink-0 min-h-[40px] rounded-full bg-[#111827] px-4 py-2 text-xs font-bold text-white transition duration-150 hover:opacity-90">Reflect</button>
+            </div>
+            ${pollCardHTML}
+          </div>
+          <div class="space-y-2.5">
+            <h3 class="px-1 text-xs font-bold uppercase tracking-wider text-[#6b7280]">Recent Activity</h3>
+            ${activityHTML}
+          </div>
+        `;
       }
 
       function getRecentChatPartners(me) {
@@ -7285,7 +7312,8 @@
             .then((data) => {
               if (data && data.question) {
                 dailyPollState = data;
-                renderFeed();
+                if (state.appTab === 'notifications') renderNotificationsView();
+                else renderFeed();
                 if (window.lucide) window.lucide.createIcons();
               }
             })
@@ -7296,7 +7324,8 @@
         const toggleQuizBtn = t.closest('[data-toggle-daily-quiz]');
         if (toggleQuizBtn) {
           dailyPollExpanded = !dailyPollExpanded;
-          renderFeed();
+          if (state.appTab === 'notifications') renderNotificationsView();
+          else renderFeed();
           if (window.lucide) window.lucide.createIcons();
           return;
         }
@@ -7784,6 +7813,31 @@
         if (t.closest('#open-edit-profile-btn')) {
           const me = getCurrentUser(); if (!me) return;
           document.getElementById('edit-name').value = me.name || '';
+          const eu = document.getElementById('edit-username');
+          const euHint = document.getElementById('edit-username-hint');
+          if (eu) {
+            eu.value = me.username || '';
+            const COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000;
+            let daysLeft = 0;
+            if (me.username_changed_at) {
+              const rawStr = String(me.username_changed_at).trim();
+              const isoStr = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(rawStr) ? rawStr.replace(' ', 'T') + 'Z' : rawStr;
+              const ts = Date.parse(isoStr);
+              if (Number.isFinite(ts)) {
+                const elapsed = Date.now() - ts;
+                if (elapsed < COOLDOWN_MS) {
+                  daysLeft = Math.max(1, Math.ceil((COOLDOWN_MS - elapsed) / (24 * 60 * 60 * 1000)));
+                }
+              }
+            }
+            if (daysLeft > 0) {
+              eu.disabled = true;
+              if (euHint) euHint.textContent = `You can change your username again in ${daysLeft} day(s).`;
+            } else {
+              eu.disabled = false;
+              if (euHint) euHint.textContent = 'Letters, numbers, underscores (3\u201330 chars). Can be changed once every 14 days.';
+            }
+          }
           document.getElementById('edit-focus').value = me.focus || '';
           document.getElementById('edit-bio').value = me.bio || '';
           const eg = document.getElementById('edit-gender');
@@ -9897,7 +9951,6 @@
         updateAppDownloadBanner();
       });
       on('install-app-confirm-btn', 'click', triggerInstallApp);
-      on('open-notifications-btn', 'click', openNotificationsModal);
       on('open-dms-btn', 'click', () => openMessagesPage(null, false));
       on('header-user-btn', 'click', () => {
         if (getCurrentUser()) { state.viewingProfileId = null; state.mode = 'app'; state.appViewState = 'workspace'; state.appTab = 'dashboard'; state.dashboardTab = 'posts'; saveState(); pushNavHistory(); renderAll(); }
@@ -11358,6 +11411,8 @@
         e.preventDefault();
         const me = getCurrentUser(); if (!me) return;
         const name = document.getElementById('edit-name').value.trim() || me.name;
+        const usernameEl = document.getElementById('edit-username');
+        const username = usernameEl && !usernameEl.disabled ? usernameEl.value.trim().replace(/^@+/, '') : me.username;
         const focus = document.getElementById('edit-focus').value.trim() || me.focus;
         const bio = document.getElementById('edit-bio').value.trim();
         const selPronouns = (document.getElementById('edit-gender')?.value || '').trim();
@@ -11368,8 +11423,12 @@
         const city = (document.getElementById('edit-city')?.value || '').trim();
         const avatarUrl = editPhotoPicker ? editPhotoPicker.getPhoto() : (me.avatarUrl || '');
         try {
-          const data = await spiciApi('/api/auth/profile', { method: 'PUT', body: { name, focus, bio, gender, education, country, city, avatarUrl } });
+          const data = await spiciApi('/api/auth/profile', { method: 'PUT', body: { name, username, focus, bio, gender, education, country, city, avatarUrl } });
           applyServerSnapshot(data.state, data.user);
+          const newUsername = (data.user && data.user.username) || username;
+          if (newUsername && /^\/@[^/]+/i.test(window.location.pathname)) {
+            history.replaceState(captureNavSnapshot(), '', '/@' + encodeURIComponent(newUsername));
+          }
           if (editPhotoPicker) editPhotoPicker.closeMenu();
           saveState(); closeModal('edit-profile-modal'); showToast('Profile updated!'); renderAll();
         } catch (err) { showToast(err.message || 'Could not update profile.', 'error'); }
@@ -11457,7 +11516,7 @@
             return;
           }
           const h = resolveQueryOrHashRoute();
-          if (/^#\/?(post|reel|profile|explore|messages)/i.test(h)) {
+          if (/^#\/?(post|reel|profile|explore|messages|notifications)/i.test(h)) {
             syncFromBackend({ initialHash: h, fromRealtime: true });
           } else if (state.mode === 'app' && (state.viewingProfileId || state.appTab !== 'feed')) {
             state.viewingProfileId = null;

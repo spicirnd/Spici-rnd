@@ -411,6 +411,7 @@
               <button type="button" data-app-tab="search" class="app-nav-btn flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-400 transition hover:bg-white/5 hover:text-white"><i data-lucide="search" class="h-4 w-4"></i> <span>Search</span></button>
               <button type="button" data-app-tab="bot" class="app-nav-btn flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-400 transition hover:bg-white/5 hover:text-white"><span class="flex items-center gap-2.5"><svg viewBox="0 0 64 64" class="h-5 w-5 shrink-0 rounded-md border border-slate-300 bg-white" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#ffffff"/><text x="10" y="45" font-family="Georgia, serif" font-weight="800" font-size="35" fill="#0f172a">S</text><line x1="33" y1="50" x2="49" y2="14" stroke="#0284c7" stroke-width="5" stroke-linecap="round"/><circle cx="52" cy="46" r="4.2" fill="#d97706"/></svg> <span>Agent</span></span></button>
               <button type="button" data-app-tab="messages" class="app-nav-btn flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-400 transition hover:bg-white/5 hover:text-white"><span class="flex items-center gap-3"><i data-lucide="mail" class="h-4 w-4"></i> <span>Messages</span></span><span class="messages-unread-badge hidden rounded-full bg-cyan-400 px-1.5 py-0.5 text-[10px] font-extrabold text-slate-950">0</span></button>
+              <button type="button" data-app-tab="notifications" class="app-nav-btn flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-400 transition hover:bg-white/5 hover:text-white"><span class="flex items-center gap-3"><i data-lucide="bell" class="h-4 w-4"></i> <span>Notifications</span></span><span class="notif-unread-dot hidden h-2 w-2 rounded-full bg-amber-500"></span></button>
               <button type="button" data-app-tab="dashboard" class="app-nav-btn flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-400 transition hover:bg-white/5 hover:text-white"><i data-lucide="user" class="h-4 w-4"></i> <span>Profile</span></button>
               <!-- Founder Moderation Panel Tab -->
               <button type="button" id="sidebar-admin-tab-btn" data-app-tab="admin" class="hidden app-nav-btn flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold text-amber-300 transition hover:bg-amber-400/10">
@@ -485,9 +486,9 @@
                   <i data-lucide="plus" class="h-4 w-4"></i>
                   <span>Create</span>
                 </button>
-                <button type="button" id="open-notifications-btn" title="Notifications &amp; Follow Backs" class="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-[#0B1020] text-slate-200 transition hover:border-amber-400/60">
-                  <i data-lucide="bell" class="h-3.5 w-3.5"></i>
-                  <span id="notif-unread-badge" class="hidden absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-400 px-1 text-[9px] font-extrabold text-slate-950">0</span>
+                <button type="button" id="open-notifications-btn" data-app-tab="notifications" title="Notifications" aria-label="Notifications" class="lg:hidden relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#e5e7eb] bg-white text-[#111827] transition hover:border-amber-400/60">
+                  <i data-lucide="bell" class="h-4 w-4"></i>
+                  <span id="notif-unread-badge" class="notif-unread-dot hidden absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-white"></span>
                 </button>
               </div>
             </div>
@@ -583,6 +584,11 @@
           <!-- APP VIEW 7: MESSAGES -->
           <div id="app-view-messages" class="app-view hidden fade-in">
             <div id="messages-view-content"></div>
+          </div>
+
+          <!-- APP VIEW 7b: NOTIFICATIONS -->
+          <div id="app-view-notifications" class="app-view hidden fade-in space-y-4">
+            <div id="notifications-view-content" class="space-y-4"></div>
           </div>
 
           <!-- APP VIEW 8: FOUNDER MODERATION PANEL -->
@@ -836,6 +842,13 @@
         </div>
 
         <input id="edit-name" type="text" required placeholder="Full Name" class="w-full rounded-xl border border-white/10 bg-[#05070E] px-3.5 py-2 text-sm text-white" />
+        <div class="space-y-1">
+          <div class="relative">
+            <span class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-slate-400">@</span>
+            <input id="edit-username" type="text" maxlength="30" required placeholder="Username" class="w-full rounded-xl border border-white/10 bg-[#05070E] pl-8 pr-3.5 py-2 text-sm text-white disabled:opacity-50 disabled:cursor-not-allowed" />
+          </div>
+          <p id="edit-username-hint" class="text-[11px] text-slate-400">Letters, numbers, underscores (3–30 chars). Can be changed once every 14 days.</p>
+        </div>
         <div class="space-y-1.5">
           <select id="edit-gender" aria-label="Pronouns" class="w-full rounded-xl border border-white/10 bg-[#05070E] px-3.5 py-2 text-sm text-white">
             <option value="">Pronouns</option>

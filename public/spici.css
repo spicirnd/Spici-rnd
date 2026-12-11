@@ -826,3 +826,59 @@
       color: #e2e8f0 !important;
       fill: currentColor !important;
     }
+
+    /* Consistent White UI & Smooth Transitions */
+    #app-shell .surface,
+    #app-view-notifications .surface {
+      background-color: #ffffff;
+      border: 1px solid #e5e7eb;
+      border-radius: 16px;
+      color: #111827;
+    }
+    #app-shell button,
+    #app-shell a,
+    #app-shell .surface {
+      transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, opacity 150ms ease, transform 150ms ease;
+    }
+    #app-shell .app-nav-btn {
+      border-radius: 14px;
+    }
+
+    /* Desktop: Balanced centered feed column (max-width: 640px) */
+    @media (min-width: 1024px) {
+      #app-workspace-grid > section {
+        max-width: 640px;
+        width: 100%;
+        margin-inline: auto;
+      }
+    }
+
+    /* Mobile (max-width: 640px): Smoothness, touch targets & zero horizontal overflow */
+    @media (max-width: 640px) {
+      html,
+      body,
+      #app-shell,
+      #app-workspace,
+      #app-workspace-grid,
+      .app-view {
+        overflow-x: hidden;
+        box-sizing: border-box;
+        -webkit-overflow-scrolling: touch;
+      }
+      #app-shell {
+        padding-bottom: 84px !important;
+      }
+      .app-view {
+        padding-bottom: 84px;
+      }
+      #mobile-app-bar button,
+      #app-shell .app-nav-btn,
+      #feed-open-create-menu-btn,
+      #open-notifications-btn {
+        min-height: 44px;
+      }
+      #feed-auth-quick-actions,
+      #app-view-feed .flex.items-center.justify-between {
+        flex-wrap: wrap;
+      }
+    }

@@ -2092,6 +2092,16 @@ router.post('/users/:id/follow', requireAuth, async (req, res) => {
   }
 });
 
+router.get('/notifications', requireAuth, async (req, res) => {
+  try {
+    const notifications = await db.getNotifications(req.currentUser.uuid, 30);
+    return res.json({ success: true, notifications });
+  } catch (err) {
+    console.error('Get notifications error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to load notifications.' });
+  }
+});
+
 router.post('/notifications/read', requireAuth, async (req, res) => {
   try {
     await db.markNotificationsRead(req.currentUser.uuid);

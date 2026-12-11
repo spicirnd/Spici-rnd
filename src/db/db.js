@@ -385,6 +385,7 @@ ensureColumn('users', 'last_post_date', 'TEXT DEFAULT NULL');
 ensureColumn('users', 'referred_by', "TEXT DEFAULT ''");
 ensureColumn('users', 'invite_count', 'INTEGER DEFAULT 0');
 ensureColumn('users', 'is_founding', 'INTEGER DEFAULT 0');
+ensureColumn('users', 'username_changed_at', 'TIMESTAMP NULL');
 ensureColumn('posts', 'topic', "TEXT DEFAULT ''");
 ensureColumn('posts', 'realm', "TEXT DEFAULT 'spirituality'");
 db.exec("UPDATE posts SET realm = 'science', category = 'Science' WHERE LOWER(TRIM(COALESCE(topic, ''))) IN ('science', 'neuroscience', 'physics', 'cosmos', 'habits') OR (TRIM(COALESCE(topic, '')) = '' AND LOWER(COALESCE(category, '')) LIKE '%science%')");
@@ -521,6 +522,7 @@ function formatUserForClient(row, includePrivate = false) {
   if (includePrivate) {
     obj.email = row.email;
     obj.phone = row.phone || '';
+    obj.username_changed_at = row.username_changed_at || null;
   } else {
     obj.email = '';
   }
@@ -641,14 +643,23 @@ const sqliteApi = {
     return db.prepare('INSERT INTO login_history (user_id, action, ip_address, user_agent) VALUES (?, ?, ?, ?)').run(userId, action || 'login', ip || '', ua || '');
   },
 
-  updateProfile(uuid, { display_name, focus, bio, gender, country, city, education, avatar_url }) {
+  isUsernameTaken(username, excludeId) {
+    return Boolean(db.prepare('SELECT 1 FROM users WHERE LOWER(username) = LOWER(?) AND id != ? LIMIT 1').get(username, excludeId));
+  },
+
+  updateProfile(uuid, { username, display_name, focus, bio, gender, country, city, education, avatar_url }) {
     const existing = this.findByUuid(uuid);
     if (!existing) return null;
+    const usernameChanged = typeof username === 'string' && username.length > 0 && username !== existing.username;
     db.prepare(`
       UPDATE users
-      SET display_name = ?, focus = ?, bio = ?, gender = ?, country = ?, city = ?, education = ?, avatar_url = ?, updated_at = datetime('now')
+      SET username = ?,
+          username_changed_at = CASE WHEN ? THEN CURRENT_TIMESTAMP ELSE username_changed_at END,
+          display_name = ?, focus = ?, bio = ?, gender = ?, country = ?, city = ?, education = ?, avatar_url = ?, updated_at = datetime('now')
       WHERE uuid = ?
     `).run(
+      usernameChanged ? username : existing.username,
+      usernameChanged ? 1 : 0,
       display_name ?? existing.display_name,
       focus ?? existing.focus,
       bio ?? existing.bio,
@@ -1258,6 +1269,20 @@ const sqliteApi = {
   },
 
   // Notifications & DMs
+  getNotifications(userId, limit = 30) {
+    return db.prepare('SELECT * FROM notifications WHERE user_id = ? ORDER BY created_ts DESC LIMIT ?')
+      .all(userId, limit)
+      .map((n) => ({
+        id: n.id,
+        userId: n.user_id,
+        fromId: n.from_id,
+        type: n.type,
+        text: n.text,
+        time: n.time_label,
+        read: Boolean(n.read)
+      }));
+  },
+
   markNotificationsRead(userId) {
     db.prepare('UPDATE notifications SET read = 1 WHERE user_id = ?').run(userId);
   },

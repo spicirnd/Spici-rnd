@@ -49,6 +49,7 @@ function formatUserForClient(row, includePrivate = false) {
   if (includePrivate) {
     obj.email = row.email;
     obj.phone = row.phone || '';
+    obj.username_changed_at = row.username_changed_at || null;
   } else {
     obj.email = '';
   }
@@ -560,6 +561,7 @@ function createPgDb(connectionString) {
       ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by VARCHAR(64) DEFAULT '';
       ALTER TABLE users ADD COLUMN IF NOT EXISTS invite_count INT DEFAULT 0;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS is_founding BOOLEAN DEFAULT FALSE;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS username_changed_at TIMESTAMP NULL;
       ALTER TABLE posts ADD COLUMN IF NOT EXISTS topic VARCHAR(32) DEFAULT '';
       ALTER TABLE posts ADD COLUMN IF NOT EXISTS realm TEXT DEFAULT 'spirituality';
       UPDATE posts SET realm = 'science', category = 'Science' WHERE LOWER(TRIM(COALESCE(topic, ''))) IN ('science', 'neuroscience', 'physics', 'cosmos', 'habits') OR (TRIM(COALESCE(topic, '')) = '' AND LOWER(COALESCE(category, '')) LIKE '%science%');
@@ -744,13 +746,23 @@ function createPgDb(connectionString) {
       );
     },
 
-    async updateProfile(uuid, { display_name, focus, bio, gender, country, city, education, avatar_url }) {
+    async isUsernameTaken(username, excludeId) {
+      const r = await query('SELECT 1 FROM users WHERE LOWER(username) = LOWER($1) AND id != $2 LIMIT 1', [username, excludeId]);
+      return r.rows.length > 0;
+    },
+
+    async updateProfile(uuid, { username, display_name, focus, bio, gender, country, city, education, avatar_url }) {
       const existing = await this.findByUuid(uuid);
       if (!existing) return null;
+      const usernameChanged = typeof username === 'string' && username.length > 0 && username !== existing.username;
       await query(
-        `UPDATE users SET display_name = $1, focus = $2, bio = $3, gender = $4, country = $5, city = $6, education = $7, avatar_url = $8,
-         updated_at = TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE uuid = $9`,
+        `UPDATE users SET username = $1,
+         username_changed_at = CASE WHEN $2 THEN CURRENT_TIMESTAMP ELSE username_changed_at END,
+         display_name = $3, focus = $4, bio = $5, gender = $6, country = $7, city = $8, education = $9, avatar_url = $10,
+         updated_at = TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE uuid = $11`,
         [
+          usernameChanged ? username : existing.username,
+          usernameChanged,
           display_name ?? existing.display_name,
           focus ?? existing.focus,
           bio ?? existing.bio,
@@ -1536,6 +1548,19 @@ function createPgDb(connectionString) {
       const next = comments.filter((c) => c && c.id !== commentId);
       await query('UPDATE highlights SET comments_json = $1 WHERE id = $2', [JSON.stringify(next), highlightId]);
       return { status: 'ok', comments: next };
+    },
+
+    async getNotifications(userId, limit = 30) {
+      const r = await query('SELECT * FROM notifications WHERE user_id = $1 ORDER BY created_ts DESC LIMIT $2', [userId, limit]);
+      return r.rows.map((n) => ({
+        id: n.id,
+        userId: n.user_id,
+        fromId: n.from_id,
+        type: n.type,
+        text: n.text,
+        time: n.time_label,
+        read: Boolean(n.read)
+      }));
     },
 
     async markNotificationsRead(userId) {

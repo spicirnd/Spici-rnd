@@ -768,7 +768,51 @@ router.put('/profile', async (req, res) => {
     if (!req.session || !req.session.userUuid) {
       return res.status(401).json({ success: false, error: 'Please login first.' });
     }
+    const existing = await db.findByUuid(req.session.userUuid);
+    if (!existing) {
+      return res.status(404).json({ success: false, error: 'User not found.' });
+    }
+
+    let nextUsername;
+    if (req.body.username !== undefined) {
+      const cleanUsername = String(req.body.username).trim().replace(/^@+/, '');
+      if (cleanUsername !== existing.username) {
+        if (!/^[a-zA-Z0-9_]{3,30}$/.test(cleanUsername)) {
+          return res.status(400).json({
+            success: false,
+            error: 'Username must be 3-30 characters and contain only letters, numbers, and underscores.'
+          });
+        }
+        const COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000;
+        if (existing.username_changed_at) {
+          const rawVal = existing.username_changed_at;
+          const rawTs = rawVal instanceof Date
+            ? rawVal.getTime()
+            : Date.parse(
+                /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(String(rawVal).trim())
+                  ? String(rawVal).trim().replace(' ', 'T') + 'Z'
+                  : String(rawVal).trim()
+              );
+          if (Number.isFinite(rawTs)) {
+            const elapsed = Date.now() - rawTs;
+            if (elapsed < COOLDOWN_MS) {
+              const daysLeft = Math.max(1, Math.ceil((COOLDOWN_MS - elapsed) / (24 * 60 * 60 * 1000)));
+              return res.status(400).json({
+                success: false,
+                error: `You can change your username once every 14 days. Try again in ${daysLeft} day(s).`
+              });
+            }
+          }
+        }
+        if (await db.isUsernameTaken(cleanUsername, existing.id)) {
+          return res.status(409).json({ success: false, error: 'That username is already taken.' });
+        }
+        nextUsername = cleanUsername;
+      }
+    }
+
     const updated = await db.updateProfile(req.session.userUuid, {
+      username: nextUsername,
       display_name: req.body.name !== undefined ? String(req.body.name).trim() : req.body.display_name,
       focus: req.body.focus !== undefined ? String(req.body.focus).trim() : undefined,
       bio: req.body.bio !== undefined ? String(req.body.bio).trim() : undefined,
