@@ -255,6 +255,10 @@ const sttUpload = require('multer')({
   storage: require('multer').memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 }
 });
+const dictateUpload = require('multer')({
+  storage: require('multer').memoryStorage(),
+  limits: { fileSize: 4 * 1024 * 1024 }
+});
 
 function detectTranscriptScriptLang(txt) {
   const s = String(txt || '');
@@ -405,49 +409,146 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
   }
 });
 
-router.post('/ai/transcribe', sttUpload.single('audio'), async (req, res) => {
+router.post('/ai/live-token', async (req, res) => {
+  if (req.session && req.session.userUuid) {
+    req.currentUser = { uuid: req.session.userUuid };
+    if (!checkDailyVoiceQuota(req, res)) return;
+  } else if (!checkGuestAgentRateLimit(req, res)) {
+    return;
+  }
+
+  try {
+    const geminiKey = String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+    if (!geminiKey) {
+      console.error('Gemini Live token error: GEMINI_API_KEY is not configured.');
+      return res.status(503).json({ error: 'Spici AI is temporarily unavailable. Please try again later.' });
+    }
+
+    const baseUrl = String(process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
+    const primaryModel = String(process.env.GEMINI_LIVE_MODEL || 'models/gemini-4-live').trim();
+    const modelsToTry = primaryModel === 'models/gemini-3.8-live'
+      ? ['models/gemini-3.8-live']
+      : [primaryModel, 'models/gemini-3.8-live'];
+
+    const nowMs = Date.now();
+    const expireTime = new Date(nowMs + 30 * 60 * 1000).toISOString();
+    const newSessionExpireTime = new Date(nowMs + 2 * 60 * 1000).toISOString();
+    const systemText = [
+      'You are Spici AI, a calm, insightful Spirituality and Science companion.',
+      'Automatically detect the user\'s spoken language and respond in that exact language and native script (Telugu script తెలుగు, Hindi Devanagari हिन्दी, English, etc.).',
+      'Answer in 2-3 natural spoken sentences with zero markdown.',
+      'Never reveal third-party APIs, providers, or model names; always identify only as Spici AI.'
+    ].join(' ');
+
+    let lastProviderError = null;
+    for (let i = 0; i < modelsToTry.length; i++) {
+      const model = modelsToTry[i];
+      const resp = await fetch(
+        `${baseUrl}/v1beta/auth_tokens?key=${encodeURIComponent(geminiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            uses: 1,
+            expireTime,
+            newSessionExpireTime,
+            bidiGenerateContentSetup: {
+              model,
+              generationConfig: {
+                responseModalities: ['AUDIO'],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: {
+                      voiceName: 'Aoede'
+                    }
+                  }
+                }
+              },
+              inputAudioTranscription: {},
+              outputAudioTranscription: {},
+              systemInstruction: {
+                parts: [{ text: systemText }]
+              }
+            }
+          })
+        }
+      );
+
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data && data.name) {
+        return res.json({ success: true, token: data.name, model });
+      }
+
+      const errMsg = data?.error?.message || `Live token status ${resp.status}`;
+      lastProviderError = { status: resp.status, message: errMsg };
+      console.error(`Gemini Live token error (${model}):`, resp.status, data?.error || data);
+
+      const isUnsupported = resp.status === 404 || (resp.status === 400 && /model|not found|unsupported/i.test(errMsg));
+      if (isUnsupported && i + 1 < modelsToTry.length) {
+        continue;
+      }
+      break;
+    }
+
+    const errOut = getSpiciAiErrorResponse(lastProviderError);
+    return res.status(errOut.status).json({ error: errOut.error });
+  } catch (err) {
+    console.error('Gemini Live token error:', err);
+    const errOut = getSpiciAiErrorResponse(err);
+    return res.status(errOut.status).json({ error: errOut.error });
+  }
+});
+
+router.post('/ai/transcribe', dictateUpload.single('audio'), async (req, res) => {
   try {
     const file = req.file;
     if (!file || !file.buffer || !file.buffer.length) {
       return res.status(400).json({ success: false, error: 'Audio file is required.' });
     }
     let lastProviderError = null;
-    const mime = String(file.mimetype || 'audio/webm').split(';')[0].trim().toLowerCase() || 'audio/webm';
+    const cleanMime = String(file.mimetype || 'audio/webm').split(';')[0].trim().toLowerCase() || 'audio/webm';
     const geminiKey = String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
     if (geminiKey) {
       const b64 = file.buffer.toString('base64');
       const baseUrl = String(process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
-      const geminiModel = String(process.env.GEMINI_VOICE_MODEL || 'gemini-2.5-flash').trim();
-      const resp = await fetch(
-        `${baseUrl}/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{
-              parts: [
-                { text: 'Transcribe the exact spoken words in their native script: Telugu script (తెలుగు) for Telugu, Hindi Devanagari (हिन्दी) for Hindi, or English for English. NEVER Romanize Telugu or Hindi. Output ONLY the transcription.' },
-                { inlineData: { mimeType: mime, data: b64 } }
-              ]
-            }],
-            generationConfig: { temperature: 0.1 }
-          })
+      const primaryTranscribeModel = String(process.env.GEMINI_TRANSCRIBE_MODEL || 'gemini-transcribe-1').trim();
+      const transcribeModels = primaryTranscribeModel === 'gemini-2.5-flash'
+        ? ['gemini-2.5-flash']
+        : [primaryTranscribeModel, 'gemini-2.5-flash'];
+
+      for (let i = 0; i < transcribeModels.length; i++) {
+        const geminiModel = transcribeModels[i];
+        const resp = await fetch(
+          `${baseUrl}/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{
+                parts: [
+                  { text: 'Transcribe the exact spoken words verbatim in their native script: Telugu script (తెలుగు) for Telugu, Hindi Devanagari (हिन्दी) for Hindi, or English for English. NEVER Romanize Telugu or Hindi. Output ONLY the transcription.' },
+                  { inlineData: { mimeType: cleanMime, data: b64 } }
+                ]
+              }],
+              generationConfig: { temperature: 0.1 }
+            })
+          }
+        );
+        const data = await resp.json().catch(() => ({}));
+        const text = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+        if (resp.ok && text) {
+          return res.json({ success: true, text, lang: detectTranscriptScriptLang(text) });
         }
-      );
-      const data = await resp.json().catch(() => ({}));
-      const text = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
-      if (resp.ok && text) {
-        return res.json({ success: true, text, lang: detectTranscriptScriptLang(text) });
+        lastProviderError = { status: resp.status, message: data?.error?.message || `STT primary status ${resp.status}` };
+        console.error(`STT provider error (${geminiModel}):`, resp.status, data?.error || data);
       }
-      lastProviderError = { status: resp.status, message: data?.error?.message || `STT primary status ${resp.status}` };
-      console.error('STT primary provider error:', resp.status, data?.error || data);
     }
 
     const groqKey = String(process.env.GROQ_API_KEY || '').trim();
     if (groqKey) {
       const form = new FormData();
-      const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
-      form.append('file', new Blob([file.buffer], { type: mime }), `voice.${ext}`);
+      const ext = cleanMime.includes('mp4') ? 'm4a' : cleanMime.includes('ogg') ? 'ogg' : 'webm';
+      form.append('file', new Blob([file.buffer], { type: cleanMime }), `voice.${ext}`);
       form.append('model', 'whisper-large-v3-turbo');
       form.append('prompt', 'Transcribe accurately in native script: Telugu (తెలుగు), Hindi (हिन्दी), or English.');
       const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
@@ -927,8 +1028,29 @@ router.get('/agent/bootstrap', requireAuth, async (req, res) => {
 const AGENT_RATE_WINDOW_MS = 60 * 60 * 1000;
 const AGENT_RATE_MAX = 20;
 const GUEST_AGENT_RATE_MAX = 3;
+const DAILY_TEXT_QUOTA_MAX = 15;
+const DAILY_VOICE_QUOTA_MAX = 3;
 const agentRateBuckets = new Map();
 const guestAgentBuckets = new Map();
+const dailyTextBuckets = new Map();
+const dailyVoiceBuckets = new Map();
+
+function getDailyBucketKey(req) {
+  const actor = (req.currentUser && req.currentUser.uuid) || req.ip || 'guest';
+  const day = new Date().toISOString().slice(0, 10);
+  return `${day}:${actor}`;
+}
+
+function checkDailyVoiceQuota(req, res) {
+  const key = getDailyBucketKey(req);
+  const count = dailyVoiceBuckets.get(key) || 0;
+  if (count >= DAILY_VOICE_QUOTA_MAX) {
+    res.status(429).json({ error: "You've reached today's Spici AI limit. Come back tomorrow!" });
+    return false;
+  }
+  dailyVoiceBuckets.set(key, count + 1);
+  return true;
+}
 
 function checkGuestAgentRateLimit(req, res) {
   const key = req.ip || 'guest';
@@ -946,6 +1068,12 @@ function checkGuestAgentRateLimit(req, res) {
 }
 
 function checkSpiciAgentRateLimit(req, res) {
+  const dailyKey = getDailyBucketKey(req);
+  const dailyCount = dailyTextBuckets.get(dailyKey) || 0;
+  if (dailyCount >= DAILY_TEXT_QUOTA_MAX) {
+    res.status(429).json({ error: "You've reached today's Spici AI limit. Come back tomorrow!" });
+    return false;
+  }
   const key = (req.currentUser && req.currentUser.uuid) || req.ip || 'guest';
   const now = Date.now();
   const cutoff = now - AGENT_RATE_WINDOW_MS;
@@ -957,6 +1085,7 @@ function checkSpiciAgentRateLimit(req, res) {
   }
   recent.push(now);
   agentRateBuckets.set(key, recent);
+  dailyTextBuckets.set(dailyKey, dailyCount + 1);
   return true;
 }
 

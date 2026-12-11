@@ -1274,7 +1274,9 @@
         };
       }
       let pendingBotMedia = null;
-      let speechRec = null;
+      let voiceLiveStatus = 'listening';
+      let liveUserMsgId = null;
+      let liveBotMsgId = null;
       let isBotListening = false;
       let spiciVoiceMode = false;
       let isBotSpeaking = false;
@@ -2533,8 +2535,8 @@
         showToast('Quote Card downloaded & link copied!');
       }
 
-      const SPIRITUALITY_FEED_TOPICS = ['All', 'Spirituality', 'Meditation', 'Philosophy', 'Consciousness'];
-      const SCIENCE_FEED_TOPICS = ['All', 'Science', 'Neuroscience', 'Physics', 'Cosmos', 'Habits'];
+      const SPIRITUALITY_FEED_TOPICS = ['All', 'Meditation', 'Philosophy', 'Consciousness'];
+      const SCIENCE_FEED_TOPICS = ['All', 'Neuroscience', 'Physics', 'Cosmos', 'Habits'];
       function getActiveFeedTopics() {
         return state.activeRealm === 'Science' ? SCIENCE_FEED_TOPICS : SPIRITUALITY_FEED_TOPICS;
       }
@@ -2578,14 +2580,14 @@
         const totalMins = Math.floor(diffMs / 60000);
         const hrs = String(Math.floor(totalMins / 60)).padStart(2, '0');
         const mins = String(totalMins % 60).padStart(2, '0');
-        el.textContent = `Resets in ${hrs}h ${mins}m`;
+        el.textContent = `⏳ ${hrs}h ${mins}m`;
       }
 
       function buildDailyPollCardHTML() {
         if (!dailyPollState || !dailyPollState.question) {
           return `
-            <div class="rounded-2xl border border-[#e5e7eb] bg-white px-4 py-3 text-xs text-[#6b7280]">
-              <span class="font-bold text-[#111827]">⚡ Daily Quiz:</span> Loading today's question...
+            <div style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 14px; color: #111827;" class="px-4 py-3 text-xs">
+              <span class="font-bold text-[#111827]">⚡ Daily Quiz:</span> <span style="color: #6b7280;">Loading today's question...</span>
             </div>
           `;
         }
@@ -2593,10 +2595,10 @@
         const pctA = Number(dailyPollState.pctA || 0);
         const pctB = Number(dailyPollState.pctB || 0);
         return `
-          <div class="rounded-2xl border border-[#e5e7eb] bg-white p-4 space-y-3">
+          <div style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 14px; color: #111827;" class="p-4 space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <p class="text-sm font-semibold text-[#111827]"><span class="font-bold text-sky-700 mr-1">⚡ Daily Quiz:</span>${esc(dailyPollState.question)}</p>
-              ${voted ? `<span class="shrink-0 text-[11px] font-semibold text-[#6b7280]">${Number(dailyPollState.totalVotes || 0)} votes</span>` : ''}
+              ${voted ? `<span style="color: #6b7280;" class="shrink-0 text-[11px] font-semibold">${Number(dailyPollState.totalVotes || 0)} votes</span>` : ''}
             </div>
             <div class="space-y-2">
               ${['A', 'B'].map((optKey) => {
@@ -2645,13 +2647,15 @@
       function renderFeed() {
         const me = getCurrentUser();
         const todayKey = getDateKeyOffset(0);
+        const [todayY, todayM, todayD] = String(todayKey || '').split('-');
+        const todayDisplay = (todayY && todayM && todayD) ? `${todayD}-${todayM}-${todayY}` : todayKey;
         const titleEl = document.getElementById('feed-live-date-title');
-        if (titleEl) titleEl.textContent = `Today's Live Feed (${todayKey})`;
+        if (titleEl) titleEl.textContent = `Live • ${todayDisplay}`;
         document.getElementById('composer-user-badge').textContent = me ? `@${me.username}` : 'Login to post';
         const feedTopics = getActiveFeedTopics();
         const activeTopic = feedTopics.includes(state.activeTopicFilter) ? state.activeTopicFilter : 'All';
         const topicPillsHTML = `
-          <div class="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar" style="padding: 6px 0; align-items: center;">
             ${feedTopics.map((tp) => `
               <button type="button" data-filter-topic="${esc(tp)}" class="shrink-0 rounded-full px-3 py-1 text-[11px] font-bold transition ${activeTopic === tp ? 'bg-amber-400 text-slate-950' : 'border border-white/10 bg-[#0B1020] text-slate-300 hover:border-white/25 hover:text-white'}">${esc(tp)}</button>
             `).join('')}
@@ -4154,13 +4158,6 @@
             return;
           }
 
-          // Stop active SpeechRecognition first so Windows/Chrome audio output isn't ducked or muted
-          if (isBotListening && speechRec) {
-            speechRec._ignoreEnd = true;
-            try { speechRec.stop(); } catch (e) {}
-            isBotListening = false;
-          }
-
           const mySession = ++speechSessionId;
           clearSpeechWatchdog();
           stopTtsAudio();
@@ -4349,7 +4346,13 @@
         clearSpeechWatchdog();
         stopTtsAudio();
         stopVoiceMediaRecorder();
+        if (window.SpiciLiveVoice && window.SpiciLiveVoice.isActive()) {
+          window.SpiciLiveVoice.stop();
+        }
         spiciVoiceMode = false;
+        voiceLiveStatus = 'listening';
+        liveUserMsgId = null;
+        liveBotMsgId = null;
         isBotListening = false;
         isBotSpeaking = false;
         isBotThinking = false;
@@ -4361,155 +4364,112 @@
         voiceModeSessionLang = 'en-IN';
         voiceLiveTranscript = '';
         voiceNoSpeechRetries = 0;
-        if (speechRec) {
-          speechRec._ignoreEnd = true;
-          try { speechRec.abort(); } catch (e) { try { speechRec.stop(); } catch (_) {} }
-        }
         try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
         renderBotView();
         if (window.lucide) window.lucide.createIcons();
       }
 
       async function startVoiceModeListening() {
-        if (!spiciVoiceMode || isBotSpeaking || isBotThinking) return;
-        if (typeof navigator !== 'undefined' && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && typeof MediaRecorder !== 'undefined') {
-          try {
-            stopVoiceMediaRecorder();
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-            if (!spiciVoiceMode) { stream.getTracks().forEach((tr) => tr.stop()); return; }
-            voiceMediaStream = stream;
-            const chunks = [];
-            const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-              ? 'audio/webm;codecs=opus'
-              : (MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : '');
-            const rec = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-            voiceMediaRecorder = rec;
-            isBotListening = true;
-            voiceLiveTranscript = '';
-            renderBotView();
-            if (window.lucide) window.lucide.createIcons();
+        if (!spiciVoiceMode) return;
+        if (window.SpiciLiveVoice && window.SpiciLiveVoice.isActive()) return;
+        startSpiciVoiceMode();
+      }
 
-            let silenceTimer = null;
-            let maxTimer = null;
-            let audioCtx = null;
-            const finishRecording = () => {
-              if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
-              if (maxTimer) { clearTimeout(maxTimer); maxTimer = null; }
-              if (audioCtx) { try { audioCtx.close(); } catch {} audioCtx = null; }
-              if (rec.state !== 'inactive') {
-                try { rec.stop(); } catch {}
-              }
-            };
-
-            try {
-              const AC = window.AudioContext || window.webkitAudioContext;
-              if (AC) {
-                audioCtx = new AC();
-                const src = audioCtx.createMediaStreamSource(stream);
-                const analyser = audioCtx.createAnalyser();
-                analyser.fftSize = 512;
-                src.connect(analyser);
-                const dataArr = new Uint8Array(analyser.frequencyBinCount);
-                let heardSpeech = false;
-                let lastLoudAt = Date.now();
-                const checkLevel = () => {
-                  if (!voiceMediaRecorder || rec.state === 'inactive' || !spiciVoiceMode) return;
-                  analyser.getByteFrequencyData(dataArr);
-                  let sum = 0;
-                  for (let i = 0; i < dataArr.length; i++) sum += dataArr[i];
-                  const avg = sum / dataArr.length;
-                  if (avg > 12) {
-                    heardSpeech = true;
-                    lastLoudAt = Date.now();
-                  } else if (heardSpeech && Date.now() - lastLoudAt > 1100) {
-                    finishRecording();
-                    return;
-                  }
-                  silenceTimer = setTimeout(checkLevel, 180);
-                };
-                silenceTimer = setTimeout(checkLevel, 300);
-              }
-            } catch {}
-
-            maxTimer = setTimeout(finishRecording, 11000);
-            rec.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
-            rec.onstop = async () => {
-              if (silenceTimer) clearTimeout(silenceTimer);
-              if (maxTimer) clearTimeout(maxTimer);
-              if (audioCtx) { try { audioCtx.close(); } catch {} audioCtx = null; }
-              isBotListening = false;
-              try { stream.getTracks().forEach((tr) => tr.stop()); } catch {}
-              voiceMediaStream = null;
-              voiceMediaRecorder = null;
-              if (!spiciVoiceMode || !chunks.length) {
-                renderBotView();
-                if (window.lucide) window.lucide.createIcons();
-                return;
-              }
-              const actualMime = rec.mimeType || mimeType || 'audio/webm';
-              const audioBlob = new Blob(chunks, { type: actualMime });
-              if (audioBlob.size < 800) {
-                if (spiciVoiceMode && !isBotSpeaking && !isBotThinking) toggleBotVoice(true);
-                return;
-              }
-              isBotThinking = true;
-              renderBotView();
-              if (window.lucide) window.lucide.createIcons();
-              try {
-                const fd = new FormData();
-                const ext = actualMime.includes('mp4') ? 'm4a' : actualMime.includes('aac') ? 'aac' : 'webm';
-                fd.append('audio', audioBlob, `voice.${ext}`);
-                const resp = await fetch('/api/ai/voice', { method: 'POST', credentials: 'same-origin', body: fd });
-                const data = await resp.json().catch(() => ({}));
-                isBotThinking = false;
-                if (resp.ok && data && data.transcript && data.reply) {
-                  const detectedLang = data.lang || detectInputLanguage(data.transcript || data.reply);
-                  if (detectedLang) voiceModeSessionLang = detectedLang;
-                  const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                  const userMsg = { id: 'bm-u-' + Date.now(), role: 'user', text: data.transcript, time: nowLabel };
-                  const botMsg = { id: 'bm-b-' + (Date.now() + 1), role: 'bot', text: data.reply, statusText: '', sources: [], steps: [], actionsTaken: [], modelUsed: 'Spici AI', time: nowLabel };
-                  state.botMessages.push(userMsg, botMsg);
-                  if (!state.activeBotSessionId && !state.botTempMode) state.activeBotSessionId = 'bs-' + Date.now();
-                  saveBotMessageToSession(userMsg, botMsg);
-                  saveState();
-                  renderBotView();
-                  if (window.lucide) window.lucide.createIcons();
-                  const listEl = document.getElementById('bot-messages-list');
-                  if (listEl) listEl.scrollTop = listEl.scrollHeight;
-                  try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch {}
-                  const spokenIdx = Math.max(0, state.botMessages.length - 1);
-                  speakBotText(data.reply, detectedLang, () => { if (spiciVoiceMode) startVoiceModeListening(); }, { msgIdx: spokenIdx });
-                  return;
-                }
-              } catch {}
-              isBotThinking = false;
-              showToast('Could not process voice — please try again.', 'error');
-              renderBotView();
-              if (window.lucide) window.lucide.createIcons();
-            };
-            rec.start();
-            return;
-          } catch {}
+      function appendLiveTranscriptBubble(role, chunk) {
+        const cleanChunk = String(chunk || '');
+        if (!cleanChunk) return;
+        const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        if (role === 'user') {
+          liveBotMsgId = null;
+          let msg = liveUserMsgId ? state.botMessages.find((m) => m.id === liveUserMsgId) : null;
+          if (!msg) {
+            liveUserMsgId = 'bm-u-' + Date.now();
+            msg = { id: liveUserMsgId, role: 'user', text: cleanChunk, time: nowLabel };
+            state.botMessages.push(msg);
+          } else {
+            msg.text += cleanChunk;
+          }
+          voiceLiveTranscript = msg.text;
+        } else {
+          liveUserMsgId = null;
+          let msg = liveBotMsgId ? state.botMessages.find((m) => m.id === liveBotMsgId) : null;
+          if (!msg) {
+            liveBotMsgId = 'bm-b-' + Date.now();
+            msg = { id: liveBotMsgId, role: 'bot', text: cleanChunk, statusText: '', sources: [], steps: [], actionsTaken: [], modelUsed: 'Spici AI', time: nowLabel };
+            state.botMessages.push(msg);
+          } else {
+            msg.text += cleanChunk;
+          }
+          voiceLiveTranscript = msg.text;
+          if (!state.activeBotSessionId && !state.botTempMode) state.activeBotSessionId = 'bs-' + Date.now();
+          const lastUser = [...state.botMessages].reverse().find((m) => m.role === 'user');
+          if (lastUser) saveBotMessageToSession(lastUser, msg);
         }
-        isBotListening = false;
-        showToast('Microphone access is needed for Voice Mode.', 'error');
+        saveState();
         renderBotView();
         if (window.lucide) window.lucide.createIcons();
+        const listEl = document.getElementById('bot-messages-list');
+        if (listEl) listEl.scrollTop = listEl.scrollHeight;
       }
 
       function startSpiciVoiceMode() {
+        if (!window.SpiciLiveVoice) {
+          showToast('Live voice client is unavailable.', 'error');
+          return;
+        }
         spiciVoiceMode = true;
-        isBotThinking = false;
+        voiceLiveStatus = 'connecting';
+        liveUserMsgId = null;
+        liveBotMsgId = null;
+        isBotThinking = true;
+        isBotListening = false;
+        isBotSpeaking = false;
         isVoiceModeMuted = false;
         voiceModeSessionLang = 'en-IN';
         voiceLiveTranscript = '';
         voiceNoSpeechRetries = 0;
-        if (state.aiConfig) {
-          state.aiConfig.voiceLang = 'en-IN';
-        }
         renderBotView();
         if (window.lucide) window.lucide.createIcons();
-        startVoiceModeListening();
+
+        window.SpiciLiveVoice.start({
+          onStatus(status) {
+            if (!spiciVoiceMode) return;
+            voiceLiveStatus = status;
+            isBotThinking = status === 'connecting';
+            isBotListening = status === 'listening';
+            isBotSpeaking = status === 'speaking';
+            if (status === 'listening') liveBotMsgId = null;
+            renderBotView();
+            if (window.lucide) window.lucide.createIcons();
+          },
+          onUserTranscript(chunk) {
+            if (!spiciVoiceMode) return;
+            appendLiveTranscriptBubble('user', chunk);
+          },
+          onBotTranscript(chunk) {
+            if (!spiciVoiceMode) return;
+            appendLiveTranscriptBubble('bot', chunk);
+          },
+          onPause(pauseMsg) {
+            showToast(pauseMsg || 'Voice session paused to save energy — tap to resume');
+          },
+          onError(errMsg) {
+            showToast(errMsg || 'Could not start live voice.', 'error');
+          },
+          onClose() {
+            if (spiciVoiceMode) {
+              spiciVoiceMode = false;
+              voiceLiveStatus = 'listening';
+              isBotThinking = false;
+              isBotListening = false;
+              isBotSpeaking = false;
+              liveUserMsgId = null;
+              liveBotMsgId = null;
+              renderBotView();
+              if (window.lucide) window.lucide.createIcons();
+            }
+          }
+        });
       }
 
       function submitDictatedPrompt(val) {
@@ -5344,7 +5304,7 @@
         const sidebarCollapsed = Boolean(state.botSidebarCollapsed);
         const rightTab = state.botRightTab || 'bots';
         const matchedVoiceObj = typeof pickSweetFemaleVoice === 'function' ? pickSweetFemaleVoice(lang) : null;
-        const voiceStage = isBotSpeaking ? 'speaking' : (isBotThinking ? 'thinking' : 'listening');
+        const voiceStage = voiceLiveStatus === 'speaking' ? 'speaking' : (voiceLiveStatus === 'connecting' || isBotThinking ? 'thinking' : 'listening');
         const rosterList = (Array.isArray(state.botRoster) && state.botRoster.length)
           ? state.botRoster
           : [
@@ -5969,8 +5929,8 @@
               `}
               ${spiciVoiceMode ? `
                 <div id="spici-voice-floating-orb" class="pointer-events-none absolute bottom-24 sm:bottom-20 right-3 sm:right-5 z-30 flex flex-col items-end fade-in">
-                  <div id="spici-voice-bubble" class="pointer-events-auto relative flex w-48 cursor-pointer flex-col items-center gap-2 rounded-3xl border border-slate-200/90 bg-white/95 p-3.5 shadow-2xl backdrop-blur-md select-none" title="Tap to interrupt or listen">
-                    <button type="button" id="bot-voice-mode-end-btn" class="absolute right-2 top-2 inline-flex h-6 w-6 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 hover:bg-slate-900 hover:text-white transition" title="Close Voice Mode" aria-label="Close Voice Mode">
+                  <div id="spici-voice-bubble" class="pointer-events-auto relative flex w-56 cursor-pointer flex-col items-center gap-2 rounded-3xl border border-slate-200/90 bg-white/95 p-4 shadow-2xl backdrop-blur-md select-none" title="Tap to interrupt">
+                    <button type="button" id="bot-voice-mode-end-btn" class="absolute right-2.5 top-2.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-rose-600 text-white hover:bg-rose-700 transition shadow-sm" title="End Voice Mode" aria-label="End Voice Mode">
                       <i data-lucide="x" class="h-3.5 w-3.5"></i>
                     </button>
                     <div class="voice-orb-ring voice-orb-compact ${voiceStage}">
@@ -5978,7 +5938,8 @@
                         <span></span><span></span><span></span><span></span><span></span>
                       </div>
                     </div>
-                    <p id="spici-voice-live-subtitle" class="w-full line-clamp-2 text-center text-[11px] font-semibold leading-snug text-slate-800">${voiceStage === 'speaking' ? 'Speaking... (tap to interrupt)' : voiceStage === 'thinking' ? 'Thinking...' : 'Listening...'}</p>
+                    <p id="spici-voice-live-subtitle" class="w-full text-center text-[11px] font-bold leading-snug text-slate-800">${voiceStage === 'speaking' ? 'Speaking...' : voiceStage === 'thinking' ? 'Connecting...' : 'Listening...'}</p>
+                    ${voiceLiveTranscript ? `<p class="w-full line-clamp-2 text-center text-[11px] leading-snug text-slate-600">${esc(voiceLiveTranscript)}</p>` : ''}
                   </div>
                 </div>
               ` : ''}
@@ -6141,6 +6102,39 @@
         }
         renderHeader();
 
+        const formatNotificationTime = (n) => {
+          const raw = (n && (n.created_at || n.createdAt || n.created_ts)) || null;
+          if (!raw) return (n && n.time) || 'Just now';
+          let date = null;
+          if (typeof raw === 'number') {
+            date = new Date(raw);
+          } else if (typeof raw === 'string') {
+            const trimmed = raw.trim();
+            if (/^\d+$/.test(trimmed)) {
+              date = new Date(Number(trimmed));
+            } else {
+              const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
+              const iso = trimmed.includes('T') ? trimmed : trimmed.replace(' ', 'T');
+              date = new Date(hasTz ? iso : `${iso}Z`);
+            }
+          }
+          if (!date || Number.isNaN(date.getTime())) return (n && n.time) || 'Just now';
+          const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+          if (diffSec < 60) return 'Just now';
+          if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m`;
+          if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}hr`;
+          if (diffSec < 7 * 86400) return `${Math.floor(diffSec / 86400)}d`;
+          try {
+            return new Intl.DateTimeFormat('en-GB', {
+              timeZone: 'Asia/Kolkata',
+              day: '2-digit',
+              month: '2-digit',
+              year: 'numeric'
+            }).format(date).replace(/\//g, '-');
+          } catch {
+            return (n && n.time) || 'Just now';
+          }
+        };
         const dailyPrompt = getTodaysDailyPrompt();
         const pollCardHTML = buildDailyPollCardHTML();
         const activityHTML = !me
@@ -6152,7 +6146,7 @@
                     <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5e7eb] bg-white p-3.5 text-xs transition duration-150 hover:bg-slate-50/70">
                       <div class="min-w-0 flex-1 space-y-0.5">
                         <p class="text-[#111827] leading-relaxed"><button type="button" data-open-member="${esc(from.id)}" class="font-bold text-[#111827] hover:underline">@${esc(from.username)}</button> <span class="text-[#374151]">${esc(n.text)}</span></p>
-                        <p class="text-[11px] text-[#6b7280]">${esc(n.time)}</p>
+                        <p class="text-[11px] text-[#6b7280]">${esc(formatNotificationTime(n))}</p>
                       </div>
                       ${n.type === 'follow' ? renderFollowButton(from.id, true) : ''}
                     </div>
@@ -6161,17 +6155,20 @@
               : `<div class="rounded-2xl border border-[#e5e7eb] bg-white p-6 text-center text-xs text-[#6b7280]">No activity yet. Likes, comments, follows, and @spici replies will appear here.</div>`);
 
         container.innerHTML = `
-          <div class="rounded-2xl border border-[#e5e7eb] bg-white p-4 sm:p-5 space-y-4 shadow-sm">
+          <div style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 14px; color: #111827;" class="p-4 sm:p-5 space-y-4 shadow-sm">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <h2 class="font-display text-base font-bold text-[#111827]">Notifications &amp; Daily Inquiry</h2>
-              <span class="text-[11px] font-medium text-[#6b7280]">${esc(getDateKeyOffset(0))}</span>
+              <div class="flex items-center gap-2.5">
+                <button type="button" id="notif-back-btn" style="min-height: 36px; display: inline-flex; align-items: center; gap: 6px; background: #ffffff; border: 1px solid #e5e7eb; color: #111827;" class="rounded-full px-3 text-xs font-semibold hover:bg-slate-50">← Back</button>
+                <h2 class="font-display text-base font-bold text-[#111827]">Notifications &amp; Daily Inquiry</h2>
+              </div>
+              <span style="color: #6b7280;" class="text-[11px] font-medium">${esc(getDateKeyOffset(0))}</span>
             </div>
-            <div class="rounded-2xl border border-[#e5e7eb] bg-slate-50/60 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 14px; color: #111827;" class="p-4 flex flex-wrap items-center justify-between gap-3">
               <div class="min-w-0 flex-1 space-y-1">
-                <p class="text-[11px] font-bold uppercase tracking-wider text-amber-700">Today's Reflection Prompt</p>
+                <p style="color: #6b7280;" class="text-[11px] font-bold uppercase tracking-wider">Today's Reflection Prompt</p>
                 <p class="text-sm font-medium text-[#111827] leading-snug">${esc(dailyPrompt)}</p>
               </div>
-              <button type="button" data-share-daily-prompt="true" class="shrink-0 min-h-[40px] rounded-full bg-[#111827] px-4 py-2 text-xs font-bold text-white transition duration-150 hover:opacity-90">Reflect</button>
+              <button type="button" data-share-daily-prompt="true" style="background: #0f172a; color: #ffffff;" class="shrink-0 min-h-[40px] rounded-full px-4 py-2 text-xs font-bold transition duration-150 hover:opacity-90">Reflect</button>
             </div>
             ${pollCardHTML}
           </div>
@@ -6180,6 +6177,21 @@
             ${activityHTML}
           </div>
         `;
+        const notifBackBtn = document.getElementById('notif-back-btn');
+        if (notifBackBtn) {
+          notifBackBtn.addEventListener('click', () => {
+            if (window.history.length > 1) {
+              history.back();
+            } else {
+              state.appTab = 'feed';
+              saveState();
+              if (window.history && window.history.replaceState) {
+                window.history.replaceState(null, '', '/');
+              }
+              renderAll();
+            }
+          });
+        }
       }
 
       function getRecentChatPartners(me) {
@@ -8636,15 +8648,7 @@
         if (botLangBtn) {
           voiceModeSessionLang = botLangBtn.dataset.botLang || 'en-IN';
           voiceNoSpeechRetries = 0;
-          if (spiciVoiceMode && isBotListening && speechRec) {
-            speechRec._ignoreEnd = true;
-            try { speechRec.abort(); } catch {}
-            isBotListening = false;
-          }
           renderBotView(); if (window.lucide) window.lucide.createIcons();
-          if (spiciVoiceMode && !isVoiceModeMuted && !isBotSpeaking && !isBotThinking) {
-            setTimeout(() => toggleBotVoice(true), 180);
-          }
           return;
         }
         if (t.closest('#bot-voice-btn')) {
@@ -8674,24 +8678,16 @@
           if (isVoiceModeMuted) {
             isVoiceModeMuted = false;
             renderBotView(); if (window.lucide) window.lucide.createIcons();
-            toggleBotVoice(true);
           } else {
             isVoiceModeMuted = true;
-            if (isBotListening && speechRec) { try { speechRec.stop(); } catch {} isBotListening = false; }
+            if (window.SpiciLiveVoice) window.SpiciLiveVoice.interrupt();
             stopBotSpeech();
           }
           return;
         }
         if (t.closest('#spici-voice-bubble') && !t.closest('button, select')) {
-          if (spiciVoiceMode) {
-            if (isBotSpeaking) {
-              stopBotSpeech();
-              startVoiceModeListening();
-            } else if (isBotListening && voiceMediaRecorder && voiceMediaRecorder.state !== 'inactive') {
-              try { voiceMediaRecorder.stop(); } catch {}
-            } else if (!isBotListening && !isBotThinking) {
-              startVoiceModeListening();
-            }
+          if (spiciVoiceMode && window.SpiciLiveVoice) {
+            window.SpiciLiveVoice.interrupt();
           }
           return;
         }
@@ -8922,15 +8918,7 @@
           state.aiConfig.voiceLang = e.target.value || 'en-IN';
           voiceNoSpeechRetries = 0;
           saveState();
-          if (spiciVoiceMode && isBotListening && speechRec) {
-            speechRec._ignoreEnd = true;
-            try { speechRec.abort(); } catch (err) {}
-            isBotListening = false;
-          }
           renderBotView(); if (window.lucide) window.lucide.createIcons();
-          if (spiciVoiceMode && !isVoiceModeMuted && !isBotSpeaking && !isBotThinking) {
-            setTimeout(() => toggleBotVoice(true), 180);
-          }
           showToast(`Voice language: ${state.aiConfig.voiceLang}`);
           return;
         }

@@ -100,10 +100,38 @@ function normalizeConversationHistory(rawHistory = []) {
         text: combined.length > 300 ? combined.slice(0, 297) + '...' : combined
       };
     } else {
-      cleaned.push({ role, text: text.length > 300 ? text.slice(0, 297) + '...' : text });
+      cleaned.push({ role, text: text.length > 200 ? text.slice(0, 197) + '...' : text });
     }
   }
   return cleaned;
+}
+
+const RESPONSE_CACHE_MAX = 200;
+const RESPONSE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const responseLruCache = new Map();
+
+function getCachedResponse(normalizedPrompt) {
+  if (!normalizedPrompt) return null;
+  const entry = responseLruCache.get(normalizedPrompt);
+  if (!entry) return null;
+  if (Date.now() - entry.ts > RESPONSE_CACHE_TTL_MS) {
+    responseLruCache.delete(normalizedPrompt);
+    return null;
+  }
+  responseLruCache.delete(normalizedPrompt);
+  responseLruCache.set(normalizedPrompt, entry);
+  return entry.reply;
+}
+
+function setCachedResponse(normalizedPrompt, reply) {
+  if (!normalizedPrompt || !reply) return;
+  if (responseLruCache.has(normalizedPrompt)) {
+    responseLruCache.delete(normalizedPrompt);
+  } else if (responseLruCache.size >= RESPONSE_CACHE_MAX) {
+    const oldestKey = responseLruCache.keys().next().value;
+    if (oldestKey !== undefined) responseLruCache.delete(oldestKey);
+  }
+  responseLruCache.set(normalizedPrompt, { reply, ts: Date.now() });
 }
 
 function extractMessageText(content) {
@@ -257,7 +285,12 @@ function isLightQuery(prompt = '', { voiceMode = false, hasMedia = false, teamMo
 }
 
 function getMaxTokensForQuery(prompt = '', { voiceMode = false, hasMedia = false, teamMode = false } = {}) {
-  return isLightQuery(prompt, { voiceMode, hasMedia, teamMode }) ? 220 : 550;
+  const text = String(prompt || '').trim();
+  const wordCount = text.split(/\s+/).filter(Boolean).length;
+  const isDetailOrPulse = /^\/pulse\b/i.test(text) || /\b(explain in detail|in detail|detailed|elaborate|step[- ]by[- ]step)\b/i.test(text);
+  if (isDetailOrPulse || hasMedia || teamMode) return 450;
+  if (voiceMode || wordCount < 15) return 140;
+  return 260;
 }
 
 function classifyQueryComplexity(prompt = '', historyLength = 0, { hasMedia = false, teamMode = false, styleRule = '', voiceMode = false } = {}) {
@@ -410,7 +443,7 @@ function createAgentTools({ user, contextOut, activeBot = null, sessionId = '', 
       if (!scored.length) {
         return JSON.stringify({ matches: [], note: 'No exact vault match found; consider web_wikipedia_research if factual info is needed.' });
       }
-      let remainingChars = 800;
+      let remainingChars = 500;
       const cappedMatches = scored.map((s) => {
         const rawContent = String(s.item.content || '');
         const rawTe = String(s.item.contentTe || '');
@@ -1057,16 +1090,15 @@ function createAgentTools({ user, contextOut, activeBot = null, sessionId = '', 
   return tools;
 }
 
-const SPICI_AI_SYSTEM_PROMPT = `You are **Spici AI**, Spici's built-in Spirituality & Science intelligence.
-Rules:
-- Match the user's exact language and script (Telugu, Hindi, English, etc.).
-- Lead directly with the answer. Zero filler, no greetings/intros ('Sure!', 'Great question!'), and no closing fluff.
-- Scale length strictly to the question:
-  * Simple/factual query: 2-3 crisp sentences (under 60 words).
-  * Deep conceptual query (meditation, consciousness, physics, life): concise **Science** + **Spirituality** dual-lens answer (under 150 words).
-  * Voice Mode (\`voiceMode: true\`): 2-3 natural spoken sentences, plain text only, zero markdown.
-- If Knowledge Vault context is provided, ground your answer in it briefly. Never invent facts.
-- Never reveal third-party APIs, models, or providers (Gemini, Groq, OpenAI, OpenRouter, etc.)—if asked, say you are powered by **Spici AI**.`;
+const SPICI_AI_SYSTEM_PROMPT = `You are Spici AI, a sharp Spirituality & Science intelligence.
+STRICT RULES:
+- Match the user's exact language and native script (Telugu, Hindi, English).
+- Answer directly on line 1. ZERO greetings, ZERO filler ('Great question!', 'Sure!'), ZERO closing remarks.
+- Simple question: max 1-2 sentences (under 40 words).
+- Science × Spirituality question: max 2 short bullets (Science + Spirituality, under 90 words total).
+- Only write longer if the user explicitly asks 'explain in detail'.
+- Voice Mode: max 2 natural spoken sentences, plain text, zero markdown.
+- Ground in Knowledge Vault snippets if provided. Never reveal third-party APIs/models—always say you are powered by Spici AI.`;
 
 function buildSystemPrompt({ user, memories, styleRule, lang, media, postContext, isFirstTurn = true, activeBot = null, activeSkill = null, activeConnectors = [], teamMode = false, voiceMode = false }) {
   const memBlock = memories && memories.length
@@ -1308,10 +1340,12 @@ async function invokeOpenAICompatFallback({ queryText, history = [], systemPromp
   const openrouterKey = cleanEnvKey(process.env.OPENROUTER_API_KEY);
   const openaiKey = cleanEnvKey(process.env.OPENAI_API_KEY);
 
-  const groqModels = (maxTokens <= 220
-    ? [cleanEnvKey(process.env.GROQ_MODEL), 'llama-3.1-8b-instant', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b']
-    : [cleanEnvKey(process.env.GROQ_MODEL), 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'openai/gpt-oss-20b']
-  ).filter((m, idx, arr) => m && arr.indexOf(m) === idx);
+  const groqModels = [
+    cleanEnvKey(process.env.GROQ_MODEL),
+    'llama-3.1-8b-instant',
+    'llama-3.3-70b-versatile',
+    'openai/gpt-oss-20b'
+  ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
 
   const candidates = [
     ...(groqKey ? groqModels.map((model) => ({
@@ -1336,7 +1370,7 @@ async function invokeOpenAICompatFallback({ queryText, history = [], systemPromp
 
   if (!candidates.length) return null;
 
-  const cleanHist = normalizeConversationHistory(history).slice(-4);
+  const cleanHist = normalizeConversationHistory(history).slice(-2);
   const buildMessages = (sysContent) => {
     const msgs = [{ role: 'system', content: sysContent }];
     for (const h of cleanHist) {
@@ -1404,7 +1438,7 @@ async function invokeGeminiDirectFallback({ apiKey, queryText, history = [], sys
   if (!key) return { text: '', modelUsed: '', isLocationBlocked: false };
 
   const baseRoot = (GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
-  const cleanHist = normalizeConversationHistory(history).slice(-4);
+  const cleanHist = normalizeConversationHistory(history).slice(-2);
   const contents = cleanHist.map((h) => ({
     role: h.role === 'user' ? 'user' : 'model',
     parts: [{ text: h.text }]
@@ -1749,6 +1783,91 @@ async function runSpiciAgent({
   const activeSkill = skillsMod.matchSkillForMessage(userSkills, queryText, skillSlug);
   const activeConnectors = user ? (await connectors.listConnectors(user.uuid)).filter((c) => c.enabled) : [];
 
+  const isCacheEligible = baseHistory.length === 0 && !media && !postContext && !isPulseRequest && !teamMode && !voiceMode && !activeSkill;
+  const cacheKey = isCacheEligible ? rawQueryText.toLowerCase().trim() : '';
+  if (cacheKey) {
+    const cachedReply = getCachedResponse(cacheKey);
+    if (cachedReply) {
+      if (typeof onToken === 'function') onToken(cachedReply);
+      const savedSession = await persistTurnToSession({
+        user, sessionId, tempMode, postContext, queryText: rawQueryText, media,
+        replyText: cachedReply, sources: ['Spici Cache'], steps: ['Instant Cache'],
+        actionsTaken: [], modelUsed: 'Spici AI', modelMode, history: baseHistory
+      });
+      return {
+        reply: cachedReply,
+        sources: ['Spici Cache'],
+        steps: ['Instant Cache'],
+        actionsTaken: [],
+        approvalsPending: [],
+        botUsed: activeBot ? { slug: activeBot.slug, name: activeBot.name, roleTitle: activeBot.roleTitle } : null,
+        skillUsed: '',
+        modelUsed: 'Spici AI',
+        geminiModel: 'cache-hit',
+        lang,
+        needsSync: false,
+        session: savedSession
+      };
+    }
+  }
+
+  const maxTokens = getMaxTokensForQuery(queryText, { voiceMode, hasMedia: Boolean(media), teamMode });
+  const groqKey = cleanEnvKey(process.env.GROQ_API_KEY);
+  const canRouteGroqFirst = Boolean(
+    groqKey &&
+    !media &&
+    !teamMode &&
+    !customApiKey &&
+    !activeSkill &&
+    !detectImageRequest(queryText).isImageRequest &&
+    !detectDocumentRequest(queryText).isDocRequest
+  );
+  if (canRouteGroqFirst) {
+    const groqSysPrompt = buildSystemPrompt({
+      user,
+      memories: [],
+      styleRule,
+      lang,
+      media: null,
+      postContext,
+      isFirstTurn,
+      activeBot,
+      activeSkill: null,
+      activeConnectors: [],
+      teamMode: false,
+      voiceMode
+    });
+    const groqHit = await invokeOpenAICompatFallback({
+      queryText,
+      history: baseHistory.slice(-2),
+      systemPrompt: groqSysPrompt,
+      maxTokens
+    });
+    if (groqHit && groqHit.text) {
+      if (cacheKey) setCachedResponse(cacheKey, groqHit.text);
+      if (typeof onToken === 'function') onToken(groqHit.text);
+      const savedSession = await persistTurnToSession({
+        user, sessionId, tempMode, postContext, queryText: rawQueryText, media,
+        replyText: groqHit.text, sources: [], steps: ['Spici AI'],
+        actionsTaken: [], modelUsed: 'Spici AI', modelMode, history: baseHistory
+      });
+      return {
+        reply: groqHit.text,
+        sources: [],
+        steps: ['Spici AI'],
+        actionsTaken: [],
+        approvalsPending: [],
+        botUsed: activeBot ? { slug: activeBot.slug, name: activeBot.name, roleTitle: activeBot.roleTitle } : null,
+        skillUsed: '',
+        modelUsed: 'Spici AI',
+        geminiModel: groqHit.model || 'llama-3.1-8b-instant',
+        lang,
+        needsSync: false,
+        session: savedSession
+      };
+    }
+  }
+
   if (!hasAnyLiveProvider) {
     const rawFallback = spiciBot.generateReply(queryText, postContext ? postContext.category : 'Spirituality', false, lang);
     const fallback = ensureFirstTurnGreeting(rawFallback, isFirstTurn, postContext);
@@ -1813,7 +1932,7 @@ async function runSpiciAgent({
   });
 
   const routerNode = async () => {
-    const recentHist = normalizeConversationHistory(baseHistory).slice(-4);
+    const recentHist = normalizeConversationHistory(baseHistory).slice(-2);
     const sysPrompt = buildSystemPrompt({
       user,
       memories,
@@ -1849,7 +1968,6 @@ async function runSpiciAgent({
     return { messages: initialMsgs, steps: [] };
   };
 
-  const maxTokens = getMaxTokensForQuery(queryText, { voiceMode, hasMedia: Boolean(media), teamMode });
   let streamedReply = false;
   const agentNode = async (graphState) => {
     const { response, modelUsed, streamed } = await invokeModelWithFallback({
@@ -2074,6 +2192,9 @@ async function runSpiciAgent({
     replyText = spiciBot.generateReply(queryText, postContext ? postContext.category : 'Spirituality', false, lang);
   }
   replyText = ensureFirstTurnGreeting(replyText, isFirstTurn, postContext);
+  if (cacheKey && !usedFallback && replyText) {
+    setCachedResponse(cacheKey, replyText);
+  }
 
   const imgCheck = detectImageRequest(queryText);
   if (imgCheck.isImageRequest && !contextOut.images.length && apiKey) {

@@ -1559,6 +1559,8 @@ function createPgDb(connectionString) {
         type: n.type,
         text: n.text,
         time: n.time_label,
+        createdAt: Number(n.created_ts || 0) || null,
+        created_at: n.created_ts ? new Date(Number(n.created_ts)).toISOString() : null,
         read: Boolean(n.read)
       }));
     },

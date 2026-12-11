@@ -34,7 +34,7 @@
       }
     };
   </script>
-  <link rel="stylesheet" href="/spici.css?v=white1" />
+  <link rel="stylesheet" href="/spici.css?v=white2" />
   <script defer src="/_vercel/insights/script.js"></script>
 </head>
 <body id="app-body" data-page="home" class="canvas-bg min-h-screen text-slate-900 antialiased selection:bg-amber-200/40 selection:text-slate-900">
@@ -506,16 +506,15 @@
                   <span class="realm-underline hidden absolute bottom-0 h-1 w-20 rounded-full bg-cyan-400"></span>
                 </button>
               </div>
-              <div class="flex flex-wrap items-center justify-between gap-2 px-1">
-                <div class="flex flex-wrap items-center gap-2">
-                  <span id="feed-live-date-title" class="text-xs font-bold text-amber-300">Today's Live Feed</span>
-                  <span id="feed-presence-pill" class="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/25 bg-emerald-400/10 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
-                    <span class="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                    <span><span id="feed-presence-count">1</span> minds present</span>
-                  </span>
-                  <span id="feed-reset-countdown" class="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-slate-300"></span>
-                </div>
-                <span id="feed-post-count" class="text-[11px] text-slate-500"></span>
+              <div id="feed-status-row" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: nowrap; font-size: 12px; padding: 4px 2px;" class="text-slate-600">
+                <span id="feed-live-date-title" class="font-semibold text-amber-700 whitespace-nowrap shrink-0">Live • --</span>
+                <span class="flex items-center gap-1.5 whitespace-nowrap shrink-0 text-[11px] font-medium text-slate-500">
+                  <span class="inline-flex items-center gap-1 text-emerald-600 font-semibold"><span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span><span id="feed-presence-count">1</span> online</span>
+                  <span>·</span>
+                  <span id="feed-reset-countdown">⏳ --h --m</span>
+                  <span>·</span>
+                  <span id="feed-post-count">0 today</span>
+                </span>
               </div>
             </div>
 
@@ -1083,6 +1082,7 @@
 
   <div id="toast-container" class="pointer-events-none fixed right-4 top-20 z-50 flex flex-col gap-2"></div>
 
-  <script src="/spici.js?v=fix7"></script>
+  <script src="/spici-live-voice.js"></script>
+  <script src="/spici.js?v=fix8"></script>
 </body>
 </html>
