@@ -1027,7 +1027,7 @@
       let grokBootstrapPromise = null;
       let lastGrokBootstrapTs = 0;
 
-      async function bootstrapGrokBotWorkspace(force = false) {
+      async function bootstrapGrokBotWorkspace(force = false, fromRealtime = false) {
         if (!getCurrentUser()) return null;
         const now = Date.now();
         if (!force && grokBootstrapPromise) return grokBootstrapPromise;
@@ -1047,9 +1047,13 @@
             if (Array.isArray(d.connectorCatalog)) state.botConnectorCatalog = d.connectorCatalog;
             if (Array.isArray(d.approvals)) state.botApprovals = d.approvals;
             saveState();
-            if (state.appTab === 'bot') {
-              renderBotView();
-              if (window.lucide) window.lucide.createIcons();
+            if (state.appTab === 'bot' && !fromRealtime) {
+              const inp = document.getElementById('bot-prompt-input');
+              const isTyping = (document.activeElement && document.activeElement.id === 'bot-prompt-input') || (inp && inp.value.trim().length > 0);
+              if (!isTyping) {
+                renderBotView();
+                if (window.lucide) window.lucide.createIcons();
+              }
             }
             return d;
           })
@@ -1145,7 +1149,7 @@
           }
           applyServerSnapshot(data.state, data.currentUser || (loadSpiciUserCache() && state.currentUserId ? undefined : null));
           if (data.currentUser) {
-            bootstrapGrokBotWorkspace(Boolean(fromRealtime));
+            bootstrapGrokBotWorkspace(false, Boolean(fromRealtime));
           }
           const resolvedHash = resolveQueryOrHashRoute(initialHash);
           if (resolvedHash === '#app') {
@@ -1169,8 +1173,11 @@
             state.appTab = 'feed';
             if (matchedPost) {
               saveState();
-              if (fromRealtime) renderWithFocusPreserved();
-              else renderAll();
+              if (fromRealtime) {
+                if (state.appTab !== 'bot') renderWithFocusPreserved();
+              } else {
+                renderAll();
+              }
               openPostModal(matchedPost.id, false);
               return;
             } else {
@@ -1242,8 +1249,11 @@
             if (!state.appTab) state.appTab = 'feed';
           }
           saveState();
-          if (fromRealtime) renderWithFocusPreserved();
-          else renderAll();
+          if (fromRealtime) {
+            if (state.appTab !== 'bot') renderWithFocusPreserved();
+          } else {
+            renderAll();
+          }
           if (!fromRealtime && PAGE_KIND === 'home') {
             try {
               const targetPath = computeNavPath(captureNavSnapshot());
@@ -4329,8 +4339,13 @@
 
       let voiceMediaRecorder = null;
       let voiceMediaStream = null;
+      let dictateVadHandle = null;
 
       function stopVoiceMediaRecorder() {
+        if (dictateVadHandle) {
+          try { dictateVadHandle.stop(); } catch {}
+          dictateVadHandle = null;
+        }
         if (voiceMediaRecorder && voiceMediaRecorder.state !== 'inactive') {
           try { voiceMediaRecorder.stop(); } catch {}
         }
@@ -4339,6 +4354,79 @@
           try { voiceMediaStream.getTracks().forEach((tr) => tr.stop()); } catch {}
           voiceMediaStream = null;
         }
+      }
+
+      function updateBotMicButtonUi(listening) {
+        const btn = document.getElementById('bot-voice-btn');
+        if (!btn) return;
+        btn.title = listening ? 'Stop & Transcribe' : 'Voice Dictation';
+        btn.setAttribute('aria-label', listening ? 'Stop and transcribe voice dictation' : 'Voice Dictation');
+        btn.classList.toggle('border-rose-300', Boolean(listening));
+        btn.classList.toggle('bg-rose-100', Boolean(listening));
+        btn.classList.toggle('text-rose-700', Boolean(listening));
+        btn.classList.toggle('border-slate-200', !listening);
+        btn.classList.toggle('bg-slate-100', !listening);
+        btn.classList.toggle('text-slate-700', !listening);
+        btn.innerHTML = `<i data-lucide="${listening ? 'pause' : 'mic'}" class="h-4 w-4"></i>`;
+        if (window.lucide) window.lucide.createIcons({ nodes: [btn] });
+      }
+
+      function updateVoiceBubbleStatusUi(status, subtitleText = '') {
+        const subEl = document.getElementById('spici-voice-live-subtitle');
+        if (subEl) {
+          subEl.textContent = status === 'speaking' ? 'Speaking...' : status === 'thinking' ? 'Thinking...' : 'Listening...';
+        }
+        const orbEl = document.querySelector('#spici-voice-bubble .voice-orb-ring');
+        if (orbEl) {
+          orbEl.className = `voice-orb-ring voice-orb-compact ${status === 'speaking' ? 'speaking' : status === 'thinking' ? 'thinking' : 'listening'}`;
+        }
+        const trEl = document.getElementById('spici-voice-live-transcript');
+        if (trEl && subtitleText) {
+          trEl.textContent = subtitleText;
+          trEl.classList.remove('hidden');
+        }
+      }
+
+      function appendVoiceTurnToDom(userMsg, botMsg) {
+        const listEl = document.getElementById('bot-messages-list');
+        if (!listEl) {
+          renderBotView();
+          if (window.lucide) window.lucide.createIcons();
+          const newList = document.getElementById('bot-messages-list');
+          if (newList) newList.scrollTop = newList.scrollHeight;
+          return;
+        }
+        const cfg = state.aiConfig || INITIAL_STATE.aiConfig;
+        const displayAiName = (!cfg.botName || /spici\s*bot/i.test(cfg.botName)) ? 'Spici AI' : cfg.botName;
+        const botIdx = state.botMessages.length - 1;
+        const wrap = document.createElement('div');
+        wrap.className = 'space-y-4';
+        wrap.innerHTML = `
+          ${userMsg && userMsg.text ? `
+            <div class="flex justify-end">
+              <div class="max-w-[82%] rounded-2xl bg-slate-100 border border-slate-200 px-4 py-2.5 text-sm text-slate-900 space-y-2">
+                <p class="whitespace-pre-line">${esc(userMsg.text)}</p>
+              </div>
+            </div>
+          ` : ''}
+          ${botMsg && botMsg.text ? `
+            <div class="flex items-start gap-3">
+              <span class="mt-0.5 h-7 w-7 shrink-0 rounded-xl overflow-hidden border border-slate-200">${SPICI_BOT_LOGO_SVG}</span>
+              <div class="min-w-0 flex-1 space-y-1.5 text-sm text-slate-800">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="text-xs font-bold text-slate-900">${esc(displayAiName)}</span>
+                  </div>
+                  <button type="button" data-speak-msg="${botIdx}" class="text-slate-400 hover:text-slate-900 shrink-0 p-1 rounded-md hover:bg-slate-100" title="Listen / Read Aloud"><i data-lucide="volume-2" class="h-3.5 w-3.5"></i></button>
+                </div>
+                <div class="leading-relaxed space-y-1.5 text-[13.5px] ${state.spiciSettings?.appearance?.wrapCodeBlocks ? 'break-words' : 'overflow-x-auto'}">${formatAgentReplyHTML(botMsg.text)}</div>
+              </div>
+            </div>
+          ` : ''}
+        `;
+        listEl.appendChild(wrap);
+        if (window.lucide) window.lucide.createIcons({ nodes: [wrap] });
+        listEl.scrollTop = listEl.scrollHeight;
       }
 
       function stopSpiciVoiceMode() {
@@ -4361,7 +4449,6 @@
         activeSpeechChunkText = '';
         activeUtterances = [];
         isVoiceModeMuted = false;
-        voiceModeSessionLang = 'en-IN';
         voiceLiveTranscript = '';
         voiceNoSpeechRetries = 0;
         try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
@@ -4418,14 +4505,13 @@
           return;
         }
         spiciVoiceMode = true;
-        voiceLiveStatus = 'connecting';
+        voiceLiveStatus = 'listening';
         liveUserMsgId = null;
         liveBotMsgId = null;
-        isBotThinking = true;
-        isBotListening = false;
+        isBotThinking = false;
+        isBotListening = true;
         isBotSpeaking = false;
         isVoiceModeMuted = false;
-        voiceModeSessionLang = 'en-IN';
         voiceLiveTranscript = '';
         voiceNoSpeechRetries = 0;
         renderBotView();
@@ -4435,23 +4521,41 @@
           onStatus(status) {
             if (!spiciVoiceMode) return;
             voiceLiveStatus = status;
-            isBotThinking = status === 'connecting';
+            isBotThinking = status === 'thinking';
             isBotListening = status === 'listening';
             isBotSpeaking = status === 'speaking';
-            if (status === 'listening') liveBotMsgId = null;
-            renderBotView();
-            if (window.lucide) window.lucide.createIcons();
+            updateVoiceBubbleStatusUi(status);
           },
-          onUserTranscript(chunk) {
+          onTurnResult({ language, transcript, reply }) {
             if (!spiciVoiceMode) return;
-            appendLiveTranscriptBubble('user', chunk);
-          },
-          onBotTranscript(chunk) {
-            if (!spiciVoiceMode) return;
-            appendLiveTranscriptBubble('bot', chunk);
-          },
-          onPause(pauseMsg) {
-            showToast(pauseMsg || 'Voice session paused to save energy — tap to resume');
+            if (language) voiceModeSessionLang = language;
+            const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            let userMsg = null;
+            let botMsg = null;
+            if (transcript) {
+              userMsg = { id: 'bm-u-' + Date.now(), role: 'user', text: transcript, time: nowLabel };
+              state.botMessages.push(userMsg);
+            }
+            if (reply) {
+              botMsg = {
+                id: 'bm-b-' + (Date.now() + 1),
+                role: 'bot',
+                text: reply,
+                statusText: '',
+                sources: [],
+                steps: [],
+                actionsTaken: [],
+                modelUsed: 'Spici AI',
+                time: nowLabel
+              };
+              state.botMessages.push(botMsg);
+              voiceLiveTranscript = reply;
+            }
+            if (!state.activeBotSessionId && !state.botTempMode) state.activeBotSessionId = 'bs-' + Date.now();
+            if (userMsg && botMsg) saveBotMessageToSession(userMsg, botMsg);
+            saveState();
+            appendVoiceTurnToDom(userMsg, botMsg);
+            updateVoiceBubbleStatusUi(voiceLiveStatus, reply || transcript);
           },
           onError(errMsg) {
             showToast(errMsg || 'Could not start live voice.', 'error');
@@ -4493,90 +4597,66 @@
       async function toggleBotVoice(autoSendOnEnd) {
         if (spiciVoiceMode && isVoiceModeMuted) return;
         if (spiciVoiceMode) {
-          if (isBotListening && voiceMediaRecorder && voiceMediaRecorder.state !== 'inactive') {
-            try { voiceMediaRecorder.stop(); } catch {}
+          if (isBotListening && window.SpiciLiveVoice) {
+            window.SpiciLiveVoice.finishTurn();
             return;
           }
           startVoiceModeListening();
           return;
         }
-        if (isBotListening && voiceMediaRecorder && voiceMediaRecorder.state !== 'inactive') {
+        if (isBotListening && dictateVadHandle) {
           isBotListening = false;
-          try { voiceMediaRecorder.stop(); } catch {}
-          renderBotView();
-          if (window.lucide) window.lucide.createIcons();
+          updateBotMicButtonUi(false);
+          try { dictateVadHandle.stop(); } catch {}
           return;
         }
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+        if (!window.SpiciLiveVoice || typeof window.SpiciLiveVoice.recordOnce !== 'function') {
           showToast('Microphone recording is not supported in this browser.', 'error');
           return;
         }
         try {
-          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          const mimeType = (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('audio/webm;codecs=opus'))
-            ? 'audio/webm;codecs=opus'
-            : ((MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('audio/mp4')) ? 'audio/mp4' : '');
-          const rec = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-          voiceMediaStream = stream;
-          voiceMediaRecorder = rec;
-          const chunks = [];
           isBotListening = true;
-          renderBotView();
-          if (window.lucide) window.lucide.createIcons();
-
-          const maxTimer = setTimeout(() => {
-            if (rec.state !== 'inactive') {
-              try { rec.stop(); } catch {}
-            }
-          }, 15000);
-
-          rec.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
-          rec.onstop = async () => {
-            clearTimeout(maxTimer);
-            isBotListening = false;
-            try { stream.getTracks().forEach((tr) => tr.stop()); } catch {}
-            voiceMediaStream = null;
-            voiceMediaRecorder = null;
-            renderBotView();
-            if (window.lucide) window.lucide.createIcons();
-            if (!chunks.length) return;
-            const actualMime = rec.mimeType || mimeType || 'audio/webm';
-            const audioBlob = new Blob(chunks, { type: actualMime });
-            if (audioBlob.size < 600) return;
-            showToast('Transcribing...');
-            try {
-              const fd = new FormData();
-              const ext = actualMime.includes('mp4') ? 'm4a' : actualMime.includes('aac') ? 'aac' : 'webm';
-              fd.append('audio', audioBlob, `dictate.${ext}`);
-              const resp = await fetch('/api/ai/transcribe', { method: 'POST', credentials: 'same-origin', body: fd });
-              const data = await resp.json().catch(() => ({}));
-              if (resp.ok && data && data.text) {
-                const spoken = String(data.text).trim();
-                const baseDraft = autoSendOnEnd ? '' : String(botPromptDraft || '').trim();
-                const combined = baseDraft ? `${baseDraft} ${spoken}` : spoken;
-                botPromptDraft = combined;
-                if (autoSendOnEnd) {
-                  submitDictatedPrompt(combined);
-                } else {
-                  const inp = document.getElementById('bot-prompt-input');
-                  if (inp) {
-                    inp.value = combined;
-                    syncBotComposerActionButtons();
-                    inp.focus();
-                  }
-                }
-              } else {
-                showToast(data.error || 'Could not transcribe audio.', 'error');
-              }
-            } catch {
-              showToast('Could not transcribe audio.', 'error');
-            }
-          };
-          rec.start();
-        } catch {
+          updateBotMicButtonUi(true);
+          dictateVadHandle = window.SpiciLiveVoice.recordOnce({
+            silenceMs: 1800,
+            rmsThreshold: 0.015
+          });
+          const recorded = await dictateVadHandle.promise;
+          dictateVadHandle = null;
           isBotListening = false;
-          renderBotView();
-          if (window.lucide) window.lucide.createIcons();
+          updateBotMicButtonUi(false);
+
+          if (!recorded || !recorded.blob || recorded.blob.size === 0) {
+            showToast('No audio captured — try speaking closer to the mic.', 'error');
+            return;
+          }
+          showToast('Transcribing...');
+          const fd = new FormData();
+          const ext = recorded.mimeType.includes('mp4') ? 'm4a' : recorded.mimeType.includes('aac') ? 'aac' : 'webm';
+          fd.append('audio', recorded.blob, `dictate.${ext}`);
+          const resp = await fetch('/api/ai/transcribe', { method: 'POST', credentials: 'same-origin', body: fd });
+          const data = await resp.json().catch(() => ({}));
+          if (resp.ok && data && data.text) {
+            const spoken = String(data.text).trim();
+            const inp = document.getElementById('bot-prompt-input');
+            const currentVal = inp ? String(inp.value || '').trim() : String(botPromptDraft || '').trim();
+            const baseDraft = autoSendOnEnd ? '' : currentVal;
+            const combined = baseDraft ? `${baseDraft} ${spoken}` : spoken;
+            botPromptDraft = combined;
+            if (autoSendOnEnd) {
+              submitDictatedPrompt(combined);
+            } else if (inp) {
+              inp.value = combined;
+              syncBotComposerActionButtons();
+              inp.focus();
+            }
+          } else {
+            showToast(data.error || 'Could not transcribe audio.', 'error');
+          }
+        } catch {
+          dictateVadHandle = null;
+          isBotListening = false;
+          updateBotMicButtonUi(false);
           showToast('Could not capture voice — check microphone permission.', 'error');
         }
       }
@@ -5304,7 +5384,7 @@
         const sidebarCollapsed = Boolean(state.botSidebarCollapsed);
         const rightTab = state.botRightTab || 'bots';
         const matchedVoiceObj = typeof pickSweetFemaleVoice === 'function' ? pickSweetFemaleVoice(lang) : null;
-        const voiceStage = voiceLiveStatus === 'speaking' ? 'speaking' : (voiceLiveStatus === 'connecting' || isBotThinking ? 'thinking' : 'listening');
+        const voiceStage = voiceLiveStatus === 'speaking' ? 'speaking' : (voiceLiveStatus === 'thinking' || isBotThinking ? 'thinking' : 'listening');
         const rosterList = (Array.isArray(state.botRoster) && state.botRoster.length)
           ? state.botRoster
           : [
@@ -5938,8 +6018,8 @@
                         <span></span><span></span><span></span><span></span><span></span>
                       </div>
                     </div>
-                    <p id="spici-voice-live-subtitle" class="w-full text-center text-[11px] font-bold leading-snug text-slate-800">${voiceStage === 'speaking' ? 'Speaking...' : voiceStage === 'thinking' ? 'Connecting...' : 'Listening...'}</p>
-                    ${voiceLiveTranscript ? `<p class="w-full line-clamp-2 text-center text-[11px] leading-snug text-slate-600">${esc(voiceLiveTranscript)}</p>` : ''}
+                    <p id="spici-voice-live-subtitle" class="w-full text-center text-[11px] font-bold leading-snug text-slate-800">${voiceStage === 'speaking' ? 'Speaking...' : voiceStage === 'thinking' ? 'Thinking...' : 'Listening...'}</p>
+                    <p id="spici-voice-live-transcript" class="w-full line-clamp-2 text-center text-[11px] leading-snug text-slate-600 ${voiceLiveTranscript ? '' : 'hidden'}">${esc(voiceLiveTranscript || '')}</p>
                   </div>
                 </div>
               ` : ''}
@@ -8652,15 +8732,19 @@
           return;
         }
         if (t.closest('#bot-voice-btn')) {
-          if (spiciVoiceMode && isBotListening && voiceMediaRecorder && voiceMediaRecorder.state !== 'inactive') {
-            try { voiceMediaRecorder.stop(); } catch {}
+          if (spiciVoiceMode && isBotListening && window.SpiciLiveVoice) {
+            window.SpiciLiveVoice.finishTurn();
             return;
           }
-          toggleBotVoice(true);
+          toggleBotVoice(false);
           return;
         }
         if (t.closest('#bot-live-voice-btn')) { if (spiciVoiceMode) stopSpiciVoiceMode(); else startSpiciVoiceMode(); return; }
-        if (t.closest('#bot-voice-mode-mic-btn')) { toggleBotVoice(true); return; }
+        if (t.closest('#bot-voice-mode-mic-btn')) {
+          if (spiciVoiceMode && window.SpiciLiveVoice) window.SpiciLiveVoice.finishTurn();
+          else toggleBotVoice(true);
+          return;
+        }
         if (t.closest('#bot-voice-mode-test-btn') || t.closest('#bot-settings-voice-test-btn')) {
           const vLang = (state.aiConfig && state.aiConfig.voiceLang) || 'en-IN';
           const vGender = (state.aiConfig && state.aiConfig.voiceGender) || 'female';
@@ -8687,7 +8771,8 @@
         }
         if (t.closest('#spici-voice-bubble') && !t.closest('button, select')) {
           if (spiciVoiceMode && window.SpiciLiveVoice) {
-            window.SpiciLiveVoice.interrupt();
+            if (voiceLiveStatus === 'speaking') window.SpiciLiveVoice.interrupt();
+            else if (voiceLiveStatus === 'listening') window.SpiciLiveVoice.finishTurn();
           }
           return;
         }
@@ -11556,6 +11641,12 @@
 
       const pollUpdates = () => {
         if (document.visibilityState !== 'visible') return;
+        if (state.appTab === 'bot') {
+          const inp = document.getElementById('bot-prompt-input');
+          if ((document.activeElement && document.activeElement.id === 'bot-prompt-input') || (inp && inp.value.trim().length > 0)) {
+            return;
+          }
+        }
         syncFromBackend({ fromRealtime: true });
       };
       sseSyncTimer = setInterval(pollUpdates, 8000);

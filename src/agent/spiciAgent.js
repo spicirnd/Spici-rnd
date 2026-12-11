@@ -44,9 +44,9 @@ const IMAGE_MODELS = [
 ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
 
 const TIER_MODELS = {
-  lite: ['gemini-2.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-flash-lite-latest', 'gemini-flash-latest'],
-  flash: ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest'],
-  pro: ['gemini-3.8-pro', 'gemini-2.5-pro', 'gemini-pro-latest', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest']
+  lite: ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-3.8-flash', 'gemini-flash-lite-latest', 'gemini-flash-latest'],
+  flash: ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-flash-latest', 'gemini-flash-lite-latest'],
+  pro: ['gemini-3.8-flash', 'gemini-2.5-pro', 'gemini-pro-latest', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-flash-latest']
 };
 
 function toPublicModelTier(modelName) {
@@ -286,11 +286,19 @@ function isLightQuery(prompt = '', { voiceMode = false, hasMedia = false, teamMo
 
 function getMaxTokensForQuery(prompt = '', { voiceMode = false, hasMedia = false, teamMode = false } = {}) {
   const text = String(prompt || '').trim();
-  const wordCount = text.split(/\s+/).filter(Boolean).length;
+  if (voiceMode) return 350;
   const isDetailOrPulse = /^\/pulse\b/i.test(text) || /\b(explain in detail|in detail|detailed|elaborate|step[- ]by[- ]step)\b/i.test(text);
-  if (isDetailOrPulse || hasMedia || teamMode) return 450;
-  if (voiceMode || wordCount < 15) return 140;
-  return 260;
+  if (isDetailOrPulse || hasMedia || teamMode) return 1100;
+  const hasNonAscii = /[^\x00-\x7F]/.test(text);
+  const isListOrQuestion = /\?/.test(text) || /\b(list|steps|top|best|compare|why|how|what|who|where|when|which)\b/i.test(text);
+  if (hasNonAscii || isListOrQuestion) return 800;
+  return 650;
+}
+
+function needsLiveWebSearch(prompt = '') {
+  const text = String(prompt || '').trim();
+  if (!text) return false;
+  return /\b(search on google|google|latest|today|news|weather|price|near me|services in|address|phone|kilometers|km|distance|route|directions|live score|current|stock price|exchange rate)\b/i.test(text);
 }
 
 function classifyQueryComplexity(prompt = '', historyLength = 0, { hasMedia = false, teamMode = false, styleRule = '', voiceMode = false } = {}) {
@@ -1258,6 +1266,7 @@ async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, 
       if (onProgress) {
         onProgress({ type: 'thinking', label: 'Thinking — working on it...' });
       }
+      const isProModel = /-pro(?:-|$)/i.test(modelName) || /3\.8-flash/i.test(modelName);
       const llmConfig = {
         model: modelName,
         apiKey,
@@ -1265,6 +1274,9 @@ async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, 
         maxOutputTokens,
         maxRetries: 0
       };
+      if (!isProModel) {
+        llmConfig.thinkingConfig = { thinkingBudget: 0 };
+      }
       if (GEMINI_BASE_URL) {
         llmConfig.baseUrl = GEMINI_BASE_URL;
       }
@@ -1459,12 +1471,16 @@ async function invokeGeminiDirectFallback({ apiKey, queryText, history = [], sys
   let locationBlocked = false;
   let errorReason = '';
   for (const modelName of candidates) {
-    const isProModel = /-pro(?:-|$)/i.test(modelName);
+    const isProModel = /-pro(?:-|$)/i.test(modelName) || /3\.8-flash/i.test(modelName);
     try {
       const endpoint = `${baseRoot}/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(key)}`;
+      const generationConfig = { temperature: isProModel ? 0.3 : 0.4, maxOutputTokens };
+      if (!isProModel) {
+        generationConfig.thinkingConfig = { thinkingBudget: 0 };
+      }
       const body = {
         contents,
-        generationConfig: { temperature: isProModel ? 0.3 : 0.4, maxOutputTokens }
+        generationConfig
       };
       if (systemPrompt) {
         body.systemInstruction = { parts: [{ text: systemPrompt }] };
@@ -1504,6 +1520,63 @@ async function invokeGeminiDirectFallback({ apiKey, queryText, history = [], sys
     } catch {}
   }
   return { text: '', modelUsed: '', isLocationBlocked: locationBlocked, errorReason };
+}
+
+async function invokeGeminiWithGoogleSearch({ queryText, history = [], systemPrompt = '', maxTokens = 800, apiKey = '' }) {
+  const keys = getGeminiCandidateKeys(apiKey);
+  if (!keys.length) return null;
+  const baseRoot = (GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
+  const cleanHist = normalizeConversationHistory(history).slice(-2);
+  const contents = cleanHist.map((h) => ({
+    role: h.role === 'user' ? 'user' : 'model',
+    parts: [{ text: String(h.text || '') }]
+  }));
+  const currentPart = { text: String(queryText || '') };
+  if (contents.length && contents[contents.length - 1].role === 'user') {
+    contents[contents.length - 1].parts.push(currentPart);
+  } else {
+    contents.push({ role: 'user', parts: [currentPart] });
+  }
+
+  for (const key of keys) {
+    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite']) {
+      try {
+        const endpoint = `${baseRoot}/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(key)}`;
+        const body = {
+          contents,
+          tools: [{ google_search: {} }],
+          generationConfig: {
+            temperature: 0.35,
+            maxOutputTokens: maxTokens,
+            thinkingConfig: { thinkingBudget: 0 }
+          }
+        };
+        if (systemPrompt) {
+          body.systemInstruction = { parts: [{ text: systemPrompt }] };
+        }
+        const resp = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(18000)
+        });
+        if (!resp.ok) continue;
+        const data = await resp.json().catch(() => ({}));
+        const cand = data?.candidates?.[0];
+        const parts = cand?.content?.parts;
+        const out = Array.isArray(parts) ? parts.map((p) => p.text || '').join('').trim() : '';
+        if (out) {
+          const chunks = cand?.groundingMetadata?.groundingChunks || [];
+          const sources = chunks
+            .map((c) => c?.web?.title || c?.web?.uri || '')
+            .filter(Boolean)
+            .slice(0, 4);
+          return { text: out, modelUsed: modelName, sources };
+        }
+      } catch {}
+    }
+  }
+  return null;
 }
 
 async function buildSmartFallback({ queryText, history = [], systemPrompt = '', postContext = null, isLocationBlocked = false, errorReason = '', lang = 'en-IN', apiKey = '', backupGeminiKeys = [], media = null, modelOrder = null, maxTokens = 550 }) {
@@ -1812,9 +1885,92 @@ async function runSpiciAgent({
   }
 
   const maxTokens = getMaxTokensForQuery(queryText, { voiceMode, hasMedia: Boolean(media), teamMode });
+  const wantsLiveWebSearch = Boolean(
+    !media &&
+    !teamMode &&
+    !activeSkill &&
+    !detectImageRequest(queryText).isImageRequest &&
+    !detectDocumentRequest(queryText).isDocRequest &&
+    needsLiveWebSearch(queryText)
+  );
+  if (wantsLiveWebSearch) {
+    const searchSysPrompt = buildSystemPrompt({
+      user,
+      memories: [],
+      styleRule,
+      lang,
+      media: null,
+      postContext,
+      isFirstTurn,
+      activeBot,
+      activeSkill: null,
+      activeConnectors: [],
+      teamMode: false,
+      voiceMode
+    });
+    const groundedHit = await invokeGeminiWithGoogleSearch({
+      queryText,
+      history: baseHistory.slice(-2),
+      systemPrompt: searchSysPrompt,
+      maxTokens,
+      apiKey: customApiKey
+    });
+    if (groundedHit && groundedHit.text) {
+      if (typeof onToken === 'function') onToken(groundedHit.text);
+      const savedSession = await persistTurnToSession({
+        user, sessionId, tempMode, postContext, queryText: rawQueryText, media,
+        replyText: groundedHit.text, sources: groundedHit.sources || ['Google Search'], steps: ['Google Search', 'Spici AI'],
+        actionsTaken: [], modelUsed: 'Spici AI', modelMode, history: baseHistory
+      });
+      return {
+        reply: groundedHit.text,
+        sources: groundedHit.sources || ['Google Search'],
+        steps: ['Google Search', 'Spici AI'],
+        actionsTaken: [],
+        approvalsPending: [],
+        botUsed: activeBot ? { slug: activeBot.slug, name: activeBot.name, roleTitle: activeBot.roleTitle } : null,
+        skillUsed: '',
+        modelUsed: 'Spici AI',
+        geminiModel: groundedHit.modelUsed || 'gemini-3.5-flash-lite',
+        lang,
+        needsSync: false,
+        session: savedSession
+      };
+    }
+    const groqSearchFallback = await invokeOpenAICompatFallback({
+      queryText,
+      history: baseHistory.slice(-2),
+      systemPrompt: searchSysPrompt,
+      maxTokens
+    });
+    if (groqSearchFallback && groqSearchFallback.text) {
+      if (typeof onToken === 'function') onToken(groqSearchFallback.text);
+      const savedSession = await persistTurnToSession({
+        user, sessionId, tempMode, postContext, queryText: rawQueryText, media,
+        replyText: groqSearchFallback.text, sources: [], steps: ['Spici AI'],
+        actionsTaken: [], modelUsed: 'Spici AI', modelMode, history: baseHistory
+      });
+      return {
+        reply: groqSearchFallback.text,
+        sources: [],
+        steps: ['Spici AI'],
+        actionsTaken: [],
+        approvalsPending: [],
+        botUsed: activeBot ? { slug: activeBot.slug, name: activeBot.name, roleTitle: activeBot.roleTitle } : null,
+        skillUsed: '',
+        modelUsed: 'Spici AI',
+        geminiModel: groqSearchFallback.model || 'llama-3.1-8b-instant',
+        lang,
+        needsSync: false,
+        session: savedSession
+      };
+    }
+  }
+
   const groqKey = cleanEnvKey(process.env.GROQ_API_KEY);
   const canRouteGroqFirst = Boolean(
     groqKey &&
+    !wantsLiveWebSearch &&
     !media &&
     !teamMode &&
     !customApiKey &&

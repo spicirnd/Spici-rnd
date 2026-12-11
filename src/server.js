@@ -33,7 +33,8 @@ const sessionConfig = {
   cookie: {
     maxAge: 365 * 24 * 60 * 60 * 1000, // 365 days persistent device login
     httpOnly: true,
-    sameSite: 'lax'
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL)
   }
 };
 if (db.isCloud && db.pool) {
@@ -44,9 +45,6 @@ if (db.isCloud && db.pool) {
     createTableIfMissing: true
   });
 }
-// Zero-DB health endpoint for cron-job.org / keep-alive
-app.get('/api/health', (req, res) => res.status(200).json({ ok: true }));
-
 let dbInitPromise = null;
 function ensureDbReady() {
   if (!dbInitPromise) {

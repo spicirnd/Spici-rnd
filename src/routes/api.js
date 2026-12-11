@@ -285,6 +285,7 @@ function parseVoiceJsonPayload(rawText) {
     const parsed = JSON.parse(cleaned);
     if (parsed && typeof parsed === 'object') {
       return {
+        language: String(parsed.language || parsed.lang || '').trim(),
         transcript: String(parsed.transcript || '').trim(),
         reply: String(parsed.reply || '').trim()
       };
@@ -307,57 +308,65 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
     if (geminiKey) {
       const b64 = file.buffer.toString('base64');
       const baseUrl = String(process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
-      const geminiModel = String(process.env.GEMINI_VOICE_MODEL || 'gemini-2.5-flash').trim();
+      const primaryVoiceModel = String(process.env.GEMINI_VOICE_MODEL || 'gemini-3.5-flash-lite').trim();
+      const voiceModels = [primaryVoiceModel, 'gemini-2.5-flash-lite']
+        .filter((m, idx, arr) => m && arr.indexOf(m) === idx);
       const promptText = [
-        'Listen to the user audio and auto-detect the spoken language (Telugu, Hindi, or English).',
-        'Return ONLY valid JSON with two string fields: {"transcript":"...","reply":"..."}.',
+        'Listen to the user audio carefully and auto-detect the spoken language (e.g., Telugu te-IN, Hindi hi-IN, English en-IN, etc.).',
+        'Return ONLY valid JSON with three string fields: {"language":"te-IN","transcript":"...","reply":"..."}.',
         'Rules:',
-        '- "transcript": exact user speech written in its native script (Telugu script తెలుగు for Telugu, Devanagari हिन्दी for Hindi, English for English).',
-        '- "reply": 2-3 short, natural spoken sentences answering helpfully in the exact same language and script, with zero markdown symbols (*, #, _, `, bullets).'
+        '- "language": BCP-47 tag matching the spoken language ("te-IN" for Telugu, "hi-IN" for Hindi, "en-IN" for English, etc.).',
+        '- "transcript": transcribe the user\'s full multi-sentence speech verbatim in its original spoken language and native script (Telugu in తెలుగు, Hindi in Devanagari हिन्दी, English in English). NEVER translate or Romanize.',
+        '- "reply": a fast, direct, accurate, concise answer in that EXACT same language and native script, with zero markdown symbols (*, #, _, `, bullets).'
       ].join('\n');
 
-      const resp = await fetch(
-        `${baseUrl}/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{
-              parts: [
-                { text: promptText },
-                { inlineData: { mimeType: mime, data: b64 } }
-              ]
-            }],
-            generationConfig: {
-              responseMimeType: 'application/json',
-              temperature: 0.4
-            }
-          })
+      for (const geminiModel of voiceModels) {
+        const resp = await fetch(
+          `${baseUrl}/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{
+                parts: [
+                  { text: promptText },
+                  { inlineData: { mimeType: mime, data: b64 } }
+                ]
+              }],
+              generationConfig: {
+                responseMimeType: 'application/json',
+                temperature: 0.35,
+                thinkingConfig: { thinkingBudget: 0 }
+              }
+            })
+          }
+        );
+        const data = await resp.json().catch(() => ({}));
+        const rawOut = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        const parsed = resp.ok ? parseVoiceJsonPayload(rawOut) : null;
+        if (parsed && parsed.transcript && parsed.reply) {
+          const detectedLang = parsed.language || detectTranscriptScriptLang(parsed.transcript || parsed.reply);
+          return res.json({
+            success: true,
+            language: detectedLang,
+            lang: detectedLang,
+            transcript: parsed.transcript,
+            reply: parsed.reply
+          });
         }
-      );
-      const data = await resp.json().catch(() => ({}));
-      const rawOut = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-      const parsed = resp.ok ? parseVoiceJsonPayload(rawOut) : null;
-      if (parsed && parsed.transcript && parsed.reply) {
-        return res.json({
-          success: true,
-          transcript: parsed.transcript,
-          reply: parsed.reply,
-          lang: detectTranscriptScriptLang(parsed.transcript || parsed.reply)
-        });
+        lastProviderError = { status: resp.status, message: data?.error?.message || `Voice primary status ${resp.status}` };
+        console.error(`Voice AI primary provider error (${geminiModel}):`, resp.status, data?.error || rawOut);
       }
-      lastProviderError = { status: resp.status, message: data?.error?.message || `Voice primary status ${resp.status}` };
-      console.error('Voice AI primary provider error:', resp.status, data?.error || rawOut);
     }
 
-    // Fallback: Groq Whisper STT + Groq llama-3.1-8b-instant
+    // Fallback: Groq Whisper STT + Groq llama-3.3-70b-versatile
     const groqKey = String(process.env.GROQ_API_KEY || '').trim();
     if (groqKey) {
       const form = new FormData();
       const ext = mime.includes('mp4') ? 'm4a' : mime.includes('aac') ? 'aac' : mime.includes('ogg') ? 'ogg' : 'webm';
       form.append('file', new Blob([file.buffer], { type: mime }), `voice.${ext}`);
       form.append('model', 'whisper-large-v3-turbo');
-      form.append('prompt', 'Transcribe accurately in Telugu (తెలుగు), Hindi (हिन्दी), or English.');
+      form.append('prompt', 'Transcribe verbatim in original spoken language and native script: Telugu (తెలుగు), Hindi (हिन्दी), or English.');
       const sttResp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
         method: 'POST',
         headers: { Authorization: `Bearer ${groqKey}` },
@@ -366,8 +375,8 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
       const sttData = await sttResp.json().catch(() => ({}));
       const transcript = String(sttData?.text || '').trim();
       if (sttResp.ok && transcript) {
-        const lang = detectTranscriptScriptLang(transcript);
-        const langName = lang === 'te-IN' ? 'Telugu (తెలుగు script)' : lang === 'hi-IN' ? 'Hindi (हिन्दी Devanagari script)' : 'English';
+        const language = detectTranscriptScriptLang(transcript);
+        const langName = language === 'te-IN' ? 'Telugu (తెలుగు script)' : language === 'hi-IN' ? 'Hindi (हिन्दी Devanagari script)' : 'English';
         const chatResp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
           method: 'POST',
           headers: {
@@ -375,13 +384,13 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
             Authorization: `Bearer ${groqKey}`
           },
           body: JSON.stringify({
-            model: 'llama-3.1-8b-instant',
-            temperature: 0.4,
-            max_tokens: 220,
+            model: 'llama-3.3-70b-versatile',
+            temperature: 0.35,
+            max_tokens: 350,
             messages: [
               {
                 role: 'system',
-                content: `You are Spici AI. Reply in ${langName} in 2-3 short, natural spoken sentences with zero markdown symbols.`
+                content: `You are Spici AI. Provide a fast, direct, accurate, concise answer in ${langName} with zero markdown symbols.`
               },
               { role: 'user', content: transcript }
             ]
@@ -390,7 +399,7 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
         const chatData = await chatResp.json().catch(() => ({}));
         const reply = String(chatData?.choices?.[0]?.message?.content || '').replace(/[*#`_~>|]+/g, '').trim();
         if (chatResp.ok && reply) {
-          return res.json({ success: true, transcript, reply, lang });
+          return res.json({ success: true, language, lang: language, transcript, reply });
         }
         lastProviderError = { status: chatResp.status, message: chatData?.error?.message || `Voice fallback chat status ${chatResp.status}` };
         console.error('Voice AI fallback chat error:', chatResp.status, chatData?.error || chatData);
@@ -507,43 +516,6 @@ router.post('/ai/transcribe', dictateUpload.single('audio'), async (req, res) =>
     }
     let lastProviderError = null;
     const cleanMime = String(file.mimetype || 'audio/webm').split(';')[0].trim().toLowerCase() || 'audio/webm';
-    const geminiKey = String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
-    if (geminiKey) {
-      const b64 = file.buffer.toString('base64');
-      const baseUrl = String(process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
-      const primaryTranscribeModel = String(process.env.GEMINI_TRANSCRIBE_MODEL || 'gemini-transcribe-1').trim();
-      const transcribeModels = primaryTranscribeModel === 'gemini-2.5-flash'
-        ? ['gemini-2.5-flash']
-        : [primaryTranscribeModel, 'gemini-2.5-flash'];
-
-      for (let i = 0; i < transcribeModels.length; i++) {
-        const geminiModel = transcribeModels[i];
-        const resp = await fetch(
-          `${baseUrl}/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{
-                parts: [
-                  { text: 'Transcribe the exact spoken words verbatim in their native script: Telugu script (తెలుగు) for Telugu, Hindi Devanagari (हिन्दी) for Hindi, or English for English. NEVER Romanize Telugu or Hindi. Output ONLY the transcription.' },
-                  { inlineData: { mimeType: cleanMime, data: b64 } }
-                ]
-              }],
-              generationConfig: { temperature: 0.1 }
-            })
-          }
-        );
-        const data = await resp.json().catch(() => ({}));
-        const text = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
-        if (resp.ok && text) {
-          return res.json({ success: true, text, lang: detectTranscriptScriptLang(text) });
-        }
-        lastProviderError = { status: resp.status, message: data?.error?.message || `STT primary status ${resp.status}` };
-        console.error(`STT provider error (${geminiModel}):`, resp.status, data?.error || data);
-      }
-    }
-
     const groqKey = String(process.env.GROQ_API_KEY || '').trim();
     if (groqKey) {
       const form = new FormData();
@@ -561,8 +533,50 @@ router.post('/ai/transcribe', dictateUpload.single('audio'), async (req, res) =>
         const text = String(data.text).trim();
         return res.json({ success: true, text, lang: detectTranscriptScriptLang(text) });
       }
-      lastProviderError = { status: resp.status, message: data?.error?.message || `STT fallback status ${resp.status}` };
-      console.error('STT fallback provider error:', resp.status, data?.error || data);
+      lastProviderError = { status: resp.status, message: data?.error?.message || `STT primary status ${resp.status}` };
+      console.error('STT primary provider (Groq) error:', resp.status, data?.error || data);
+    }
+
+    const geminiKey = String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+    if (geminiKey) {
+      const b64 = file.buffer.toString('base64');
+      const baseUrl = String(process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
+      const envTranscribeModel = String(process.env.GEMINI_TRANSCRIBE_MODEL || '').trim();
+      const transcribeModels = [
+        envTranscribeModel && envTranscribeModel !== 'gemini-transcribe-1' ? envTranscribeModel : '',
+        'gemini-3.5-flash-lite',
+        'gemini-2.5-flash-lite'
+      ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
+
+      for (let i = 0; i < transcribeModels.length; i++) {
+        const geminiModel = transcribeModels[i];
+        const resp = await fetch(
+          `${baseUrl}/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{
+                parts: [
+                  { text: 'Transcribe the exact spoken words verbatim in their native script: Telugu script (తెలుగు) for Telugu, Hindi Devanagari (हिन्दी) for Hindi, or English for English. NEVER Romanize Telugu or Hindi. Output ONLY the transcription.' },
+                  { inlineData: { mimeType: cleanMime, data: b64 } }
+                ]
+              }],
+              generationConfig: {
+                temperature: 0.1,
+                thinkingConfig: { thinkingBudget: 0 }
+              }
+            })
+          }
+        );
+        const data = await resp.json().catch(() => ({}));
+        const text = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+        if (resp.ok && text) {
+          return res.json({ success: true, text, lang: detectTranscriptScriptLang(text) });
+        }
+        lastProviderError = { status: resp.status, message: data?.error?.message || `STT fallback status ${resp.status}` };
+        console.error(`STT fallback provider error (${geminiModel}):`, resp.status, data?.error || data);
+      }
     }
 
     const errOut = getSpiciAiErrorResponse(lastProviderError);
@@ -1027,9 +1041,9 @@ router.get('/agent/bootstrap', requireAuth, async (req, res) => {
 
 const AGENT_RATE_WINDOW_MS = 60 * 60 * 1000;
 const AGENT_RATE_MAX = 20;
-const GUEST_AGENT_RATE_MAX = 3;
+const GUEST_AGENT_RATE_MAX = 15;
 const DAILY_TEXT_QUOTA_MAX = 15;
-const DAILY_VOICE_QUOTA_MAX = 3;
+const DAILY_VOICE_QUOTA_MAX = 25;
 const agentRateBuckets = new Map();
 const guestAgentBuckets = new Map();
 const dailyTextBuckets = new Map();
