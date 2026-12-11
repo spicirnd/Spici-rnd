@@ -1527,28 +1527,28 @@
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
 
-      const SCIENCE_SUBTOPICS = new Set(['cosmos', 'neuroscience', 'physics', 'habits', 'science']);
-      const SPIRITUALITY_SUBTOPICS = new Set(['meditation', 'consciousness', 'philosophy', 'spirituality']);
+      const SPIRITUALITY_REALM_TOPICS = new Set(['spirituality', 'meditation', 'philosophy', 'consciousness']);
+      const SCIENCE_REALM_TOPICS = new Set(['science', 'neuroscience', 'physics', 'cosmos', 'habits']);
 
-      function postMatchesSubtopicSet(post, subtopicSet) {
-        if (!post) return false;
-        const topicLow = String(post.topic || '').trim().toLowerCase();
-        if (topicLow && subtopicSet.has(topicLow)) return true;
-        const textLow = String(post.text || '').toLowerCase();
-        for (const t of subtopicSet) {
-          if (textLow.includes('#' + t)) return true;
-        }
-        return false;
+      function deriveRealmFromTopic(topic, fallbackRealm = 'Spirituality') {
+        const topicLow = String(topic || '').trim().toLowerCase();
+        if (SPIRITUALITY_REALM_TOPICS.has(topicLow)) return 'spirituality';
+        if (SCIENCE_REALM_TOPICS.has(topicLow)) return 'science';
+        const fb = String(fallbackRealm || '').trim().toLowerCase();
+        return fb === 'science' || fb.includes('science') ? 'science' : 'spirituality';
       }
 
       function matchesRealm(category, post = null) {
         if (state.activeRealm === 'All') return true;
         const realmLow = state.activeRealm.toLowerCase();
-        if (String(category || '').toLowerCase().includes(realmLow)) return true;
-        if (post) {
-          if (realmLow === 'science' && postMatchesSubtopicSet(post, SCIENCE_SUBTOPICS)) return true;
-          if (realmLow === 'spirituality' && postMatchesSubtopicSet(post, SPIRITUALITY_SUBTOPICS)) return true;
+        const topicLow = String((post && post.topic) || '').trim().toLowerCase();
+        if (topicLow) {
+          if (realmLow === 'spirituality') return SPIRITUALITY_REALM_TOPICS.has(topicLow);
+          if (realmLow === 'science') return SCIENCE_REALM_TOPICS.has(topicLow);
         }
+        const postRealmLow = String((post && post.realm) || category || '').trim().toLowerCase();
+        if (realmLow === 'spirituality') return postRealmLow === 'spirituality';
+        if (realmLow === 'science') return postRealmLow === 'science';
         return false;
       }
 
@@ -2594,10 +2594,16 @@
         if (activeTopic === 'All') return true;
         const topicLow = activeTopic.toLowerCase();
         if (topicLow === 'science') {
-          return String(post.category || '').toLowerCase().includes('science') || postMatchesSubtopicSet(post, SCIENCE_SUBTOPICS);
+          const postTopicLow = String(post.topic || '').trim().toLowerCase();
+          if (postTopicLow) return SCIENCE_REALM_TOPICS.has(postTopicLow);
+          const postRealmLow = String(post.realm || post.category || '').trim().toLowerCase();
+          return postRealmLow === 'science';
         }
         if (topicLow === 'spirituality') {
-          return String(post.category || '').toLowerCase().includes('spirituality') || postMatchesSubtopicSet(post, SPIRITUALITY_SUBTOPICS);
+          const postTopicLow = String(post.topic || '').trim().toLowerCase();
+          if (postTopicLow) return SPIRITUALITY_REALM_TOPICS.has(postTopicLow);
+          const postRealmLow = String(post.realm || post.category || '').trim().toLowerCase();
+          return postRealmLow === 'spirituality';
         }
         if (String(post.topic || '').toLowerCase() === topicLow) return true;
         return String(post.text || '').toLowerCase().includes('#' + topicLow);
@@ -7342,10 +7348,12 @@
           const picked = composerTopicBtn.dataset.composerTopic || '';
           composerSelectedTopic = composerSelectedTopic === picked ? '' : picked;
           const catSel = document.getElementById('post-category-input');
-          if (catSel && (picked === 'Science' || picked === 'Spirituality')) {
-            catSel.value = picked;
+          if (catSel && composerSelectedTopic) {
+            const derivedRealm = deriveRealmFromTopic(composerSelectedTopic, catSel.value);
+            const targetCat = derivedRealm === 'science' ? 'Science' : 'Spirituality';
+            catSel.value = targetCat;
             const srcWrap = document.getElementById('post-source-wrap');
-            if (srcWrap) srcWrap.classList.toggle('hidden', picked !== 'Science');
+            if (srcWrap) srcWrap.classList.toggle('hidden', targetCat !== 'Science');
           }
           document.querySelectorAll('.composer-topic-pill').forEach((btn) => {
             const active = btn.dataset.composerTopic === composerSelectedTopic;
@@ -11131,7 +11139,9 @@
         const textEl = document.getElementById('post-text-input');
         const text = textEl.value.trim(); if (!text) { showToast('Write something first.', 'error'); return; }
         const flag = checkContentSafety(text); if (flag) { showToast(flag, 'error'); return; }
-        const cat = document.getElementById('post-category-input').value;
+        const topic = composerSelectedTopic || '';
+        const derivedRealm = deriveRealmFromTopic(topic, document.getElementById('post-category-input').value);
+        const cat = derivedRealm === 'science' ? 'Science' : 'Spirituality';
         const mood = document.getElementById('post-mood-input').value;
         const sourceUrl = cat === 'Science' ? document.getElementById('post-source-input').value.trim() : '';
         const hasUpload = Boolean(pendingUploadedImageFile || pendingUploadedImage);
@@ -11150,8 +11160,9 @@
               id: tempId,
               authorId: me.id,
               category: cat,
+              realm: derivedRealm,
               mood,
-              topic: composerSelectedTopic || '',
+              topic,
               text,
               image: img,
               sourceUrl,
@@ -11173,8 +11184,9 @@
             body: {
               id: v !== 'upload' ? tempId : undefined,
               category: cat,
+              realm: derivedRealm,
               mood,
-              topic: composerSelectedTopic || '',
+              topic,
               text,
               image: img,
               sourceUrl,

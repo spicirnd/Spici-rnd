@@ -24,6 +24,17 @@ const routines = require('../agent/routines');
 
 const router = express.Router();
 
+const SPIRITUALITY_REALM_TOPICS = new Set(['spirituality', 'meditation', 'philosophy', 'consciousness']);
+const SCIENCE_REALM_TOPICS = new Set(['science', 'neuroscience', 'physics', 'cosmos', 'habits']);
+
+function deriveRealmFromTopic(topic, fallbackCategory = 'Spirituality') {
+  const topicLow = String(topic || '').trim().toLowerCase();
+  if (SPIRITUALITY_REALM_TOPICS.has(topicLow)) return 'spirituality';
+  if (SCIENCE_REALM_TOPICS.has(topicLow)) return 'science';
+  const fb = String(fallbackCategory || '').trim().toLowerCase();
+  return fb === 'science' || fb.includes('science') ? 'science' : 'spirituality';
+}
+
 async function requireAuth(req, res, next) {
   let user;
   try {
@@ -742,7 +753,9 @@ router.post('/posts', requireAuth, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Post text cannot be empty.' });
     }
     const id = String(req.body.id || ('post-' + Date.now()));
-    const category = String(req.body.category || 'Spirituality');
+    const topic = String(req.body.topic || '').trim().slice(0, 32);
+    const realm = deriveRealmFromTopic(topic, req.body.realm || req.body.category || 'Spirituality');
+    const category = realm === 'science' ? 'Science' : 'Spirituality';
     const mood = String(req.body.mood || 'Peaceful');
     const image = sanitizeVisualPreset(req.body.image);
     const sourceUrl = String(req.body.sourceUrl || '');
@@ -750,8 +763,9 @@ router.post('/posts', requireAuth, async (req, res) => {
       id,
       authorId: req.currentUser.uuid,
       category,
+      realm,
       mood,
-      topic: String(req.body.topic || '').trim().slice(0, 32),
+      topic,
       text,
       image,
       sourceUrl,
