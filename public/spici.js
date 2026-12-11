@@ -5657,37 +5657,7 @@
                 </div>
         `;
 
-        const existingInput = box.querySelector('#bot-prompt-input');
-        const existingMainBody = box.querySelector('#bot-main-body');
-        const existingExtras = box.querySelector('#bot-composer-extras');
-        const existingVoiceHost = box.querySelector('#bot-voice-overlay-host');
-        if (
-          existingInput &&
-          existingMainBody &&
-          existingExtras &&
-          !state.botPanelOpen &&
-          !(state.botProjectViewOpen && activeProj)
-        ) {
-          existingMainBody.innerHTML = chatBodyHTML;
-          existingExtras.innerHTML = composerExtrasHTML;
-          if (existingVoiceHost) existingVoiceHost.innerHTML = voiceOverlayHTML;
-          const liveBtn = box.querySelector('#bot-live-voice-btn');
-          if (liveBtn) liveBtn.classList.toggle('active', Boolean(spiciVoiceMode));
-          const modalsHost = box.querySelector('#bot-modals-host');
-          if (modalsHost) modalsHost.innerHTML = renderBotSettingsAndModalsHTML();
-          syncBotComposerActionButtons();
-          if (window.lucide) {
-            window.lucide.createIcons({ nodes: [existingMainBody, existingExtras, existingVoiceHost, modalsHost].filter(Boolean) });
-          }
-          if (isBotStreaming || isBotThinking) {
-            const listEl = document.getElementById('bot-messages-list');
-            if (listEl) listEl.scrollTop = listEl.scrollHeight;
-          }
-          return;
-        }
-
-        box.innerHTML = `
-          <div class="grok-shell relative flex w-full">
+        const sidebarHTML = `
             <!-- Mobile Sidebar Backdrop -->
             ${state.botHistoryOpen ? `<div id="bot-sidebar-backdrop" class="fixed inset-0 z-30 bg-slate-900/35 backdrop-blur-[1px] md:hidden"></div>` : ''}
 
@@ -5820,9 +5790,9 @@
                 </div>
               </div>
             </aside>
+        `;
 
-            <!-- Main Spici AI Workspace Canvas -->
-            <div class="relative flex min-w-0 min-h-0 flex-1 flex-col justify-between bg-white">
+        const headerHTML = `
               <!-- Top Header Bar (Pinned at top — stays fixed when mobile keyboard opens) -->
               <div class="relative shrink-0 z-20 flex items-center justify-between gap-2 border-b border-slate-100 bg-white px-3 py-2.5 sm:px-4 sm:py-3">
                 <div class="flex items-center gap-2 min-w-0 z-10">
@@ -5854,6 +5824,52 @@
                   </button>
                 </div>
               </div>
+        `;
+
+        const existingInput = box.querySelector('#bot-prompt-input');
+        const existingMainBody = box.querySelector('#bot-main-body');
+        const existingExtras = box.querySelector('#bot-composer-extras');
+        const existingVoiceHost = box.querySelector('#bot-voice-overlay-host');
+        const existingSidebarHost = box.querySelector('#bot-sidebar-host');
+        const existingHeaderHost = box.querySelector('#bot-header-host');
+        if (
+          existingInput &&
+          existingMainBody &&
+          existingExtras &&
+          existingSidebarHost &&
+          existingHeaderHost &&
+          !state.botPanelOpen &&
+          !(state.botProjectViewOpen && activeProj)
+        ) {
+          if (!document.activeElement || document.activeElement.id !== 'bot-history-search') {
+            existingSidebarHost.innerHTML = sidebarHTML;
+          }
+          existingHeaderHost.innerHTML = headerHTML;
+          existingMainBody.innerHTML = chatBodyHTML;
+          existingExtras.innerHTML = composerExtrasHTML;
+          if (existingVoiceHost) existingVoiceHost.innerHTML = voiceOverlayHTML;
+          const liveBtn = box.querySelector('#bot-live-voice-btn');
+          if (liveBtn) liveBtn.classList.toggle('active', Boolean(spiciVoiceMode));
+          const modalsHost = box.querySelector('#bot-modals-host');
+          if (modalsHost) modalsHost.innerHTML = renderBotSettingsAndModalsHTML();
+          syncBotComposerActionButtons();
+          if (window.lucide) {
+            window.lucide.createIcons({ nodes: [existingSidebarHost, existingHeaderHost, existingMainBody, existingExtras, existingVoiceHost, modalsHost].filter(Boolean) });
+          }
+          if (isBotStreaming || isBotThinking) {
+            const listEl = document.getElementById('bot-messages-list');
+            if (listEl) listEl.scrollTop = listEl.scrollHeight;
+          }
+          return;
+        }
+
+        box.innerHTML = `
+          <div class="grok-shell relative flex w-full">
+            <div id="bot-sidebar-host" class="contents">${sidebarHTML}</div>
+
+            <!-- Main Spici AI Workspace Canvas -->
+            <div class="relative flex min-w-0 min-h-0 flex-1 flex-col justify-between bg-white">
+              <div id="bot-header-host" class="shrink-0">${headerHTML}</div>
 
               <!-- Normal Workspace Content (Chat / Library / Project) -->
               ${state.botPanelOpen ? `
@@ -8749,6 +8765,7 @@
         }
         const loadSessBtn = t.closest('[data-load-session]');
         if (loadSessBtn) {
+          if (spiciVoiceMode) stopSpiciVoiceMode();
           const s = (state.botSessions || []).find((x) => x.id === loadSessBtn.dataset.loadSession);
           if (s) {
             state.activeBotSessionId = s.id;
@@ -8765,6 +8782,7 @@
         }
         const delSessBtn = t.closest('[data-delete-session]');
         if (delSessBtn) {
+          if (spiciVoiceMode) stopSpiciVoiceMode();
           const id = delSessBtn.dataset.deleteSession;
           state.botSessions = (state.botSessions || []).filter((x) => x.id !== id);
           if (state.activeBotSessionId === id) { state.activeBotSessionId = null; state.botMessages = []; }
