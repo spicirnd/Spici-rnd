@@ -252,6 +252,148 @@ function detectTranscriptScriptLang(txt) {
   return 'en-IN';
 }
 
+function getSpiciAiErrorResponse(err) {
+  const msg = String((err && (err.message || err.error || err)) || '');
+  const status = Number(err && (err.status || err.statusCode)) || 0;
+  if (status === 429 || /429|RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(msg)) {
+    return { status: 429, error: 'Spici AI hit its limit right now. Please try again later.' };
+  }
+  return { status: 503, error: 'Spici AI is temporarily unavailable. Please try again later.' };
+}
+
+function parseVoiceJsonPayload(rawText) {
+  const cleaned = String(rawText || '')
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .trim();
+  try {
+    const parsed = JSON.parse(cleaned);
+    if (parsed && typeof parsed === 'object') {
+      return {
+        transcript: String(parsed.transcript || '').trim(),
+        reply: String(parsed.reply || '').trim()
+      };
+    }
+  } catch {}
+  return null;
+}
+
+router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
+  try {
+    const file = req.file;
+    if (!file || !file.buffer || !file.buffer.length) {
+      return res.status(400).json({ success: false, error: 'Audio file is required.' });
+    }
+    let lastProviderError = null;
+    const rawMime = String(file.mimetype || 'audio/webm').split(';')[0].trim().toLowerCase();
+    const mime = rawMime || 'audio/webm';
+
+    const geminiKey = String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+    if (geminiKey) {
+      const b64 = file.buffer.toString('base64');
+      const baseUrl = String(process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
+      const geminiModel = String(process.env.GEMINI_VOICE_MODEL || 'gemini-2.5-flash').trim();
+      const promptText = [
+        'Listen to the user audio and auto-detect the spoken language (Telugu, Hindi, or English).',
+        'Return ONLY valid JSON with two string fields: {"transcript":"...","reply":"..."}.',
+        'Rules:',
+        '- "transcript": exact user speech written in its native script (Telugu script తెలుగు for Telugu, Devanagari हिन्दी for Hindi, English for English).',
+        '- "reply": 2-3 short, natural spoken sentences answering helpfully in the exact same language and script, with zero markdown symbols (*, #, _, `, bullets).'
+      ].join('\n');
+
+      const resp = await fetch(
+        `${baseUrl}/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{
+              parts: [
+                { text: promptText },
+                { inlineData: { mimeType: mime, data: b64 } }
+              ]
+            }],
+            generationConfig: {
+              responseMimeType: 'application/json',
+              temperature: 0.4
+            }
+          })
+        }
+      );
+      const data = await resp.json().catch(() => ({}));
+      const rawOut = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const parsed = resp.ok ? parseVoiceJsonPayload(rawOut) : null;
+      if (parsed && parsed.transcript && parsed.reply) {
+        return res.json({
+          success: true,
+          transcript: parsed.transcript,
+          reply: parsed.reply,
+          lang: detectTranscriptScriptLang(parsed.transcript || parsed.reply)
+        });
+      }
+      lastProviderError = { status: resp.status, message: data?.error?.message || `Voice primary status ${resp.status}` };
+      console.error('Voice AI primary provider error:', resp.status, data?.error || rawOut);
+    }
+
+    // Fallback: Groq Whisper STT + Groq llama-3.1-8b-instant
+    const groqKey = String(process.env.GROQ_API_KEY || '').trim();
+    if (groqKey) {
+      const form = new FormData();
+      const ext = mime.includes('mp4') ? 'm4a' : mime.includes('aac') ? 'aac' : mime.includes('ogg') ? 'ogg' : 'webm';
+      form.append('file', new Blob([file.buffer], { type: mime }), `voice.${ext}`);
+      form.append('model', 'whisper-large-v3-turbo');
+      form.append('prompt', 'Transcribe accurately in Telugu (తెలుగు), Hindi (हिन्दी), or English.');
+      const sttResp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${groqKey}` },
+        body: form
+      });
+      const sttData = await sttResp.json().catch(() => ({}));
+      const transcript = String(sttData?.text || '').trim();
+      if (sttResp.ok && transcript) {
+        const lang = detectTranscriptScriptLang(transcript);
+        const langName = lang === 'te-IN' ? 'Telugu (తెలుగు script)' : lang === 'hi-IN' ? 'Hindi (हिन्दी Devanagari script)' : 'English';
+        const chatResp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${groqKey}`
+          },
+          body: JSON.stringify({
+            model: 'llama-3.1-8b-instant',
+            temperature: 0.4,
+            max_tokens: 220,
+            messages: [
+              {
+                role: 'system',
+                content: `You are Spici AI. Reply in ${langName} in 2-3 short, natural spoken sentences with zero markdown symbols.`
+              },
+              { role: 'user', content: transcript }
+            ]
+          })
+        });
+        const chatData = await chatResp.json().catch(() => ({}));
+        const reply = String(chatData?.choices?.[0]?.message?.content || '').replace(/[*#`_~>|]+/g, '').trim();
+        if (chatResp.ok && reply) {
+          return res.json({ success: true, transcript, reply, lang });
+        }
+        lastProviderError = { status: chatResp.status, message: chatData?.error?.message || `Voice fallback chat status ${chatResp.status}` };
+        console.error('Voice AI fallback chat error:', chatResp.status, chatData?.error || chatData);
+      } else {
+        lastProviderError = { status: sttResp.status, message: sttData?.error?.message || `Voice fallback STT status ${sttResp.status}` };
+        console.error('Voice AI fallback STT error:', sttResp.status, sttData?.error || sttData);
+      }
+    }
+
+    const errOut = getSpiciAiErrorResponse(lastProviderError);
+    return res.status(errOut.status).json({ error: errOut.error });
+  } catch (err) {
+    console.error('Voice AI error:', err);
+    const errOut = getSpiciAiErrorResponse(err);
+    return res.status(errOut.status).json({ error: errOut.error });
+  }
+});
+
 router.post('/ai/transcribe', sttUpload.single('audio'), async (req, res) => {
   try {
     const file = req.file;
@@ -305,10 +447,12 @@ router.post('/ai/transcribe', sttUpload.single('audio'), async (req, res) => {
       }
     }
 
-    return res.status(503).json({ success: false, error: 'Server STT not configured.' });
+    const errOut = getSpiciAiErrorResponse(null);
+    return res.status(errOut.status).json({ error: errOut.error });
   } catch (err) {
     console.error('STT transcribe error:', err);
-    return res.status(500).json({ success: false, error: 'Transcription failed.' });
+    const errOut = getSpiciAiErrorResponse(err);
+    return res.status(errOut.status).json({ error: errOut.error });
   }
 });
 
@@ -777,7 +921,8 @@ router.post('/agent/chat', requireAuth, async (req, res) => {
     return res.json(payload);
   } catch (err) {
     console.error('Agent chat error:', err);
-    return res.status(500).json({ success: false, error: 'Spici AI Agent encountered an error.' });
+    const errOut = getSpiciAiErrorResponse(err);
+    return res.status(errOut.status).json({ error: errOut.error });
   }
 });
 
@@ -861,7 +1006,7 @@ router.post('/agent/chat/stream', requireAuth, async (req, res) => {
     return;
   } catch (err) {
     console.error('Agent stream error:', err);
-    sendEvent('error', { error: err.message || 'Spici AI failed.' });
+    sendEvent('error', { error: getSpiciAiErrorResponse(err).error });
     if (!res.writableEnded) res.end();
     return;
   } finally {
@@ -895,7 +1040,8 @@ router.post('/agent/guest-chat', async (req, res) => {
     return res.json({ success: true, ...result });
   } catch (err) {
     console.error('Agent guest chat error:', err);
-    return res.status(500).json({ success: false, error: 'Spici AI Agent encountered an error.' });
+    const errOut = getSpiciAiErrorResponse(err);
+    return res.status(errOut.status).json({ error: errOut.error });
   }
 });
 

@@ -450,15 +450,13 @@
       html:has(#app-body.spici-bot-mobile-lock),
       #app-body.spici-bot-mobile-lock {
         overflow: hidden !important;
-        height: var(--spici-vvh, 100dvh);
+        height: 100dvh;
         overscroll-behavior: none;
       }
       #app-body.spici-bot-mobile-lock #app-view-bot {
         position: fixed;
-        left: 0;
-        right: 0;
-        top: var(--spici-vvt, 0px);
-        height: var(--spici-vvh, 100dvh);
+        inset: 0;
+        height: 100dvh;
         z-index: 35;
         padding: 6px;
         background: #f1f5f9;
@@ -469,6 +467,7 @@
         height: 100% !important;
         min-height: 0 !important;
         max-height: 100% !important;
+        overflow: hidden;
       }
       .grok-shell {
         min-height: calc(100dvh - 28px);
@@ -477,7 +476,11 @@
         border-radius: 16px;
       }
       #bot-messages-list {
+        flex: 1 1 0%;
+        min-height: 0;
         max-height: none !important;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
       }
     }
     .grok-sidebar {
@@ -487,12 +490,14 @@
     .grok-pill-composer {
       background: #ffffff;
       border: 1px solid #e2e8f0;
-      box-shadow: 0 8px 28px rgba(15, 23, 42, 0.07);
-      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
     }
     .grok-pill-composer:focus-within {
       border-color: #cbd5e1;
-      box-shadow: 0 10px 32px rgba(2, 132, 199, 0.11);
+    }
+    #bot-prompt-input {
+      font-size: 16px !important;
+      line-height: 1.4;
     }
     :root:not(.dark) #bot-prompt-input {
       background: transparent !important;
@@ -682,22 +687,22 @@
       }
     }
 
-    /* Create New Q&A Modal: explicit high-contrast dark surface (#14171f) & #f8fafc text */
+    /* Create New Q&A Modal: clean White Theme (#ffffff surface, #111827 text) */
     #create-post-modal:not(.hidden) {
       display: flex;
       z-index: 60;
       opacity: 1;
       align-items: stretch;
       justify-content: center;
-      background-color: rgba(0, 0, 0, 0.78);
+      background-color: rgba(15, 23, 42, 0.45);
     }
     #create-post-card {
       display: flex;
       flex-direction: column;
       width: 100%;
       height: 100dvh;
-      background-color: #14171f !important;
-      color: #f8fafc !important;
+      background-color: #ffffff !important;
+      color: #111827 !important;
       opacity: 1;
       position: relative;
       z-index: 1;
@@ -712,66 +717,84 @@
         max-height: 88dvh;
         max-width: 600px;
         border-radius: 16px;
-        border: 1px solid #2a303c !important;
+        border: 1px solid #e5e7eb !important;
       }
     }
     #create-post-card > div:first-child,
     #create-post-card > div:last-child {
-      background-color: #14171f !important;
-      border-color: #2a303c !important;
+      background-color: #ffffff !important;
+      border-color: #e5e7eb !important;
     }
     #create-post-modal .border-white\/10,
     #create-post-modal .border-white\/15,
     #create-post-modal .border-white\/\[0\.06\] {
-      border-color: #2a303c !important;
+      border-color: #e5e7eb !important;
     }
     #create-post-modal .text-white,
     #create-post-modal #post-text-input {
       background-color: transparent !important;
-      color: #f8fafc !important;
+      color: #111827 !important;
       border-color: transparent !important;
     }
     #create-post-modal #post-text-input::placeholder,
     #create-post-modal #post-source-input::placeholder {
-      color: #9ca3af !important;
+      color: #6b7280 !important;
       opacity: 1;
     }
-    #create-post-modal [data-close-modal="create-post-modal"],
-    #create-post-modal #save-draft-btn,
-    #create-post-modal .composer-topic-pill:not(.bg-amber-400) {
-      color: #f8fafc !important;
-      border-color: #334155 !important;
-      background-color: #1e293b !important;
+    #create-post-modal [data-close-modal="create-post-modal"] {
+      color: #374151 !important;
+      background-color: transparent !important;
+      border-color: transparent !important;
+    }
+    #create-post-modal [data-close-modal="create-post-modal"] svg {
+      color: #374151 !important;
+    }
+    #create-post-modal #save-draft-btn {
+      color: #374151 !important;
+      border-color: #e5e7eb !important;
+      background-color: #f3f4f6 !important;
     }
     #create-post-modal [data-close-modal="create-post-modal"]:hover,
-    #create-post-modal #save-draft-btn:hover,
+    #create-post-modal #save-draft-btn:hover {
+      background-color: #e5e7eb !important;
+      color: #111827 !important;
+    }
+    #create-post-modal .composer-topic-pill:not(.bg-amber-400) {
+      color: #374151 !important;
+      border-color: #e5e7eb !important;
+      background-color: #f3f4f6 !important;
+    }
     #create-post-modal .composer-topic-pill:not(.bg-amber-400):hover {
-      background-color: #334155 !important;
-      color: #ffffff !important;
+      background-color: #e5e7eb !important;
+      color: #111827 !important;
     }
     #create-post-modal #composer-media-upload-btn,
     #create-post-modal #composer-media-upload-btn svg {
-      color: #38bdf8 !important;
+      color: #374151 !important;
+    }
+    #create-post-modal #composer-media-upload-btn:hover {
+      background-color: #f3f4f6 !important;
+      color: #111827 !important;
     }
     #create-post-modal .composer-topic-pill.bg-amber-400 {
-      background-color: #f5b041 !important;
-      color: #0b0f19 !important;
-      border-color: #f5b041 !important;
+      background-color: #0f172a !important;
+      color: #ffffff !important;
+      border-color: #0f172a !important;
     }
     #create-post-modal #post-char-count,
     #create-post-modal #composer-user-badge {
-      color: #9ca3af !important;
+      color: #374151 !important;
     }
     #create-post-modal #post-category-input,
     #create-post-modal #post-mood-input,
     #create-post-modal #post-source-input {
-      background-color: #1e293b !important;
-      border-color: #334155 !important;
-      color: #f8fafc !important;
+      background-color: #f3f4f6 !important;
+      border-color: #e5e7eb !important;
+      color: #111827 !important;
     }
     #create-post-modal #publish-post-btn {
-      background-color: #f8fafc !important;
-      color: #0f172a !important;
+      background-color: #0f172a !important;
+      color: #ffffff !important;
     }
     #create-post-modal #publish-post-btn:disabled {
       opacity: 0.45 !important;

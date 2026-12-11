@@ -1488,6 +1488,7 @@
         state.mode = 'app';
         state.appViewState = 'workspace';
         state.activeRealm = targetRealm;
+        state.activeTopicFilter = 'All';
         state.exploreFilter = targetRealm;
         if (tab) state.appTab = tab;
         const postCat = document.getElementById('post-category-input');
@@ -2517,7 +2518,11 @@
         showToast('Quote Card downloaded & link copied!');
       }
 
-      const FEED_TOPICS = ['All', 'Science', 'Spirituality', 'Meditation', 'Neuroscience', 'Consciousness', 'Physics', 'Philosophy', 'Habits', 'Cosmos'];
+      const SPIRITUALITY_FEED_TOPICS = ['All', 'Spirituality', 'Meditation', 'Philosophy', 'Consciousness'];
+      const SCIENCE_FEED_TOPICS = ['All', 'Science', 'Neuroscience', 'Physics', 'Cosmos', 'Habits'];
+      function getActiveFeedTopics() {
+        return state.activeRealm === 'Science' ? SCIENCE_FEED_TOPICS : SPIRITUALITY_FEED_TOPICS;
+      }
       let composerSelectedTopic = '';
       let dailyPollState = null;
       let dailyPollLoading = false;
@@ -2584,7 +2589,8 @@
       }
 
       function matchesTopicFilter(post) {
-        const activeTopic = state.activeTopicFilter || 'All';
+        const feedTopics = getActiveFeedTopics();
+        const activeTopic = feedTopics.includes(state.activeTopicFilter) ? state.activeTopicFilter : 'All';
         if (activeTopic === 'All') return true;
         const topicLow = activeTopic.toLowerCase();
         if (topicLow === 'science') {
@@ -2603,10 +2609,11 @@
         const titleEl = document.getElementById('feed-live-date-title');
         if (titleEl) titleEl.textContent = `Today's Live Feed (${todayKey})`;
         document.getElementById('composer-user-badge').textContent = me ? `@${me.username}` : 'Login to post';
-        const activeTopic = state.activeTopicFilter || 'All';
+        const feedTopics = getActiveFeedTopics();
+        const activeTopic = feedTopics.includes(state.activeTopicFilter) ? state.activeTopicFilter : 'All';
         const topicPillsHTML = `
           <div class="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-            ${FEED_TOPICS.map((tp) => `
+            ${feedTopics.map((tp) => `
               <button type="button" data-filter-topic="${esc(tp)}" class="shrink-0 rounded-full px-3 py-1 text-[11px] font-bold transition ${activeTopic === tp ? 'bg-amber-400 text-slate-950' : 'border border-white/10 bg-[#0B1020] text-slate-300 hover:border-white/25 hover:text-white'}">${esc(tp)}</button>
             `).join('')}
           </div>
@@ -2715,7 +2722,7 @@
           .filter((p) => {
             if (!q) return true;
             const author = getUserById(p.authorId);
-            const hay = [p.text, p.category, p.mood, author && author.username, author && author.name].filter(Boolean).join(' ').toLowerCase();
+            const hay = [p.text, p.topic, p.category, p.mood, author && author.username, author && author.name].filter(Boolean).join(' ').toLowerCase();
             return hay.includes(q);
           })
           .map((p, idx) => ({ kind: 'post', item: p, score: extractOrderScore(p, idx) }));
@@ -2730,9 +2737,9 @@
           })
           .map((r, idx) => ({ kind: 'reel', item: r, score: extractOrderScore(r, idx) }));
 
-        const combined = [...postItems].sort((a, b) => b.score - a.score);
+        const combined = [...postItems].sort((a, b) => b.score - a.score).slice(0, 50);
         if (countEl) {
-          countEl.textContent = `${q ? `${matchedUsers.length} users • ` : ''}${postItems.length} Q&A`;
+          countEl.textContent = `${q ? `${matchedUsers.length} users • ` : ''}${combined.length} Q&A`;
         }
 
         if (!combined.length) {
@@ -4347,7 +4354,10 @@
             if (!spiciVoiceMode) { stream.getTracks().forEach((tr) => tr.stop()); return; }
             voiceMediaStream = stream;
             const chunks = [];
-            const rec = new MediaRecorder(stream);
+            const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+              ? 'audio/webm;codecs=opus'
+              : (MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : '');
+            const rec = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
             voiceMediaRecorder = rec;
             isBotListening = true;
             voiceLiveTranscript = '';
@@ -4386,7 +4396,7 @@
                   if (avg > 12) {
                     heardSpeech = true;
                     lastLoudAt = Date.now();
-                  } else if (heardSpeech && Date.now() - lastLoudAt > 1400) {
+                  } else if (heardSpeech && Date.now() - lastLoudAt > 1100) {
                     finishRecording();
                     return;
                   }
@@ -4411,7 +4421,8 @@
                 if (window.lucide) window.lucide.createIcons();
                 return;
               }
-              const audioBlob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+              const actualMime = rec.mimeType || mimeType || 'audio/webm';
+              const audioBlob = new Blob(chunks, { type: actualMime });
               if (audioBlob.size < 800) {
                 if (spiciVoiceMode && !isBotSpeaking && !isBotThinking) toggleBotVoice(true);
                 return;
@@ -4421,13 +4432,28 @@
               if (window.lucide) window.lucide.createIcons();
               try {
                 const fd = new FormData();
-                fd.append('audio', audioBlob, 'voice.webm');
-                const resp = await fetch('/api/ai/transcribe', { method: 'POST', credentials: 'same-origin', body: fd });
+                const ext = actualMime.includes('mp4') ? 'm4a' : actualMime.includes('aac') ? 'aac' : 'webm';
+                fd.append('audio', audioBlob, `voice.${ext}`);
+                const resp = await fetch('/api/ai/voice', { method: 'POST', credentials: 'same-origin', body: fd });
                 const data = await resp.json().catch(() => ({}));
                 isBotThinking = false;
-                if (resp.ok && data && data.text) {
-                  if (data.lang) voiceModeSessionLang = data.lang;
-                  submitDictatedPrompt(data.text);
+                if (resp.ok && data && data.transcript && data.reply) {
+                  const detectedLang = data.lang || detectInputLanguage(data.transcript || data.reply);
+                  if (detectedLang) voiceModeSessionLang = detectedLang;
+                  const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                  const userMsg = { id: 'bm-u-' + Date.now(), role: 'user', text: data.transcript, time: nowLabel };
+                  const botMsg = { id: 'bm-b-' + (Date.now() + 1), role: 'bot', text: data.reply, statusText: '', sources: [], steps: [], actionsTaken: [], modelUsed: 'Spici AI', time: nowLabel };
+                  state.botMessages.push(userMsg, botMsg);
+                  if (!state.activeBotSessionId && !state.botTempMode) state.activeBotSessionId = 'bs-' + Date.now();
+                  saveBotMessageToSession(userMsg, botMsg);
+                  saveState();
+                  renderBotView();
+                  if (window.lucide) window.lucide.createIcons();
+                  const listEl = document.getElementById('bot-messages-list');
+                  if (listEl) listEl.scrollTop = listEl.scrollHeight;
+                  try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch {}
+                  const spokenIdx = Math.max(0, state.botMessages.length - 1);
+                  speakBotText(data.reply, detectedLang, () => { if (spiciVoiceMode) startVoiceModeListening(); }, { msgIdx: spokenIdx });
                   return;
                 }
               } catch {}
@@ -5403,7 +5429,7 @@
               <button type="button" id="bot-upload-media-btn" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900" title="Attach image or video">
                 <i data-lucide="plus" class="h-4 w-4"></i>
               </button>
-              <input id="bot-prompt-input" type="text" autocomplete="off" aria-autocomplete="none" autocorrect="off" value="${esc(botPromptDraft)}" placeholder="Ask, research Spirituality &amp; Science, or build anything..." class="min-w-0 flex-1 bg-transparent px-1.5 py-1.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none" />
+              <input id="bot-prompt-input" type="text" autocomplete="off" aria-autocomplete="none" autocorrect="off" value="${esc(botPromptDraft)}" placeholder="Ask, research Spirituality &amp; Science, or build anything..." class="min-w-0 flex-1 bg-transparent px-1.5 py-1.5 text-base text-slate-900 placeholder-slate-400 focus:outline-none" />
               <button type="button" id="bot-voice-btn" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-slate-700 transition hover:bg-slate-200 hover:text-slate-900" title="${isBotListening ? 'Pause &amp; Send' : 'Voice Dictation'}" aria-label="${isBotListening ? 'Pause and send voice dictation' : 'Voice Dictation'}">
                 <i data-lucide="${isBotListening ? 'pause' : 'mic'}" class="h-4 w-4"></i>
               </button>
@@ -5556,7 +5582,7 @@
             <!-- Main Spici AI Workspace Canvas -->
             <div class="relative flex min-w-0 min-h-0 flex-1 flex-col justify-between bg-white">
               <!-- Top Header Bar (Pinned at top — stays fixed when mobile keyboard opens) -->
-              <div class="relative shrink-0 sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-slate-100 bg-white px-3 py-2.5 sm:px-4 sm:py-3">
+              <div class="relative shrink-0 z-20 flex items-center justify-between gap-2 border-b border-slate-100 bg-white px-3 py-2.5 sm:px-4 sm:py-3">
                 <div class="flex items-center gap-2 min-w-0 z-10">
                   <button type="button" id="bot-mobile-sidebar-btn" class="${sidebarCollapsed ? 'inline-flex' : 'inline-flex md:hidden'} h-8 w-8 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100" title="Open sidebar">
                     <i data-lucide="panel-left" class="h-4 w-4"></i>
@@ -5949,7 +5975,7 @@
                     `;
                   }).join('')}
                 </div>
-                <div class="mx-auto w-full max-w-[740px] px-4 pb-5 pt-2">
+                <div class="mx-auto w-full max-w-[740px] px-4 pb-5 pt-2 shrink-0">
                   ${composerHTML}
                 </div>
               `}
@@ -7055,11 +7081,11 @@
         // Clickable #Hashtag Jump
         const jumpTagBtn = t.closest('[data-jump-tag]') || t.closest('[data-search-tag]');
         if (jumpTagBtn) {
-          const tag = jumpTagBtn.dataset.jumpTag || jumpTagBtn.dataset.searchTag;
+          const tag = jumpTagBtn.dataset.jumpTag ?? jumpTagBtn.dataset.searchTag ?? '';
           state.mode = 'app';
           state.appViewState = 'workspace';
           state.appTab = 'search';
-          state.searchQuery = '#' + tag;
+          state.searchQuery = tag ? '#' + tag : '';
           const inp = document.getElementById('app-search-input');
           if (inp) inp.value = state.searchQuery;
           closeModal('post-modal');
@@ -8558,7 +8584,14 @@
           }
           return;
         }
-        if (t.closest('#bot-voice-btn')) { toggleBotVoice(true); return; }
+        if (t.closest('#bot-voice-btn')) {
+          if (spiciVoiceMode && isBotListening && voiceMediaRecorder && voiceMediaRecorder.state !== 'inactive') {
+            try { voiceMediaRecorder.stop(); } catch {}
+            return;
+          }
+          toggleBotVoice(true);
+          return;
+        }
         if (t.closest('#bot-live-voice-btn')) { if (spiciVoiceMode) stopSpiciVoiceMode(); else startSpiciVoiceMode(); return; }
         if (t.closest('#bot-voice-mode-mic-btn')) { toggleBotVoice(true); return; }
         if (t.closest('#bot-voice-mode-test-btn') || t.closest('#bot-settings-voice-test-btn')) {
@@ -8734,15 +8767,7 @@
       document.addEventListener('input', (e) => {
         if (!e.target) return;
         if (e.target.id === 'bot-prompt-input') {
-          const prevSlash = (botPromptDraft || '').startsWith('/');
           botPromptDraft = e.target.value;
-          const nowSlash = (botPromptDraft || '').startsWith('/');
-          if (prevSlash || nowSlash) {
-            const cur = e.target.selectionStart || botPromptDraft.length;
-            renderBotView(); if (window.lucide) window.lucide.createIcons();
-            const el = document.getElementById('bot-prompt-input');
-            if (el) { el.focus(); try { el.setSelectionRange(cur, cur); } catch (_) {} }
-          }
           syncBotComposerActionButtons();
           return;
         }
@@ -9703,8 +9728,8 @@
                 applyServerSnapshot(d2.state);
                 showToast('@spici replied!');
               } catch {
-                const aiReply = generateSpiciBotReply(text, null, p);
-                const aiText = aiReply.text + (aiReply.sources.length ? ` [Sources: ${aiReply.sources.join(', ')}]` : '');
+                  const aiReply = generateSpiciBotReply(text, null, p);
+                  const aiText = aiReply.text;
                 const d2 = await spiciApi(`/api/posts/${encodeURIComponent(postId)}/comment`, { method: 'POST', body: { text: aiText, asAi: true } });
                 applyServerSnapshot(d2.state);
               }
@@ -11447,19 +11472,7 @@
         }
       });
       function syncAgentVisualViewport() {
-        const root = document.documentElement;
-        if (!root) return;
-        const vv = window.visualViewport;
-        const vvh = vv && vv.height ? Math.round(vv.height) : window.innerHeight;
-        const vvt = vv && typeof vv.offsetTop === 'number' ? Math.max(0, Math.round(vv.offsetTop)) : 0;
-        root.style.setProperty('--spici-vvh', `${vvh}px`);
-        root.style.setProperty('--spici-vvt', `${vvt}px`);
-        const isBotMobileLock = state.mode === 'app' && state.appViewState === 'workspace' && state.appTab === 'bot' && window.innerWidth <= 1023;
-        if (isBotMobileLock) {
-          if (window.scrollY !== 0) window.scrollTo(0, 0);
-          const listEl = document.getElementById('bot-messages-list');
-          if (listEl) listEl.scrollTop = listEl.scrollHeight;
-        }
+        // Handled cleanly by 100dvh flex layout without per-keystroke scroll/resize jumps.
       }
       if (typeof window !== 'undefined') {
         syncAgentVisualViewport();

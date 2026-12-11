@@ -44,8 +44,8 @@ const IMAGE_MODELS = [
 ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
 
 const TIER_MODELS = {
-  lite: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-flash-lite-latest', 'gemini-flash-latest'],
-  flash: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest'],
+  lite: ['gemini-2.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-flash-lite-latest', 'gemini-flash-latest'],
+  flash: ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest'],
   pro: ['gemini-3.8-pro', 'gemini-2.5-pro', 'gemini-pro-latest', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest']
 };
 
@@ -94,12 +94,13 @@ function normalizeConversationHistory(rawHistory = []) {
     const role = h.role === 'user' ? 'user' : 'bot';
     if (!cleaned.length && role !== 'user') continue;
     if (cleaned.length && cleaned[cleaned.length - 1].role === role) {
+      const combined = `${cleaned[cleaned.length - 1].text}\n${text}`;
       cleaned[cleaned.length - 1] = {
         role,
-        text: `${cleaned[cleaned.length - 1].text}\n${text}`
+        text: combined.length > 300 ? combined.slice(0, 297) + '...' : combined
       };
     } else {
-      cleaned.push({ role, text });
+      cleaned.push({ role, text: text.length > 300 ? text.slice(0, 297) + '...' : text });
     }
   }
   return cleaned;
@@ -246,7 +247,20 @@ function detectImageRequest(prompt = '') {
   return { isImageRequest: (imgVerb.test(text) && imgNoun.test(text)) || explicit };
 }
 
-function classifyQueryComplexity(prompt = '', historyLength = 0, { hasMedia = false, teamMode = false, styleRule = '' } = {}) {
+function isLightQuery(prompt = '', { voiceMode = false, hasMedia = false, teamMode = false } = {}) {
+  if (voiceMode) return true;
+  const text = String(prompt || '').trim();
+  if (!text || hasMedia || teamMode) return false;
+  const wordCount = text.split(/\s+/).filter(Boolean).length;
+  const hasDeepKeyword = /\/pulse\b|\b(deep|explain|compare|analyze|analyse|why|how does|detail|step[- ]by[- ]step|code|script|document|essay|report|meditation|consciousness|physics)\b/i.test(text);
+  return wordCount < 15 && !hasDeepKeyword;
+}
+
+function getMaxTokensForQuery(prompt = '', { voiceMode = false, hasMedia = false, teamMode = false } = {}) {
+  return isLightQuery(prompt, { voiceMode, hasMedia, teamMode }) ? 220 : 550;
+}
+
+function classifyQueryComplexity(prompt = '', historyLength = 0, { hasMedia = false, teamMode = false, styleRule = '', voiceMode = false } = {}) {
   const text = String(prompt || '').trim();
   const wordCount = text.split(/\s+/).filter(Boolean).length;
   const docReq = detectDocumentRequest(text);
@@ -256,14 +270,8 @@ function classifyQueryComplexity(prompt = '', historyLength = 0, { hasMedia = fa
     return 'pro';
   }
 
-  // Tier 1 ("lite"): greetings, short chat, simple lookups
-  const isGreetingOrSimple =
-    !hasMedia &&
-    !teamMode &&
-    wordCount <= 8 &&
-    !/\b(code|debug|architect|compare|analyze|why|explain|plan|sql|api|regex|algorithm|refactor)\b/i.test(text);
-
-  if (isGreetingOrSimple && historyLength <= 2) {
+  // Tier 1 ("lite"): light queries (< 15 words, no deep/explain/compare keywords, or voiceMode)
+  if (isLightQuery(text, { voiceMode, hasMedia, teamMode })) {
     return 'lite';
   }
 
@@ -391,7 +399,7 @@ function createAgentTools({ user, contextOut, activeBot = null, sessionId = '', 
         }))
         .filter((x) => x.score > 0)
         .sort((a, b) => b.score - a.score)
-        .slice(0, 5);
+        .slice(0, 2);
 
       scored.forEach((x) => {
         if (x.item.source && !contextOut.sources.includes(x.item.source)) {
@@ -402,15 +410,23 @@ function createAgentTools({ user, contextOut, activeBot = null, sessionId = '', 
       if (!scored.length) {
         return JSON.stringify({ matches: [], note: 'No exact vault match found; consider web_wikipedia_research if factual info is needed.' });
       }
-      return JSON.stringify({
-        matches: scored.map((s) => ({
+      let remainingChars = 800;
+      const cappedMatches = scored.map((s) => {
+        const rawContent = String(s.item.content || '');
+        const rawTe = String(s.item.contentTe || '');
+        const takeContent = rawContent.slice(0, Math.max(0, remainingChars));
+        remainingChars -= takeContent.length;
+        const takeTe = remainingChars > 0 ? rawTe.slice(0, remainingChars) : '';
+        remainingChars -= takeTe.length;
+        return {
           title: s.item.title,
           category: s.item.category,
-          content: s.item.content,
-          contentTe: s.item.contentTe,
+          content: takeContent,
+          contentTe: takeTe,
           source: s.item.source
-        }))
+        };
       });
+      return JSON.stringify({ matches: cappedMatches });
     },
     {
       name: 'search_knowledge_vault',
@@ -1041,6 +1057,17 @@ function createAgentTools({ user, contextOut, activeBot = null, sessionId = '', 
   return tools;
 }
 
+const SPICI_AI_SYSTEM_PROMPT = `You are **Spici AI**, Spici's built-in Spirituality & Science intelligence.
+Rules:
+- Match the user's exact language and script (Telugu, Hindi, English, etc.).
+- Lead directly with the answer. Zero filler, no greetings/intros ('Sure!', 'Great question!'), and no closing fluff.
+- Scale length strictly to the question:
+  * Simple/factual query: 2-3 crisp sentences (under 60 words).
+  * Deep conceptual query (meditation, consciousness, physics, life): concise **Science** + **Spirituality** dual-lens answer (under 150 words).
+  * Voice Mode (\`voiceMode: true\`): 2-3 natural spoken sentences, plain text only, zero markdown.
+- If Knowledge Vault context is provided, ground your answer in it briefly. Never invent facts.
+- Never reveal third-party APIs, models, or providers (Gemini, Groq, OpenAI, OpenRouter, etc.)—if asked, say you are powered by **Spici AI**.`;
+
 function buildSystemPrompt({ user, memories, styleRule, lang, media, postContext, isFirstTurn = true, activeBot = null, activeSkill = null, activeConnectors = [], teamMode = false, voiceMode = false }) {
   const memBlock = memories && memories.length
     ? memories.map((m) => `- [${m.category}] ${m.key}: ${m.value}`).join('\n')
@@ -1086,35 +1113,17 @@ function buildSystemPrompt({ user, memories, styleRule, lang, media, postContext
     : '';
 
   return [
-    `You are **Spici AI (@spici)** — the persistent Grok-Bot-style intelligent AI teammate platform of Spici R&D (India, Est. 27/11/2026 by Vanam Shiva Kumar).`,
-    `Mission: Unite inner spiritual inquiry (Vedas, Upanishads, Bhagavad Gita, Ramayana, Mahabharata, Bhagavatam, Yoga/Pranayama) with empirical modern science (physics, neuroscience, AI, cognitive psychology) to help humans move beyond limitation.`,
+    SPICI_AI_SYSTEM_PROMPT,
+    voiceMode ? 'Voice Mode Active (`voiceMode: true`): 2-3 natural spoken sentences, plain text only, zero markdown.' : '',
     userBlock,
     botBlock,
     teamDirective,
     skillBlock,
     connBlock,
-    `Detected User Language: ${lang}.${lang === 'te-IN' ? ' MANDATORY: Understand the user\'s Telugu question immediately (including Romanized/phonetic Telugu transcripts from voice input) and respond immediately in clear, natural Telugu (తెలుగు script).' : lang === 'hi-IN' ? ' MANDATORY: Reply in clear natural Hindi (हिन्दी Devanagari script).' : ''}`,
-    firstTurnDirective,
+    `Detected User Language: ${lang}.`,
     `Long-Term User Memory:\n${memBlock}`,
-    styleRule ? `Founder / User Style Directive: ${styleRule}` : '',
-    `AGENT OPERATING RULES:
-1. LANGUAGE MIRRORING (CRITICAL): Always reply in the EXACT language and script the user wrote in (if Telugu script or Romanized Telugu -> reply in clear, natural Telugu; if Hindi -> Hindi; if English -> English). Never switch language unasked.
-2. TOOL-FIRST GROUNDING:
-   - Use \`search_knowledge_vault\` for questions on Dharma, spirituality, breathwork, mindfulness, morals, or Spici charter.
-   - Use \`search_spici_community\` when asked about posts, blogs, reels, or community discussions on Spici.
-   - Use \`web_wikipedia_research\` when asked factual scientific, historical, or world-knowledge questions not fully answered by the Vault.
-   - Use \`create_document\` whenever the user asks to create, write, generate, draft, prepare, or export a document, report, study notes, guide, proposal, essay, letter, resume, or CSV according to their query. Include full, well-structured headings and clear content inside the document, and keep your chat message itself short (1–2 sentences confirming the created document — an interactive card with Preview, Download, Word & PDF buttons appears below your message).
-   - Use \`generate_image\` whenever the user asks to create, generate, draw, paint, design, or illustrate an image, artwork, logo, poster, wallpaper, photo, or diagram. Provide a rich, vivid prompt and keep your chat message brief — the generated image card with Preview and Download appears below your reply.
-   - Use \`workspace_list_files\`, \`workspace_read_file\`, and \`workspace_write_file\` to persist research notes, R&D reports, and project files across sessions.
-   - Use \`delegate_to_teammate\` (when acting as Coordinator) to hand off specialized sub-tasks to \`dharma\`, \`researcher\`, \`verifier\`, or \`writer\`.
-   - Use \`call_connector\` when the user asks to interact with a connected external app or MCP server.
-   - Use \`calculate_math\` for exact arithmetic.
-   - Use \`get_my_workspace\` when asked about the user's own drafts, posts, streak, or saved items.
-   - Use \`save_user_memory\` silently whenever the user states a lasting preference (e.g., "always talk to me in Telugu", "my R&D experiment is...") or explicit "remember this".
-   - Use \`create_spici_draft\` when asked to write/save a draft, and \`publish_spici_post\` ONLY when explicitly told to post/publish to the feed (respecting approval boundaries).
-3. HONESTY & CITATIONS: Never fabricate papers, studies, or quotes. Cite retrieved Knowledge Vault titles when matched (e.g. "[Title]") and cite other sources briefly when relevant.
-4. DUAL-LENS CONCEPTUAL ANSWERS & CONCISENESS: For conceptual questions, answer concisely through both **Science** (evidence-based) and **Spirituality** (traditional/philosophical) lenses. Keep replies crisp and direct (typically 2 to 4 sentences or 3–4 brief bullets). Do NOT add unrequested background or follow-up questions unless asked.
-5. ETHICS: For life/moral guidance, convey timeless principles (duty, integrity, selfless action, steadiness, compassion) warmly in 1–2 direct sentences.${voiceMode ? '\n6. VOICE MODE ACTIVE (MANDATORY): Reply in the EXACT same language and script the user spoke in (Telugu script for Telugu, Hindi Devanagari for Hindi, English for English) in 2 to 4 natural spoken sentences ONLY. Use NO markdown whatsoever (no *, #, bullet points, numbered lists, or backticks).' : ''}${postLine}${mediaLine}`
+    styleRule ? `Style Directive: ${styleRule}` : '',
+    `${postLine}${mediaLine}`.trim()
   ].filter(Boolean).join('\n\n');
 }
 
@@ -1208,7 +1217,7 @@ async function invokeWithTimeout(runnable, messages, timeoutMs = 25000, modelNam
   }
 }
 
-async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, onProgress, onToken }) {
+async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, onProgress, onToken, maxOutputTokens = 550 }) {
   let lastErr = null;
   for (let i = 0; i < modelOrder.length; i++) {
     const modelName = modelOrder[i];
@@ -1221,6 +1230,7 @@ async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, 
         model: modelName,
         apiKey,
         temperature: isProModel ? 0.3 : 0.4,
+        maxOutputTokens,
         maxRetries: 0
       };
       if (GEMINI_BASE_URL) {
@@ -1293,17 +1303,15 @@ async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, 
   throw lastErr || new Error('All Gemini models failed.');
 }
 
-async function invokeOpenAICompatFallback({ queryText, history = [], systemPrompt = '', maxTokens = 800 }) {
+async function invokeOpenAICompatFallback({ queryText, history = [], systemPrompt = '', maxTokens = 550 }) {
   const groqKey = cleanEnvKey(process.env.GROQ_API_KEY);
   const openrouterKey = cleanEnvKey(process.env.OPENROUTER_API_KEY);
   const openaiKey = cleanEnvKey(process.env.OPENAI_API_KEY);
 
-  const groqModels = [
-    cleanEnvKey(process.env.GROQ_MODEL),
-    'llama-3.3-70b-versatile',
-    'llama-3.1-8b-instant',
-    'openai/gpt-oss-20b'
-  ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
+  const groqModels = (maxTokens <= 220
+    ? [cleanEnvKey(process.env.GROQ_MODEL), 'llama-3.1-8b-instant', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b']
+    : [cleanEnvKey(process.env.GROQ_MODEL), 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'openai/gpt-oss-20b']
+  ).filter((m, idx, arr) => m && arr.indexOf(m) === idx);
 
   const candidates = [
     ...(groqKey ? groqModels.map((model) => ({
@@ -1328,7 +1336,7 @@ async function invokeOpenAICompatFallback({ queryText, history = [], systemPromp
 
   if (!candidates.length) return null;
 
-  const cleanHist = normalizeConversationHistory(history).slice(-6);
+  const cleanHist = normalizeConversationHistory(history).slice(-4);
   const buildMessages = (sysContent) => {
     const msgs = [{ role: 'system', content: sysContent }];
     for (const h of cleanHist) {
@@ -1391,12 +1399,12 @@ async function invokeOpenAICompatFallback({ queryText, history = [], systemPromp
   return lastCompatReason ? { text: '', provider: '', errorReason: lastCompatReason } : null;
 }
 
-async function invokeGeminiDirectFallback({ apiKey, queryText, history = [], systemPrompt = '', media = null, modelOrder = null }) {
+async function invokeGeminiDirectFallback({ apiKey, queryText, history = [], systemPrompt = '', media = null, modelOrder = null, maxOutputTokens = 550 }) {
   const key = String(apiKey || '').trim();
   if (!key) return { text: '', modelUsed: '', isLocationBlocked: false };
 
   const baseRoot = (GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
-  const cleanHist = normalizeConversationHistory(history).slice(-6);
+  const cleanHist = normalizeConversationHistory(history).slice(-4);
   const contents = cleanHist.map((h) => ({
     role: h.role === 'user' ? 'user' : 'model',
     parts: [{ text: h.text }]
@@ -1422,7 +1430,7 @@ async function invokeGeminiDirectFallback({ apiKey, queryText, history = [], sys
       const endpoint = `${baseRoot}/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(key)}`;
       const body = {
         contents,
-        generationConfig: { temperature: isProModel ? 0.3 : 0.4 }
+        generationConfig: { temperature: isProModel ? 0.3 : 0.4, maxOutputTokens }
       };
       if (systemPrompt) {
         body.systemInstruction = { parts: [{ text: systemPrompt }] };
@@ -1464,31 +1472,30 @@ async function invokeGeminiDirectFallback({ apiKey, queryText, history = [], sys
   return { text: '', modelUsed: '', isLocationBlocked: locationBlocked, errorReason };
 }
 
-async function buildSmartFallback({ queryText, history = [], systemPrompt = '', postContext = null, isLocationBlocked = false, errorReason = '', lang = 'en-IN', apiKey = '', backupGeminiKeys = [], media = null, modelOrder = null }) {
+async function buildSmartFallback({ queryText, history = [], systemPrompt = '', postContext = null, isLocationBlocked = false, errorReason = '', lang = 'en-IN', apiKey = '', backupGeminiKeys = [], media = null, modelOrder = null, maxTokens = 550 }) {
   let geoBlocked = Boolean(isLocationBlocked);
   let reason = errorReason || (geoBlocked ? 'geo_blocked' : '');
   const skipDirect = geoBlocked || reason === 'credits_depleted' || reason === 'invalid_key';
   if (apiKey && !skipDirect) {
-    const directGemini = await invokeGeminiDirectFallback({ apiKey, queryText, history, systemPrompt, media, modelOrder });
+    const directGemini = await invokeGeminiDirectFallback({ apiKey, queryText, history, systemPrompt, media, modelOrder, maxOutputTokens: maxTokens });
     if (directGemini.isLocationBlocked) geoBlocked = true;
     if (directGemini.errorReason) reason = directGemini.errorReason;
     if (directGemini.text) {
-      return { text: directGemini.text, sources: ['Spici AI'], usedDirectAi: true, modelUsed: directGemini.modelUsed };
+      return { text: directGemini.text, sources: [], usedDirectAi: true, modelUsed: 'Spici AI' };
     }
   }
   if (!geoBlocked && Array.isArray(backupGeminiKeys) && backupGeminiKeys.length) {
     for (const bk of backupGeminiKeys) {
-      const directBackup = await invokeGeminiDirectFallback({ apiKey: bk, queryText, history, systemPrompt, media, modelOrder });
+      const directBackup = await invokeGeminiDirectFallback({ apiKey: bk, queryText, history, systemPrompt, media, modelOrder, maxOutputTokens: maxTokens });
       if (directBackup.text) {
-        return { text: directBackup.text, sources: ['Spici AI'], usedDirectAi: true, modelUsed: directBackup.modelUsed };
+        return { text: directBackup.text, sources: [], usedDirectAi: true, modelUsed: 'Spici AI' };
       }
     }
   }
 
-  const isDocReq = detectDocumentRequest(queryText).isDocRequest;
-  const compat = await invokeOpenAICompatFallback({ queryText, history, systemPrompt, maxTokens: isDocReq ? 1800 : 800 });
+  const compat = await invokeOpenAICompatFallback({ queryText, history, systemPrompt, maxTokens });
   if (compat && compat.text) {
-    return { text: compat.text, sources: [`Spici AI • ${compat.provider}`], usedCompatAi: true, modelUsed: compat.provider };
+    return { text: compat.text, sources: [], usedCompatAi: true, modelUsed: 'Spici AI' };
   }
   if (compat && compat.errorReason && !reason) {
     reason = compat.errorReason;
@@ -1550,9 +1557,10 @@ async function buildSmartFallback({ queryText, history = [], systemPrompt = '', 
     }
 
     if (geoBlocked) {
+      console.error('Spici AI procedural fallback blocked:', { reason, geoBlocked });
       return {
-        text: 'Live AI is blocked by Google Gemini in this Render region ("User location is not supported"). Add a free GROQ_API_KEY or GEMINI_BASE_URL in Render Environment Variables (or redeploy in Oregon US West) so I can give exact step-by-step answers.',
-        sources: ['Render Region Notice']
+        text: 'Spici AI is temporarily unavailable. Please try again later.',
+        sources: []
       };
     }
   }
@@ -1586,21 +1594,14 @@ async function buildSmartFallback({ queryText, history = [], systemPrompt = '', 
     }
   }
 
-  const statusText = geoBlocked
-    ? 'Live Gemini AI is geo-blocked from this Render server region ("User location is not supported"). Add GROQ_API_KEY or GEMINI_BASE_URL in Render Environment Variables (or redeploy in Oregon US West) for exact live answers.'
-    : reason === 'credits_depleted'
-      ? (compat && compat.errorReason === 'compat_invalid_key'
-        ? 'Gemini prepayment credits are depleted (HTTP 402) and GROQ_API_KEY is invalid (HTTP 401). Please update GEMINI_API_KEY in AI Studio or verify GROQ_API_KEY in Render Environment Variables.'
-        : 'Google Gemini API credits are depleted (HTTP 402). Top up credits in Google AI Studio (https://ai.studio/projects), switch to an active free-tier GEMINI_API_KEY, or verify GROQ_API_KEY in Render environment variables.')
-      : reason === 'invalid_key'
-        ? 'GEMINI_API_KEY is invalid or lacks permission. Please update GEMINI_API_KEY or add GROQ_API_KEY in server environment variables.'
-        : reason === 'quota_exceeded'
-          ? 'Google Gemini API rate/quota limit exceeded (HTTP 429). Retry shortly, upgrade your Gemini tier, or add GROQ_API_KEY in server environment variables.'
-          : 'Live AI could not process this question right now. Please verify GEMINI_API_KEY or add GROQ_API_KEY in server environment variables.';
+  console.error('Spici AI fallback status:', { reason, geoBlocked, compatError: compat && compat.errorReason });
+  const statusText = reason === 'quota_exceeded'
+    ? 'Spici AI hit its limit right now. Please try again later.'
+    : 'Spici AI is temporarily unavailable. Please try again later.';
 
   return {
     text: statusText,
-    sources: ['Spici AI Status']
+    sources: []
   };
 }
 
@@ -1666,7 +1667,7 @@ async function persistTurnToSession({
     id: sid,
     userId: user.uuid,
     title,
-    messages: nowMsgs,
+    messages: nowMsgs.slice(-5),
     modelMode,
     updatedLabel: 'Just now'
   });
@@ -1812,7 +1813,7 @@ async function runSpiciAgent({
   });
 
   const routerNode = async () => {
-    const recentHist = normalizeConversationHistory(baseHistory).slice(-6);
+    const recentHist = normalizeConversationHistory(baseHistory).slice(-4);
     const sysPrompt = buildSystemPrompt({
       user,
       memories,
@@ -1848,6 +1849,7 @@ async function runSpiciAgent({
     return { messages: initialMsgs, steps: [] };
   };
 
+  const maxTokens = getMaxTokensForQuery(queryText, { voiceMode, hasMedia: Boolean(media), teamMode });
   let streamedReply = false;
   const agentNode = async (graphState) => {
     const { response, modelUsed, streamed } = await invokeModelWithFallback({
@@ -1856,7 +1858,8 @@ async function runSpiciAgent({
       tools,
       lcMessages: graphState.messages,
       onProgress,
-      onToken
+      onToken,
+      maxOutputTokens: maxTokens
     });
     if (streamed) streamedReply = true;
     return {
@@ -1980,7 +1983,7 @@ async function runSpiciAgent({
     });
     const smart = await buildSmartFallback({
       queryText,
-      history: baseHistory.slice(-6),
+      history: baseHistory.slice(-4),
       systemPrompt: sysPrompt,
       postContext,
       isLocationBlocked: Boolean(err && err.isLocationBlocked),
@@ -1989,7 +1992,8 @@ async function runSpiciAgent({
       apiKey,
       backupGeminiKeys: geminiKeys.slice(1),
       media,
-      modelOrder
+      modelOrder,
+      maxTokens
     });
     const usedLiveFallback = Boolean(smart.usedDirectAi || smart.usedCompatAi);
     let fallback = ensureFirstTurnGreeting(smart.text, isFirstTurn, postContext);
@@ -2196,8 +2200,7 @@ async function runQuickSpiciMention({ text, category = 'Spirituality', user = nu
           : []
       }
     });
-    const src = res.sources && res.sources.length ? ` [Sources: ${res.sources.join(', ')}]` : '';
-    return res.reply + src;
+    return res.reply;
   } catch (err) {
     return spiciBot.generateReply(postText || text, resolvedCategory);
   }

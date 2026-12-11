@@ -1713,11 +1713,18 @@ function createPgDb(connectionString) {
       const ex = await query('SELECT created_ts FROM agent_sessions WHERE id = $1 AND user_id = $2 LIMIT 1', [id, userId]);
       const now = Date.now();
       const createdTs = ex.rows[0] ? Number(ex.rows[0].created_ts) : now;
+      const cappedMessages = Array.isArray(messages) ? messages.slice(-5) : [];
       await query(
         `INSERT INTO agent_sessions (id, user_id, title, messages_json, model_mode, updated_label, created_ts, updated_ts)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
          ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, messages_json = EXCLUDED.messages_json, model_mode = EXCLUDED.model_mode, updated_label = EXCLUDED.updated_label, updated_ts = EXCLUDED.updated_ts`,
-        [id, userId, title || 'New Chat', JSON.stringify(messages || []), modelMode, updatedLabel, createdTs, now]
+        [id, userId, title || 'New Chat', JSON.stringify(cappedMessages), modelMode, updatedLabel, createdTs, now]
+      );
+      await query(
+        `DELETE FROM agent_sessions
+         WHERE user_id = $1
+           AND id NOT IN (SELECT id FROM agent_sessions WHERE user_id = $1 ORDER BY updated_ts DESC LIMIT 5)`,
+        [userId]
       );
       return this.getAgentSession(id, userId);
     },
