@@ -1,8 +1,11 @@
 (function () {
   const DEFAULT_SILENCE_MS = 1800;
-  const DEFAULT_RMS_THRESHOLD = 0.015;
+  const DEFAULT_RMS_THRESHOLD = 0.008;
+  const MAX_RECORDING_MS = 45000;
 
   let active = false;
+  let sessionGen = 0;
+  let sharedAudioCtx = null;
   let callbacks = {};
   let currentRecorderHandle = null;
   let currentSpeechResolve = null;
@@ -29,17 +32,22 @@
     let stopped = false;
     let rec = null;
     let stream = null;
-    let audioCtx = null;
+    let sourceNode = null;
     let vadTimer = null;
+    let maxCapTimer = null;
 
     const cleanup = () => {
       if (vadTimer) {
         clearInterval(vadTimer);
         vadTimer = null;
       }
-      if (audioCtx) {
-        try { audioCtx.close(); } catch {}
-        audioCtx = null;
+      if (maxCapTimer) {
+        clearTimeout(maxCapTimer);
+        maxCapTimer = null;
+      }
+      if (sourceNode) {
+        try { sourceNode.disconnect(); } catch {}
+        sourceNode = null;
       }
       if (stream) {
         try { stream.getTracks().forEach((tr) => tr.stop()); } catch {}
@@ -93,18 +101,20 @@
         };
       });
 
-      // Set up Web Audio AnalyserNode silence detector (VAD)
+      // Set up Web Audio AnalyserNode silence detector (VAD) reusing sharedAudioCtx
       try {
         const AC = window.AudioContext || window.webkitAudioContext;
-        if (AC) {
-          audioCtx = new AC();
-          if (audioCtx.state === 'suspended') {
-            audioCtx.resume().catch(() => {});
+        if (!sharedAudioCtx && AC) {
+          sharedAudioCtx = new AC();
+        }
+        if (sharedAudioCtx) {
+          if (sharedAudioCtx.state === 'suspended') {
+            sharedAudioCtx.resume().catch(() => {});
           }
-          const source = audioCtx.createMediaStreamSource(stream);
-          const analyser = audioCtx.createAnalyser();
+          sourceNode = sharedAudioCtx.createMediaStreamSource(stream);
+          const analyser = sharedAudioCtx.createAnalyser();
           analyser.fftSize = 1024;
-          source.connect(analyser);
+          sourceNode.connect(analyser);
 
           const useFloat = typeof analyser.getFloatTimeDomainData === 'function';
           const floatBuf = useFloat ? new Float32Array(analyser.fftSize) : null;
@@ -146,7 +156,15 @@
         }
       } catch {}
 
-      rec.start(250);
+      maxCapTimer = setTimeout(() => {
+        stopRecording();
+      }, MAX_RECORDING_MS);
+
+      if (mimeType && mimeType.includes('mp4')) {
+        rec.start();
+      } else {
+        rec.start(250);
+      }
       if (typeof opts.onReady === 'function') opts.onReady();
       return await donePromise;
     })();
@@ -213,17 +231,24 @@
         utter.onerror = done;
         const estMs = Math.max(6000, cleanText.length * 140);
         currentSpeechTimer = setTimeout(done, estMs);
-        if (window.speechSynthesis.paused) window.speechSynthesis.resume();
-        window.speechSynthesis.speak(utter);
+        setTimeout(() => {
+          if (finished) return;
+          try {
+            if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+            window.speechSynthesis.speak(utter);
+          } catch {
+            done();
+          }
+        }, 60);
       } catch {
         done();
       }
     });
   }
 
-  async function runVoiceLoop() {
+  async function runVoiceLoop(gen) {
     let consecutiveErrors = 0;
-    while (active) {
+    while (active && gen === sessionGen) {
       setStatus('listening');
       let recorded = null;
       try {
@@ -234,15 +259,25 @@
         recorded = await currentRecorderHandle.promise;
       } catch (err) {
         currentRecorderHandle = null;
-        if (active && typeof callbacks.onError === 'function') {
+        if (!active || gen !== sessionGen) return;
+        if (typeof callbacks.onError === 'function') {
           callbacks.onError((err && err.message) || 'Could not capture voice — check microphone permission.');
         }
         stop();
         return;
       }
       currentRecorderHandle = null;
-      if (!active) return;
-      if (!recorded || !recorded.blob || recorded.blob.size === 0) {
+      if (!active || gen !== sessionGen) return;
+      if (!recorded || !recorded.blob || recorded.blob.size < 400) {
+        consecutiveErrors += 1;
+        if (consecutiveErrors >= 3) {
+          if (typeof callbacks.onError === 'function') {
+            callbacks.onError('Voice mode paused — no audio captured.');
+          }
+          stop();
+          return;
+        }
+        await new Promise((r) => setTimeout(r, 600));
         continue;
       }
 
@@ -257,7 +292,12 @@
           body: fd
         });
         const data = await resp.json().catch(() => ({}));
-        if (!active) return;
+        if (!active || gen !== sessionGen) return;
+
+        if (resp.ok && data && data.empty) {
+          consecutiveErrors = 0;
+          continue;
+        }
 
         if (!resp.ok || !data || !data.reply) {
           if (typeof callbacks.onError === 'function') {
@@ -288,11 +328,11 @@
           callbacks.onTurnResult({ language, transcript, reply });
         }
 
-        if (!active) return;
+        if (!active || gen !== sessionGen) return;
         setStatus('speaking');
         await speakReply(reply, language);
       } catch {
-        if (!active) return;
+        if (!active || gen !== sessionGen) return;
         consecutiveErrors += 1;
         if (consecutiveErrors >= 3) {
           if (typeof callbacks.onError === 'function') {
@@ -311,10 +351,31 @@
 
   function start(opts) {
     stop();
+    sessionGen += 1;
+    const gen = sessionGen;
     callbacks = opts || {};
     active = true;
+
+    // Synchronously unlock Web Audio & speechSynthesis on user gesture (before any await)
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) {
+        if (!sharedAudioCtx) sharedAudioCtx = new AC();
+        if (sharedAudioCtx.state === 'suspended') {
+          sharedAudioCtx.resume().catch(() => {});
+        }
+      }
+    } catch {}
+    try {
+      if (window.speechSynthesis && typeof SpeechSynthesisUtterance !== 'undefined') {
+        const unlockUtter = new SpeechSynthesisUtterance('');
+        unlockUtter.volume = 0;
+        window.speechSynthesis.speak(unlockUtter);
+      }
+    } catch {}
+
     setStatus('listening');
-    runVoiceLoop();
+    runVoiceLoop(gen);
   }
 
   function finishTurn() {
@@ -329,6 +390,7 @@
   }
 
   function stop() {
+    sessionGen += 1;
     const wasActive = active;
     active = false;
     if (currentRecorderHandle) {

@@ -35,22 +35,45 @@ function resolveDocumentExt(filename = '', mimeType = '') {
 }
 
 function extractTextFromDocxBuffer(buf) {
-  // Parse ZIP local file headers to locate word/document.xml
-  let offset = 0;
-  while (offset + 30 <= buf.length) {
-    const sig = buf.readUInt32LE(offset);
-    if (sig !== 0x04034b50) break; // Local file header signature
-    const compression = buf.readUInt16LE(offset + 8);
-    const compressedSize = buf.readUInt32LE(offset + 18);
-    const nameLen = buf.readUInt16LE(offset + 26);
-    const extraLen = buf.readUInt16LE(offset + 28);
-    const nameStart = offset + 30;
-    const dataStart = nameStart + nameLen + extraLen;
-    const entryName = buf.slice(nameStart, nameStart + nameLen).toString('utf8');
-    const dataEnd = dataStart + compressedSize;
-    if (dataEnd > buf.length) break;
+  // Locate ZIP End of Central Directory (0x06054b50) from the end of buf
+  let eocdOffset = -1;
+  const minOffset = Math.max(0, buf.length - 65557);
+  for (let i = buf.length - 22; i >= minOffset; i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset === -1) {
+    throw new Error('Could not find ZIP End of Central Directory inside DOCX archive.');
+  }
+
+  const cdOffset = buf.readUInt32LE(eocdOffset + 16);
+  const cdSize = buf.readUInt32LE(eocdOffset + 12);
+  const cdEnd = Math.min(buf.length, cdOffset + cdSize);
+
+  let pos = cdOffset;
+  while (pos + 46 <= cdEnd) {
+    if (buf.readUInt32LE(pos) !== 0x02014b50) break; // Central Directory header signature
+    const compression = buf.readUInt16LE(pos + 10);
+    const compressedSize = buf.readUInt32LE(pos + 20);
+    const nameLen = buf.readUInt16LE(pos + 28);
+    const extraLen = buf.readUInt16LE(pos + 30);
+    const commentLen = buf.readUInt16LE(pos + 32);
+    const localHeaderOffset = buf.readUInt32LE(pos + 42);
+    const entryName = buf.slice(pos + 46, pos + 46 + nameLen).toString('utf8');
 
     if (entryName === 'word/document.xml') {
+      if (localHeaderOffset + 30 > buf.length || buf.readUInt32LE(localHeaderOffset) !== 0x04034b50) {
+        throw new Error('Invalid local file header for word/document.xml.');
+      }
+      const localNameLen = buf.readUInt16LE(localHeaderOffset + 26);
+      const localExtraLen = buf.readUInt16LE(localHeaderOffset + 28);
+      const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
+      const dataEnd = dataStart + compressedSize;
+      if (dataEnd > buf.length) {
+        throw new Error('Truncated word/document.xml entry in DOCX archive.');
+      }
       const rawData = buf.slice(dataStart, dataEnd);
       const xmlBuf = compression === 8 ? zlib.inflateRawSync(rawData) : rawData;
       const xml = xmlBuf.toString('utf8');
@@ -67,7 +90,7 @@ function extractTextFromDocxBuffer(buf) {
         .replace(/\n{3,}/g, '\n\n')
         .trim();
     }
-    offset = dataEnd;
+    pos += 46 + nameLen + extraLen + commentLen;
   }
   throw new Error('Could not find word/document.xml inside DOCX archive.');
 }

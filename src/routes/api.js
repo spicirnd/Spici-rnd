@@ -374,6 +374,9 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
         const data = await resp.json().catch(() => ({}));
         const rawOut = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
         const parsed = resp.ok ? parseVoiceJsonPayload(rawOut) : null;
+        if (resp.ok && parsed && !String(parsed.transcript || '').trim()) {
+          return res.json({ ok: true, empty: true, language: 'en-IN', transcript: '', reply: '' });
+        }
         if (parsed && parsed.transcript && parsed.reply) {
           const detectedLang = parsed.language || detectTranscriptScriptLang(parsed.transcript || parsed.reply);
           return res.json({
@@ -404,6 +407,9 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
       });
       const sttData = await sttResp.json().catch(() => ({}));
       const transcript = String(sttData?.text || '').trim();
+      if (sttResp.ok && !transcript) {
+        return res.json({ ok: true, empty: true, language: 'en-IN', transcript: '', reply: '' });
+      }
       if (sttResp.ok && transcript) {
         const language = detectTranscriptScriptLang(transcript);
         const langName = language === 'te-IN' ? 'Telugu (తెలుగు script)' : language === 'hi-IN' ? 'Hindi (हिन्दी Devanagari script)' : 'English';
