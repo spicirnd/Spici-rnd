@@ -34,7 +34,7 @@
       }
     };
   </script>
-  <link rel="stylesheet" href="/spici.css?v=white2" />
+  <link rel="stylesheet" href="/spici.css?v=fix12" />
   <script defer src="/_vercel/insights/script.js"></script>
 </head>
 <body id="app-body" data-page="home" class="canvas-bg min-h-screen text-slate-900 antialiased selection:bg-amber-200/40 selection:text-slate-900">
@@ -399,15 +399,15 @@
     </footer>
   </main>
   <!-- ====================================================================== -->
-  <div id="app-shell" class="spici-fluid-shell px-3 pb-24 pt-4 sm:px-5 lg:px-8 xl:px-10 lg:pb-10">
+  <div id="app-shell" class="spici-fluid-shell px-3 pb-24 pt-4 sm:px-5 lg:px-0 lg:pt-0 lg:pb-0">
 
     <!-- ACTIVE SOCIAL WORKSPACE -->
     <div id="app-workspace" class="space-y-4">
       <div id="app-workspace-grid" class="grid grid-cols-1 gap-5 lg:grid-cols-[220px_minmax(0,1fr)_260px] xl:grid-cols-[240px_minmax(0,1fr)_280px] items-start">
         <!-- Left Sidebar -->
         <aside id="app-left-rail" class="hidden lg:block min-w-0">
-          <div class="sticky top-20 space-y-4">
-            <div class="surface rounded-3xl p-3 space-y-1">
+          <div class="lg:h-screen lg:sticky lg:top-0 lg:rounded-none lg:border-y-0 lg:border-l-0 lg:flex lg:flex-col lg:justify-between lg:px-3 lg:py-5 space-y-4">
+            <div class="surface rounded-3xl lg:rounded-none lg:border-0 lg:bg-transparent lg:shadow-none p-3 lg:p-0 space-y-1">
               <button type="button" data-app-tab="feed" class="app-nav-btn flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-400 transition hover:bg-white/5 hover:text-white"><i data-lucide="home" class="h-4 w-4"></i> <span>Home</span></button>
               <button type="button" data-app-tab="search" class="app-nav-btn flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-400 transition hover:bg-white/5 hover:text-white"><i data-lucide="search" class="h-4 w-4"></i> <span>Search</span></button>
               <button type="button" data-app-tab="bot" class="app-nav-btn flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-400 transition hover:bg-white/5 hover:text-white"><span class="flex items-center gap-2.5"><svg viewBox="0 0 64 64" class="h-5 w-5 shrink-0 rounded-md border border-slate-300 bg-white" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#ffffff"/><text x="10" y="45" font-family="Georgia, serif" font-weight="800" font-size="35" fill="#0f172a">S</text><line x1="33" y1="50" x2="49" y2="14" stroke="#0284c7" stroke-width="5" stroke-linecap="round"/><circle cx="52" cy="46" r="4.2" fill="#d97706"/></svg> <span>Agent</span></span></button>
@@ -425,7 +425,7 @@
         </aside>
 
         <!-- Center Column -->
-        <section class="min-w-0 space-y-4">
+        <section id="app-center-section" class="min-w-0 space-y-4 lg:px-6 lg:py-5">
 
           <!-- APP VIEW 1: FEED -->
           <div id="app-view-feed" class="app-view fade-in space-y-4">
@@ -1083,6 +1083,6 @@
   <div id="toast-container" class="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+5.25rem)] sm:bottom-6 z-[9999] flex flex-col items-center gap-2 px-4"></div>
 
   <script src="/spici-live-voice.js?v=fix10"></script>
-  <script src="/spici.js?v=fix10"></script>
+  <script src="/spici.js?v=fix12"></script>
 </body>
 </html>

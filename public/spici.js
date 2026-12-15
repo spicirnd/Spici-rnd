@@ -1726,8 +1726,14 @@
             const isMessagesTab = state.appTab === 'messages';
             const hideMobileBar = isFullCanvasTab || (isMessagesTab && state.messagesMobileChatOpen);
             if (mobileBar) mobileBar.classList.toggle('hidden', hideMobileBar);
+            appShell.classList.toggle('spici-desktop-fullcanvas', isFullCanvasTab);
             appShell.classList.toggle('pb-24', !hideMobileBar);
             appShell.classList.toggle('pb-3', hideMobileBar);
+            const centerSec = document.getElementById('app-center-section');
+            if (centerSec) {
+              centerSec.classList.toggle('lg:px-6', !(isFullCanvasTab || isMessagesTab));
+              centerSec.classList.toggle('lg:py-5', !(isFullCanvasTab || isMessagesTab));
+            }
             if (state.appTab !== 'reels') {
               const activeReelVid = document.getElementById('active-reel-video');
               if (activeReelVid && !activeReelVid.paused) {
@@ -5658,9 +5664,9 @@
               </div>
             ` : ''}
             <div class="flex flex-wrap items-center gap-1.5 px-1">
-              <button type="button" id="bot-pulse-btn" class="inline-flex items-center gap-1.5 rounded-full border border-cyan-200 bg-cyan-50 px-3 py-1 text-[11px] font-semibold text-sky-800 transition hover:bg-cyan-100">
-                <i data-lucide="sparkles" class="h-3 w-3 text-sky-600"></i>
-                <span>Today's Pulse</span>
+              <button type="button" id="bot-composer-upgrade-btn" class="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-[11px] font-semibold text-amber-800 transition hover:bg-amber-100">
+                <i data-lucide="sparkles" class="h-3 w-3 text-amber-600"></i>
+                <span>Upgrade Plan</span>
               </button>
             </div>
         `;
@@ -5724,7 +5730,7 @@
                   <p class="text-center text-sm font-medium text-slate-500">${state.botTempMode ? 'Chats are temporary and stay private to this session.' : 'You name it, we have it.'}</p>
                 </div>
         ` : `
-                <div id="bot-messages-list" class="mx-auto w-full max-w-[740px] flex-1 space-y-4 overflow-y-auto px-4 py-4 min-h-0">
+                <div id="bot-messages-list" class="max-w-3xl mx-auto w-full flex-1 space-y-4 overflow-y-auto px-4 py-4 min-h-0">
                   ${state.botTempMode ? `
                     <div class="flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900 px-3.5 py-2.5 text-xs text-white">
                       <span class="flex items-center gap-2 font-semibold"><i data-lucide="venetian-mask" class="h-4 w-4 text-sky-300"></i> Chats are temporary · This incognito conversation won't be saved.</span>
@@ -6361,7 +6367,7 @@
                 <div id="bot-main-body" class="flex min-h-0 flex-1 flex-col">
                   ${chatBodyHTML}
                 </div>
-                <div id="bot-composer-wrap" class="mx-auto w-full max-w-[740px] px-4 pb-5 pt-2 shrink-0">
+                <div id="bot-composer-wrap" class="max-w-3xl mx-auto w-full px-4 pb-5 pt-2 shrink-0">
                   ${composerHTML}
                 </div>
               `}
@@ -6747,9 +6753,9 @@
         };
 
         box.innerHTML = `
-          <div class="surface messages-shell flex overflow-hidden rounded-3xl">
+          <div class="surface messages-shell flex w-full overflow-hidden rounded-3xl lg:h-[calc(100dvh-2rem)] lg:grid lg:grid-cols-[340px_minmax(0,1fr)]">
             <!-- Left Pane: Search Username + Recent Chats -->
-            <div class="${showChatOnMobile ? 'hidden lg:flex' : 'flex'} w-full lg:w-[320px] xl:w-[350px] shrink-0 flex-col border-r border-white/10">
+            <div class="${showChatOnMobile ? 'hidden lg:flex' : 'flex'} w-full shrink-0 flex-col border-r border-white/10">
               <div class="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
                 <div class="flex items-center gap-2 min-w-0">
                   <button type="button" data-app-tab="feed" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-[#05070E] text-slate-200 hover:border-cyan-400" title="Back to Home">
@@ -8669,7 +8675,7 @@
         if (t.closest('#bot-app-switcher-btn')) { state.botAppMenuOpen = !state.botAppMenuOpen; state.botProfileMenuOpen = false; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
         if (t.closest('#bot-pm-settings-btn') || t.closest('#bot-sidebar-settings-gear-btn')) { state.botProfileMenuOpen = false; state.botHistoryOpen = false; state.botSettingsOpen = true; state.botSettingsTab = state.botSettingsTab || 'account'; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
         if (t.closest('#bot-pm-help-btn')) { state.botProfileMenuOpen = false; state.botHelpOpen = true; state.botHelpTab = state.botHelpTab || 'faq'; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
-        if (t.closest('#bot-pm-upgrade-btn') || t.closest('#bot-open-upgrade-btn') || t.closest('#bot-billing-refresh-btn')) {
+        if (t.closest('#bot-pm-upgrade-btn') || t.closest('#bot-open-upgrade-btn') || t.closest('#bot-composer-upgrade-btn') || t.closest('#bot-billing-refresh-btn')) {
           const openModal = !t.closest('#bot-billing-refresh-btn');
           state.botProfileMenuOpen = false;
           if (openModal) { state.botUpgradeOpen = true; state.billingCheckoutOrder = null; }
@@ -9134,16 +9140,6 @@
           showToast(state.botTempMode ? 'Incognito on — chats are temporary' : 'Incognito off');
           renderBotView(); if (window.lucide) window.lucide.createIcons();
           const inpEl = document.getElementById('bot-prompt-input'); if (inpEl) inpEl.focus();
-          return;
-        }
-        if (t.closest('#bot-pulse-btn')) {
-          const inpEl = document.getElementById('bot-prompt-input');
-          const formEl = document.getElementById('bot-chat-form');
-          if (inpEl && formEl) {
-            inpEl.value = '/pulse';
-            botPromptDraft = '/pulse';
-            formEl.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-          }
           return;
         }
         if (t.closest('#bot-new-chat-btn') || t.closest('#bot-top-new-chat-btn') || t.closest('#bot-clear-chat-btn')) {

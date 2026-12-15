@@ -857,12 +857,53 @@
       border-radius: 14px;
     }
 
-    /* Desktop: Balanced centered feed column (max-width: 640px) */
+    /* Desktop (>= 1024px): Full-screen Instagram / X / Grok web app layout */
     @media (min-width: 1024px) {
-      #app-workspace-grid > section {
-        max-width: 640px;
+      #app-view-feed,
+      #app-view-notifications {
+        max-width: 680px;
         width: 100%;
         margin-inline: auto;
+      }
+
+      #app-view-bot,
+      #app-view-messages,
+      #app-view-search,
+      #app-view-dashboard,
+      #app-view-admin {
+        width: 100%;
+        max-width: 100%;
+      }
+
+      #app-shell.spici-desktop-fullcanvas {
+        padding: 0 !important;
+        max-width: 100% !important;
+      }
+
+      #app-shell.spici-desktop-fullcanvas .grok-shell {
+        width: 100%;
+        height: 100dvh;
+        min-height: 100dvh;
+        max-height: 100dvh;
+        border-radius: 0 !important;
+        border: 0 !important;
+      }
+
+      #app-left-rail {
+        height: 100dvh;
+        position: sticky;
+        top: 0;
+        border-right: 1px solid rgba(148, 163, 184, 0.22);
+      }
+
+      #app-view-messages {
+        min-height: calc(100dvh - 24px);
+        height: calc(100dvh - 24px);
+      }
+
+      #app-view-messages .messages-shell {
+        height: 100%;
+        width: 100%;
       }
     }
 
