@@ -50,26 +50,79 @@
         <p id="stat-logins" class="mt-1 text-2xl font-bold text-cyan-300">-</p>
       </div>
       <div class="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-        <p class="text-[11px] uppercase tracking-wider text-slate-400">Posts</p>
-        <p id="stat-posts" class="mt-1 text-2xl font-bold text-white">-</p>
+        <p class="text-[11px] uppercase tracking-wider text-slate-400">AI Requests</p>
+        <p id="stat-ai-requests" class="mt-1 text-2xl font-bold text-white">-</p>
       </div>
       <div class="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-        <p class="text-[11px] uppercase tracking-wider text-slate-400">Reels</p>
-        <p id="stat-reels" class="mt-1 text-2xl font-bold text-white">-</p>
+        <p class="text-[11px] uppercase tracking-wider text-slate-400">Tokens / Cost</p>
+        <p id="stat-tokens-cost" class="mt-1 text-lg font-bold text-white">-</p>
       </div>
       <div class="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-        <p class="text-[11px] uppercase tracking-wider text-slate-400">Stories</p>
-        <p id="stat-stories" class="mt-1 text-2xl font-bold text-white">-</p>
+        <p class="text-[11px] uppercase tracking-wider text-slate-400">Verified Revenue</p>
+        <p id="stat-revenue" class="mt-1 text-2xl font-bold text-emerald-300">₹0</p>
       </div>
       <div class="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-        <p class="text-[11px] uppercase tracking-wider text-slate-400">DMs</p>
-        <p id="stat-dms" class="mt-1 text-2xl font-bold text-white">-</p>
+        <p class="text-[11px] uppercase tracking-wider text-slate-400">Pending UTRs</p>
+        <p id="stat-pending-utrs" class="mt-1 text-2xl font-bold text-amber-300">0</p>
       </div>
       <div class="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-        <p class="text-[11px] uppercase tracking-wider text-slate-400">Queries</p>
-        <p id="stat-queries" class="mt-1 text-2xl font-bold text-white">-</p>
+        <p class="text-[11px] uppercase tracking-wider text-slate-400">Agent / Feedback</p>
+        <p id="stat-agent-fb" class="mt-1 text-lg font-bold text-white">-</p>
       </div>
+      <span id="stat-posts" class="hidden"></span>
+      <span id="stat-reels" class="hidden"></span>
+      <span id="stat-stories" class="hidden"></span>
+      <span id="stat-dms" class="hidden"></span>
+      <span id="stat-queries" class="hidden"></span>
     </section>
+
+    <!-- Pending BharatPe UTR Verifications & Usage by Plan -->
+    <div class="grid gap-6 lg:grid-cols-3">
+      <section class="lg:col-span-2 rounded-3xl border border-white/10 bg-white/[0.03] p-5">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-bold text-white">Pending BharatPe UTR Verifications</h2>
+            <p class="text-xs text-slate-400">Approve only after matching the 12-digit UTR in your BharatPe merchant app.</p>
+          </div>
+          <span id="admin-health-pill" class="rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1 text-[11px] font-semibold text-emerald-300">Checking health...</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead>
+              <tr class="border-b border-white/10 text-[11px] uppercase tracking-wider text-slate-400">
+                <th class="py-2 pr-3">Order</th>
+                <th class="py-2 pr-3">User</th>
+                <th class="py-2 pr-3">Plan / ₹</th>
+                <th class="py-2 pr-3">12-Digit UTR</th>
+                <th class="py-2 pr-3">Status</th>
+                <th class="py-2">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="utr-tbody" class="divide-y divide-white/[0.06]">
+              <tr><td colspan="6" class="py-5 text-center text-slate-500">Loading UTR queue...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="rounded-3xl border border-white/10 bg-white/[0.03] p-5">
+        <h2 class="mb-1 text-base font-bold text-white">Usage by Plan</h2>
+        <p class="mb-3 text-xs text-slate-400">Aggregated AI requests, tokens &amp; estimated cost.</p>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead>
+              <tr class="border-b border-white/10 text-[11px] uppercase tracking-wider text-slate-400">
+                <th class="py-2 pr-3">Plan</th>
+                <th class="py-2 pr-3">Requests</th>
+                <th class="py-2 pr-3">Tokens</th>
+                <th class="py-2">Est. Cost</th>
+              </tr>
+            </thead>
+            <tbody id="plan-usage-tbody" class="divide-y divide-white/[0.06]"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
 
     <!-- Users Table -->
     <section class="rounded-3xl border border-white/10 bg-white/[0.03] p-5">
@@ -224,6 +277,71 @@
         `).join('') || '<tr><td colspan="4" class="py-5 text-center text-slate-500">No posts yet.</td></tr>';
       }
 
+      async function loadAdminAnalytics() {
+        try {
+          const res = await fetch('/api/admin/overview', { cache: 'no-store' });
+          const d = await res.json();
+          if (!d || !d.success) return;
+          document.getElementById('stat-ai-requests').textContent = `${d.aiRequests ?? 0} (${d.failedRequests ?? 0} err)`;
+          const totalTok = (d.tokensIn || 0) + (d.tokensOut || 0);
+          document.getElementById('stat-tokens-cost').textContent = `${totalTok} / $${Number(d.estimatedCostUsd || 0).toFixed(4)}`;
+          document.getElementById('stat-revenue').textContent = `₹${d.verifiedRevenueInr ?? 0}`;
+          document.getElementById('stat-pending-utrs').textContent = d.pendingUtrCount ?? 0;
+          document.getElementById('stat-agent-fb').textContent = `${d.agentRuns ?? 0} / ${d.feedbackCount ?? 0}`;
+          const hp = document.getElementById('admin-health-pill');
+          if (hp && d.health) {
+            hp.textContent = `${d.health.db} · ${d.health.aiConfigured ? 'AI OK' : 'No AI'} · ${d.health.r2Configured ? 'R2 OK' : 'No R2'}`;
+          }
+          document.getElementById('plan-usage-tbody').innerHTML = (d.usageByPlan || []).map((u) => `
+            <tr>
+              <td class="py-2 pr-3 font-semibold text-white">${esc(u.plan_id)}</td>
+              <td class="py-2 pr-3 text-slate-300">${esc(u.requests)}</td>
+              <td class="py-2 pr-3 text-slate-300">${esc(u.total_tokens)}</td>
+              <td class="py-2 text-emerald-300">$${Number(u.cost_usd || 0).toFixed(4)}</td>
+            </tr>
+          `).join('') || '<tr><td colspan="4" class="py-4 text-center text-slate-500">No telemetry yet.</td></tr>';
+
+          document.getElementById('utr-tbody').innerHTML = (d.pendingOrders || []).map((o) => `
+            <tr>
+              <td class="py-2 pr-3 font-mono text-[11px] text-slate-300">${esc(o.id)}</td>
+              <td class="py-2 pr-3 text-white">${esc(o.username ? '@' + o.username : o.user_id)}<br/><span class="text-[10px] text-slate-400">${esc(o.email || '')}</span></td>
+              <td class="py-2 pr-3 font-semibold text-amber-300">${esc(o.plan_id)} · ₹${esc(o.amount_inr)}</td>
+              <td class="py-2 pr-3 font-mono text-cyan-300">${esc(o.utr || '-')}</td>
+              <td class="py-2 pr-3"><span class="rounded-full px-2 py-0.5 text-[10px] font-bold ${o.status === 'utr_submitted' ? 'bg-amber-400/20 text-amber-300' : o.status === 'rejected' ? 'bg-rose-400/20 text-rose-300' : 'bg-white/10 text-slate-300'}">${esc(o.status)}</span></td>
+              <td class="py-2">
+                <div class="flex items-center gap-1.5">
+                  ${o.utr ? `<button type="button" data-verify-order="${esc(o.id)}" data-verify-action="approve" class="rounded-full bg-emerald-500 px-2.5 py-1 text-[10px] font-bold text-slate-950 hover:bg-emerald-400">Approve</button>` : ''}
+                  <button type="button" data-verify-order="${esc(o.id)}" data-verify-action="reject" class="rounded-full border border-rose-400/40 bg-rose-400/10 px-2.5 py-1 text-[10px] font-bold text-rose-300 hover:bg-rose-400/20">Reject</button>
+                </div>
+              </td>
+            </tr>
+          `).join('') || '<tr><td colspan="6" class="py-5 text-center text-slate-500">No pending UTR verifications.</td></tr>';
+        } catch (err) {
+          console.error('Failed loading admin analytics:', err);
+        }
+      }
+
+      document.addEventListener('click', async (e) => {
+        const btn = e.target.closest('[data-verify-order]');
+        if (!btn) return;
+        const orderId = btn.dataset.verifyOrder;
+        const action = btn.dataset.verifyAction;
+        const reason = action === 'reject' ? (window.prompt('Rejection reason (optional):', 'UTR not found in BharatPe') || '') : '';
+        try {
+          btn.disabled = true;
+          const res = await fetch(`/api/admin/payments/${encodeURIComponent(orderId)}/verify`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action, reason })
+          });
+          const data = await res.json();
+          if (!data.success) alert(data.error || 'Verification failed');
+          loadAdminAnalytics();
+        } catch (err) {
+          alert(err.message || 'Verification failed');
+        }
+      });
+
       async function loadOverview() {
         try {
           const res = await fetch('/api/db/overview', { cache: 'no-store' });
@@ -232,6 +350,7 @@
         } catch (err) {
           console.error('Failed loading overview:', err);
         }
+        loadAdminAnalytics();
       }
 
       function connectSse() {

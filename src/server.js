@@ -9,11 +9,34 @@ const r2 = require('./r2');
 const mailer = require('./services/mailer');
 const authRoutes = require('./routes/auth');
 const apiRoutes = require('./routes/api');
+const billingRoutes = require('./routes/billing');
 const routines = require('./agent/routines');
 
 const app = express();
 const PORT = process.env.PORT || 8080;
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
+
+if (!process.env.SESSION_SECRET && (process.env.NODE_ENV === 'production' || process.env.VERCEL || process.env.RENDER)) {
+  console.warn('[SECURITY] SESSION_SECRET is not set in production! Set SESSION_SECRET in environment variables.');
+}
+
+// ── Security Headers Middleware ─────────────────────────────────────────────
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-XSS-Protection', '0');
+  res.setHeader('Permissions-Policy', 'camera=(), geolocation=(), microphone=(self)');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' https: wss:; frame-ancestors 'none'; object-src 'none'; base-uri 'self';"
+  );
+  if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  next();
+});
 
 // ── Middleware ──────────────────────────────────────────────────────────────
 app.use(compression({
@@ -70,6 +93,7 @@ app.use(session(sessionConfig));
 
 // ── API Routes ──────────────────────────────────────────────────────────────
 app.use('/api/auth', authRoutes);
+app.use('/api/billing', billingRoutes);
 app.use('/api', apiRoutes);
 
 // ── Static Site, Uploads (Disk + DB Fallback w/ HTTP Range Streaming) & Flags ─

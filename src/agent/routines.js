@@ -1,6 +1,7 @@
 const db = require('../db/db');
 const realtime = require('../services/realtime');
 const workspace = require('./workspace');
+const approvals = require('./approvals');
 
 const DEFAULT_ROUTINES = [
   {
@@ -119,12 +120,25 @@ async function toggleRoutine(userId, routineId, enabled) {
   });
 }
 
-async function executeRoutine(routine) {
+async function executeRoutine(routine, { manualTrigger = false } = {}) {
   const spiciAgent = require('./spiciAgent');
+  if (!manualTrigger && !routine.enabled) {
+    return null;
+  }
   const runId = 'run-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
   const startedTs = Date.now();
   const user = await db.findByUuid(routine.userId);
   if (!user) return null;
+
+  await approvals.logAgentEvent({
+    userId: routine.userId,
+    sessionId: `routine-${routine.id}`,
+    botId: routine.botId || 'coordinator',
+    action: `routine_start:${routine.title}`,
+    tier: approvals.PERMISSION_LEVELS.L4,
+    status: 'running',
+    detail: { routineId: routine.id, manualTrigger }
+  });
 
   await db.addRoutineRun({
     id: runId,
@@ -185,6 +199,16 @@ async function executeRoutine(routine) {
       lastOutput: outputText
     });
 
+    await approvals.logAgentEvent({
+      userId: routine.userId,
+      sessionId: `routine-${routine.id}`,
+      botId: routine.botId || 'coordinator',
+      action: `routine_completed:${routine.title}`,
+      tier: approvals.PERMISSION_LEVELS.L4,
+      status: 'completed',
+      detail: { routineId: routine.id, runId, summary }
+    });
+
     realtime.broadcast('sync', {
       event: 'routine_completed',
       userId: routine.userId,
@@ -214,6 +238,15 @@ async function executeRoutine(routine) {
       lastStatus: 'failed',
       lastOutput: err.message || 'Routine execution failed'
     });
+    await approvals.logAgentEvent({
+      userId: routine.userId,
+      sessionId: `routine-${routine.id}`,
+      botId: routine.botId || 'coordinator',
+      action: `routine_failed:${routine.title}`,
+      tier: approvals.PERMISSION_LEVELS.L4,
+      status: 'failed',
+      detail: { routineId: routine.id, runId, error: err.message }
+    });
     return { runId, status: 'failed', error: err.message };
   }
 }
@@ -222,7 +255,7 @@ async function runRoutineNow(userId, routineId) {
   const list = await ensureRoutines(userId);
   const target = list.find((r) => r.id === routineId);
   if (!target) throw new Error('Routine not found.');
-  return executeRoutine({ ...target, userId });
+  return executeRoutine({ ...target, userId }, { manualTrigger: true });
 }
 
 let schedulerTimer = null;

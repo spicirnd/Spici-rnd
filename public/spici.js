@@ -420,6 +420,13 @@
         botConnectorCatalog: [],
         botConnectorEditingId: '',
         botApprovals: [],
+        agentLogs: [],
+        personalIntel: null,
+        billingPlans: [],
+        billingMerchant: null,
+        billingRefundPolicy: null,
+        billingMe: null,
+        billingCheckoutOrder: null,
         spiciSettings: {
           account: { dob: '', appLanguage: 'en-IN', plan: 'Free' },
           appearance: { theme: 'light', accentColor: 'blue', reduceMotion: false, showSuggestions: true, starterPrompts: true, followUps: true, wrapCodeBlocks: true },
@@ -1046,6 +1053,7 @@
             if (Array.isArray(d.connectors)) state.botConnectors = d.connectors;
             if (Array.isArray(d.connectorCatalog)) state.botConnectorCatalog = d.connectorCatalog;
             if (Array.isArray(d.approvals)) state.botApprovals = d.approvals;
+            if (Array.isArray(d.agentLogs)) state.agentLogs = d.agentLogs;
             saveState();
             if (state.appTab === 'bot' && !fromRealtime) {
               const inp = document.getElementById('bot-prompt-input');
@@ -4724,6 +4732,7 @@
             { id: 'skills', label: 'Skills', icon: 'wand-2' },
             { id: 'automation', label: 'Automation', icon: 'zap' },
             { id: 'bots', label: 'Spici AI', icon: 'sparkles' },
+            { id: 'billing', label: 'Plans & Billing', icon: 'credit-card' },
             { id: 'data_controls', label: 'Data Controls', icon: 'shield-check' }
           ];
           const sq = (state.botSettingsSearch || '').trim().toLowerCase();
@@ -5151,6 +5160,127 @@
                     `).join('') : '<p class="text-[11px] text-slate-500">Tell Spici AI your preferences (e.g. "Remember I prefer Telugu replies") and it persists across sessions.</p>'}
                   </div>
                 </div>
+
+                ${(() => {
+                  const pi = state.personalIntel || {};
+                  const p = pi.prefs || {};
+                  const piFields = [
+                    { key: 'communicationStyle', label: 'Communication Style', placeholder: 'e.g. concise, analytical, warm' },
+                    { key: 'explanationDepth', label: 'Explanation Depth (brief | standard | deep)', placeholder: 'standard' },
+                    { key: 'reasoningPrinciples', label: 'Reasoning Principles', placeholder: 'e.g. first principles, cite evidence' },
+                    { key: 'interests', label: 'Interests', placeholder: 'e.g. neuroscience, Vedanta, physics' },
+                    { key: 'goals', label: 'Goals', placeholder: 'e.g. daily meditation & R&D notes' },
+                    { key: 'values', label: 'Values', placeholder: 'e.g. clarity, intellectual honesty' },
+                    { key: 'preferredSources', label: 'Preferred Sources', placeholder: 'e.g. peer-reviewed papers, Upanishads' }
+                  ];
+                  return `
+                    <div class="rounded-2xl border border-slate-200 p-3.5 space-y-2.5 text-xs">
+                      <div class="flex items-center justify-between gap-2">
+                        <div>
+                          <p class="font-bold text-slate-900">Personal Intelligence Profile</p>
+                          <p class="text-[11px] text-slate-500">View, edit, or delete preferences stored in your account. Requires explicit consent.</p>
+                        </div>
+                        <button type="button" data-del-pi-key="all" class="rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[10px] font-semibold text-rose-700 hover:bg-rose-100">Clear All</button>
+                      </div>
+                      <div class="space-y-2">
+                        ${piFields.map((f) => `
+                          <div class="flex items-center gap-1.5">
+                            <div class="flex-1">
+                              <label class="block text-[10px] font-semibold text-slate-500">${esc(f.label)}</label>
+                              <input type="text" id="pi-field-${esc(f.key)}" value="${esc(p[f.key] || '')}" placeholder="${esc(f.placeholder)}" class="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1 text-xs" />
+                            </div>
+                            ${p[f.key] ? `<button type="button" data-del-pi-key="${esc(f.key)}" class="mt-4 shrink-0 text-slate-400 hover:text-rose-600" title="Delete ${esc(f.label)}"><i data-lucide="trash-2" class="h-3.5 w-3.5"></i></button>` : ''}
+                          </div>
+                        `).join('')}
+                        <div>
+                          <label class="block text-[10px] font-semibold text-slate-500">Preferred Language</label>
+                          <input type="text" id="pi-field-language" value="${esc(pi.language || 'en')}" placeholder="en" class="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1 text-xs" />
+                        </div>
+                      </div>
+                      <label class="flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2 text-[11px] text-slate-700 cursor-pointer">
+                        <input type="checkbox" id="pi-consent-checkbox" ${p.consentGranted ? 'checked' : ''} class="mt-0.5 rounded border-slate-300" />
+                        <span>I consent to Spici AI storing and using these personal preferences to tailor replies (AI remains an external assistant, never your identity).</span>
+                      </label>
+                      <div class="flex justify-end gap-2">
+                        <button type="button" id="pi-load-btn" class="rounded-full border border-slate-300 bg-white px-3 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100">Reload</button>
+                        <button type="button" id="pi-save-btn" class="rounded-full bg-sky-600 px-3.5 py-1 text-[11px] font-bold text-white hover:bg-sky-700">Save Profile</button>
+                      </div>
+                    </div>
+                  `;
+                })()}
+              </div>
+            `;
+          } else if (activeTab === 'billing') {
+            const bMe = state.billingMe || {};
+            const sub = bMe.subscription || { planId: 'free', planName: 'Free', status: 'active', plan: { quotas: { textRequestsPerMonth: 40, voiceMinutesPerMonth: 5, documentUploadsPerMonth: 3 } } };
+            const usage = bMe.usage || { textRequests: 0, voiceSeconds: 0, documentUploads: 0 };
+            const q = (sub.plan && sub.plan.quotas) || { textRequestsPerMonth: 40, voiceMinutesPerMonth: 5, documentUploadsPerMonth: 3 };
+            const orders = Array.isArray(bMe.orders) ? bMe.orders : [];
+            const rp = state.billingRefundPolicy || bMe.refundPolicy;
+            const voiceMinsUsed = Math.ceil((usage.voiceSeconds || 0) / 60);
+            bodyHtml = `
+              <div class="space-y-4 max-h-[430px] overflow-y-auto pr-1 text-xs">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 class="text-base font-bold text-slate-900">Usage &amp; Subscription</h3>
+                    <p class="text-[11px] text-slate-500">Zero-fee BharatPe UPI billing · Plans activate after UTR verification</p>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <button type="button" id="bot-billing-refresh-btn" class="rounded-full border border-slate-300 bg-white px-3 py-1 font-semibold text-slate-700 hover:bg-slate-50">Refresh</button>
+                    <button type="button" id="bot-open-upgrade-btn" class="rounded-full bg-slate-900 px-3.5 py-1 font-bold text-white hover:bg-sky-600">View Plans</button>
+                  </div>
+                </div>
+                <div class="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 space-y-2">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p class="font-bold text-slate-900">Current Plan: ${esc(sub.planName || 'Free')} <span class="ml-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800 uppercase">${esc(sub.status || 'active')}</span></p>
+                      ${sub.expiresAt ? `<p class="text-[11px] text-slate-500">Expires: ${esc(new Date(sub.expiresAt).toLocaleDateString())}${sub.cancelAtPeriodEnd ? ' (Cancels at period end)' : ''}</p>` : '<p class="text-[11px] text-slate-500">Free monthly tier</p>'}
+                    </div>
+                    ${sub.planId !== 'free' ? `
+                      <div class="flex items-center gap-1.5">
+                        <button type="button" id="bot-billing-cancel-btn" class="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100">Cancel Renewal</button>
+                        <button type="button" id="bot-billing-downgrade-btn" class="rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100">Downgrade Free</button>
+                      </div>
+                    ` : ''}
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                    <div class="rounded-xl border border-slate-200 bg-white p-2.5">
+                      <p class="text-[10px] font-semibold text-slate-500">Text Requests</p>
+                      <p class="text-sm font-bold text-slate-900">${usage.textRequests || 0} / ${q.textRequestsPerMonth}</p>
+                    </div>
+                    <div class="rounded-xl border border-slate-200 bg-white p-2.5">
+                      <p class="text-[10px] font-semibold text-slate-500">Voice Minutes</p>
+                      <p class="text-sm font-bold text-slate-900">${voiceMinsUsed} / ${q.voiceMinutesPerMonth} min</p>
+                    </div>
+                    <div class="rounded-xl border border-slate-200 bg-white p-2.5">
+                      <p class="text-[10px] font-semibold text-slate-500">Doc Uploads</p>
+                      <p class="text-sm font-bold text-slate-900">${usage.documentUploads || 0} / ${q.documentUploadsPerMonth}</p>
+                    </div>
+                  </div>
+                </div>
+                <div class="rounded-2xl border border-slate-200 p-3.5 space-y-2">
+                  <p class="font-bold text-slate-900">Billing &amp; UTR History (${orders.length})</p>
+                  ${orders.length ? `
+                    <div class="space-y-1.5 max-h-44 overflow-y-auto">
+                      ${orders.map((o) => `
+                        <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                          <div class="min-w-0">
+                            <p class="font-bold text-slate-900">${esc(o.plan_id)} · ₹${esc(o.amount_inr)} <span class="ml-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${o.status === 'verified' ? 'bg-emerald-100 text-emerald-800' : o.status === 'rejected' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'}">${esc(o.status)}</span></p>
+                            <p class="text-[11px] text-slate-500 font-mono">Order: ${esc(o.id)}${o.utr ? ` · UTR: ${esc(o.utr)}` : ''}</p>
+                            ${o.rejection_reason ? `<p class="text-[11px] text-rose-600">${esc(o.rejection_reason)}</p>` : ''}
+                          </div>
+                          ${(o.status === 'pending' || o.status === 'rejected') ? `<button type="button" data-resume-order-utr="${esc(o.id)}" class="rounded-full bg-slate-900 px-3 py-1 text-[11px] font-bold text-white hover:bg-sky-600">Enter UTR</button>` : ''}
+                        </div>
+                      `).join('')}
+                    </div>
+                  ` : '<p class="text-[11px] text-slate-500">No billing orders yet.</p>'}
+                </div>
+                ${rp ? `
+                  <div class="rounded-2xl border border-slate-200 bg-slate-50 p-3 space-y-1">
+                    <p class="font-bold text-slate-900">${esc(rp.title)}</p>
+                    <p class="text-[11px] text-slate-600">${esc(rp.summary)}</p>
+                  </div>
+                ` : ''}
               </div>
             `;
           } else if (activeTab === 'data_controls') {
@@ -5330,28 +5460,82 @@
           `;
         }
 
-        // 3. Upgrade Plan Modal
+        // 3. Upgrade Plan & BharatPe Zero-Fee UPI Checkout Modal
         if (state.botUpgradeOpen) {
+          const plans = Array.isArray(state.billingPlans) ? state.billingPlans : [];
+          const merchant = state.billingMerchant || (state.billingMe && state.billingMe.merchant) || {};
+          const currentPlanId = (state.billingMe && state.billingMe.subscription && state.billingMe.subscription.planId) || 'free';
+          const co = state.billingCheckoutOrder;
           html += `
-            <div id="spici-upgrade-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
-              <div class="w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4 fade-in">
-                <div class="flex items-center justify-between">
-                  <h3 class="text-lg font-bold text-slate-900">Spici Plans</h3>
-                  <button type="button" id="bot-close-upgrade-modal-btn" class="rounded-full p-1 text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="h-4 w-4"></i></button>
-                </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <div class="rounded-2xl border border-slate-200 p-4 space-y-2">
-                    <span class="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-700">CURRENT</span>
-                    <p class="text-base font-bold text-slate-900">Free</p>
-                    <p class="text-slate-500">Full access to Spici Feed, Knowledge Vault, Voice Mode, and smart Flash AI.</p>
+            <div id="spici-upgrade-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 sm:p-4 backdrop-blur-xs">
+              <div class="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 shadow-2xl space-y-4 fade-in">
+                <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+                  <div>
+                    <h3 class="text-lg font-bold text-slate-900">${co ? 'BharatPe Zero-Fee UPI Checkout' : 'Spici India-Friendly Plans'}</h3>
+                    <p class="text-xs text-slate-500">${co ? 'Scan QR or open UPI app, then submit your 12-digit UTR for verification.' : '₹0 gateway fees · Transparent monthly quotas'}</p>
                   </div>
-                  <div class="rounded-2xl border-2 border-slate-900 bg-slate-50 p-4 space-y-2">
-                    <span class="rounded-full bg-slate-900 px-2.5 py-0.5 text-[10px] font-bold text-white">PRO</span>
-                    <p class="text-base font-bold text-slate-900">Spici R&amp;D Pro</p>
-                    <p class="text-slate-600">Priority Pro deep reasoning, extended storage, custom automations &amp; multi-app connectors.</p>
-                    <button type="button" id="bot-select-pro-plan-btn" class="w-full rounded-full bg-slate-900 py-2 font-bold text-white hover:bg-sky-600">Activate Pro Preview</button>
-                  </div>
+                  <button type="button" id="bot-close-upgrade-modal-btn" class="rounded-full p-1.5 text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="h-4 w-4"></i></button>
                 </div>
+                ${co ? `
+                  <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                    <div class="rounded-2xl border border-slate-200 bg-slate-50 p-4 flex flex-col items-center text-center space-y-3">
+                      <img src="${esc(merchant.qrImageUrl || '/assets/bharatpe-qr.png')}" alt="BharatPe Merchant QR" class="w-52 max-w-full rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xs" />
+                      <div class="space-y-1">
+                        <p class="text-base font-bold text-slate-900">Pay ₹${esc(co.amount_inr)}</p>
+                        <p class="text-[11px] font-semibold text-slate-700">${esc(merchant.merchantName || '')}</p>
+                        <p class="font-mono text-[11px] text-sky-700 break-all">${esc(merchant.upiId || '')}</p>
+                      </div>
+                      <div class="flex flex-wrap items-center justify-center gap-2 w-full">
+                        <button type="button" id="bot-copy-upi-btn" data-upi-id="${esc(merchant.upiId || '')}" class="rounded-full border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-800 hover:bg-slate-100">Copy UPI ID</button>
+                        ${co.upi_intent_url ? `<a href="${esc(co.upi_intent_url)}" class="rounded-full bg-emerald-600 px-3.5 py-1.5 font-bold text-white hover:bg-emerald-700">Open UPI App</a>` : ''}
+                      </div>
+                    </div>
+                    <form id="bot-utr-submit-form" class="rounded-2xl border border-slate-200 p-4 space-y-3 flex flex-col justify-between">
+                      <div class="space-y-2.5">
+                        <div class="rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-900">
+                          <strong>Order ID:</strong> <span class="font-mono">${esc(co.id)}</span><br/>
+                          Paid plans activate only after admin verification of your 12-digit UTR.
+                        </div>
+                        <div>
+                          <label class="block text-[11px] font-bold text-slate-700 mb-1">12-Digit UTR / UPI Reference Number</label>
+                          <input id="bot-utr-input" type="text" inputmode="numeric" pattern="\\d{12}" maxlength="12" required value="${esc(co.utr || '')}" placeholder="e.g. 435112345678" class="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm tracking-wider" />
+                        </div>
+                      </div>
+                      <div class="flex items-center justify-between gap-2 pt-2">
+                        <button type="button" id="bot-checkout-back-btn" class="rounded-full border border-slate-300 px-3.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-50">Back to Plans</button>
+                        <button type="submit" class="rounded-full bg-slate-900 px-4 py-2 font-bold text-white hover:bg-sky-600">Submit 12-Digit UTR</button>
+                      </div>
+                    </form>
+                  </div>
+                ` : `
+                  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                    ${plans.length ? plans.map((pl) => {
+                      const isCurrent = pl.id === currentPlanId;
+                      return `
+                        <div class="rounded-2xl border ${isCurrent ? 'border-emerald-500 bg-emerald-50/40' : 'border-slate-200 bg-white'} p-4 flex flex-col justify-between space-y-3">
+                          <div class="space-y-1.5">
+                            <div class="flex items-center justify-between gap-1">
+                              <span class="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">${esc(pl.badge || '')}</span>
+                              ${isCurrent ? '<span class="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">ACTIVE</span>' : ''}
+                            </div>
+                            <p class="text-base font-bold text-slate-900">${esc(pl.name)}</p>
+                            <p class="text-sm font-extrabold text-sky-700">${esc(pl.billingLabel)}</p>
+                            <p class="text-[11px] text-slate-600">${esc(pl.description)}</p>
+                            <ul class="pt-1 space-y-0.5 text-[11px] text-slate-700">
+                              <li>• ${pl.quotas.textRequestsPerMonth} text requests/mo</li>
+                              <li>• ${pl.quotas.voiceMinutesPerMonth} voice mins/mo</li>
+                              <li>• ${pl.quotas.documentUploadsPerMonth} doc uploads/mo</li>
+                            </ul>
+                          </div>
+                          ${pl.priceInr > 0
+                            ? `<button type="button" data-select-plan-id="${esc(pl.id)}" class="w-full rounded-full bg-slate-900 py-2 font-bold text-white hover:bg-sky-600">${isCurrent ? 'Renew / Extend' : `Pay ₹${pl.priceInr} via UPI`}</button>`
+                            : `<button type="button" disabled class="w-full rounded-full border border-slate-200 bg-slate-50 py-2 font-semibold text-slate-500">${isCurrent ? 'Current Plan' : 'Default Free Tier'}</button>`
+                          }
+                        </div>
+                      `;
+                    }).join('') : '<p class="col-span-full py-6 text-center text-slate-500">Loading plans...</p>'}
+                  </div>
+                `}
               </div>
             </div>
           `;
@@ -5629,6 +5813,37 @@
                             </div>
                           ` : ''}
                           ${m.actionsTaken && m.actionsTaken.length ? `<div class="flex flex-wrap gap-1 pt-1">${m.actionsTaken.map((a) => `<span class="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-800">⚡ ${esc(a.label || a.type)}</span>`).join('')}</div>` : ''}
+                          ${((m.citations && m.citations.length) || (m.sources && m.sources.length) || m.comparisonLabel) ? (() => {
+                            const citList = (m.citations && m.citations.length)
+                              ? m.citations
+                              : (m.sources || []).map((s) => ({ title: String(s || ''), sourceType: 'Source', url: '', snippet: '' }));
+                            return `
+                              <details class="mt-2 rounded-xl border border-slate-200 bg-slate-50/90 px-3 py-2 text-xs text-slate-700">
+                                <summary class="cursor-pointer select-none font-semibold text-slate-800 flex flex-wrap items-center justify-between gap-2">
+                                  <span>Sources &amp; Citations (${citList.length})</span>
+                                  ${m.comparisonLabel ? `<span class="rounded-full border border-cyan-200 bg-cyan-50 px-2 py-0.5 text-[10px] font-bold text-cyan-800">${esc(m.comparisonLabel)}</span>` : ''}
+                                </summary>
+                                <div class="mt-2 space-y-1.5 border-t border-slate-200/80 pt-2">
+                                  ${citList.map((c, cIdx) => {
+                                    const safeUrl = /^https?:\/\//i.test(String(c.url || '')) ? String(c.url) : '';
+                                    return `
+                                      <div class="rounded-lg bg-white px-2.5 py-1.5 border border-slate-200/70">
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                          <span class="font-bold text-slate-500">[${cIdx + 1}]</span>
+                                          ${c.sourceType ? `<span class="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">${esc(c.sourceType)}</span>` : ''}
+                                          ${safeUrl
+                                            ? `<a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer" class="font-semibold text-sky-700 hover:underline break-all">${esc(c.title || safeUrl)}</a>`
+                                            : `<span class="font-semibold text-slate-800">${esc(c.title || 'Reference')}</span>`
+                                          }
+                                        </div>
+                                        ${c.snippet ? `<p class="mt-1 text-[11px] leading-snug text-slate-600">${esc(String(c.snippet).slice(0, 220))}</p>` : ''}
+                                      </div>
+                                    `;
+                                  }).join('')}
+                                </div>
+                              </details>
+                            `;
+                          })() : ''}
                           ${!m.statusText && m.text ? `
                             <div class="relative flex items-center gap-1 pt-1.5 text-slate-500">
                               <button type="button" data-copy-msg="${idx}" class="inline-flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 hover:text-slate-900 transition" title="Copy response"><i data-lucide="copy" class="h-3.5 w-3.5"></i></button>
@@ -5880,11 +6095,57 @@
                       <button type="button" id="bot-tab-library-btn" class="rounded-full px-3 py-1.5 text-xs font-semibold ${rightTab === 'library' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Library (${vault.length})</button>
                       <button type="button" id="bot-tab-workspace-btn" class="rounded-full px-3 py-1.5 text-xs font-semibold ${rightTab === 'workspace' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Workspace (${wsFiles.length})</button>
                       <button type="button" id="bot-tab-roster-btn" class="rounded-full px-3 py-1.5 text-xs font-semibold ${rightTab === 'roster' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Team Roster (${rosterList.length})</button>
+                      <button type="button" id="bot-tab-activity-btn" class="rounded-full px-3 py-1.5 text-xs font-semibold ${rightTab === 'activity' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">Activity (${(state.agentLogs || []).length})</button>
                     </div>
                     <button type="button" id="bot-settings-close-btn" class="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-900" title="Close to Chat"><i data-lucide="x" class="h-4 w-4"></i></button>
                   </div>
 
-                  ${rightTab === 'workspace' ? `
+                  ${rightTab === 'activity' ? `
+                    <div class="space-y-4">
+                      <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 class="text-base font-bold text-slate-900">Agent Activity &amp; 4-Level Permissions</h3>
+                          <p class="text-xs text-slate-500">Real-time database audit log (L1 Read · L2 Prepare · L3 Approval · L4 Restricted Auto)</p>
+                        </div>
+                        <button type="button" id="bot-activity-refresh-btn" class="rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100">Refresh Logs</button>
+                      </div>
+                      ${(state.botApprovals || []).filter((a) => a.status === 'pending').length ? `
+                        <div class="rounded-2xl border border-amber-200 bg-amber-50/70 p-3.5 space-y-2 text-xs">
+                          <p class="font-bold text-amber-900">Pending L3 Approvals</p>
+                          ${(state.botApprovals || []).filter((a) => a.status === 'pending').map((a) => `
+                            <div class="flex items-center justify-between gap-2 rounded-xl bg-white p-2.5 border border-amber-200">
+                              <div class="min-w-0">
+                                <p class="font-semibold text-slate-900 truncate">${esc(a.title)}</p>
+                                <p class="text-[11px] text-slate-500">${esc(a.actionType)} · @${esc(a.botId || 'coordinator')}</p>
+                              </div>
+                              <div class="flex items-center gap-1.5 shrink-0">
+                                <button type="button" data-approve-action="${esc(a.id)}" class="rounded-full bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700">Approve</button>
+                                <button type="button" data-reject-action="${esc(a.id)}" class="rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100">Reject</button>
+                              </div>
+                            </div>
+                          `).join('')}
+                        </div>
+                      ` : ''}
+                      <div class="space-y-2 max-h-[420px] overflow-y-auto">
+                        ${(state.agentLogs || []).length ? (state.agentLogs || []).map((log) => {
+                          const tier = (log.detail && log.detail.tier) || 'L1_READ';
+                          const tsLabel = log.createdTs ? new Date(log.createdTs).toLocaleString() : '';
+                          return `
+                            <div class="flex items-start justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3 text-xs">
+                              <div class="min-w-0 space-y-0.5">
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                  <span class="rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-white">${esc(tier)}</span>
+                                  <span class="font-bold text-slate-900">${esc(log.action)}</span>
+                                  <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold ${log.status === 'error' || log.status === 'failed' || log.status === 'rejected' ? 'bg-rose-50 text-rose-700' : log.status === 'pending_approval' ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-700'}">${esc(log.status)}</span>
+                                </div>
+                                <p class="text-[11px] text-slate-500">@${esc(log.botId || 'coordinator')} · ${esc(tsLabel)}</p>
+                              </div>
+                            </div>
+                          `;
+                        }).join('') : '<p class="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-center text-xs text-slate-500">No agent activity recorded yet.</p>'}
+                      </div>
+                    </div>
+                  ` : rightTab === 'workspace' ? `
                     <div class="space-y-4">
                       <div class="flex flex-wrap items-center justify-between gap-2">
                         <div>
@@ -8138,6 +8399,70 @@
           bootstrapGrokBotWorkspace(true);
           saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
         }
+        if (t.closest('#bot-tab-activity-btn') || t.closest('#bot-activity-refresh-btn')) {
+          state.botPanelOpen = true;
+          state.botRightTab = 'activity';
+          state.botProjectViewOpen = false;
+          state.botHistoryOpen = false;
+          state.botProfileMenuOpen = false;
+          if (getCurrentUser()) {
+            spiciApi('/api/agent/logs?limit=50').then((d) => {
+              if (Array.isArray(d.logs)) state.agentLogs = d.logs;
+              saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+            }).catch(() => {});
+          }
+          saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+        }
+        if (t.closest('#pi-load-btn')) {
+          if (getCurrentUser()) {
+            spiciApi('/api/account/preferences').then((d) => {
+              if (d.preferences) state.personalIntel = d.preferences;
+              saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+              showToast('Personal Intelligence Profile loaded');
+            }).catch((err) => showToast(err.message || 'Failed to load profile', 'error'));
+          }
+          return;
+        }
+        if (t.closest('#pi-save-btn')) {
+          if (!getCurrentUser()) { showToast('Please sign in first.', 'error'); return; }
+          const consentEl = document.getElementById('pi-consent-checkbox');
+          const consentGranted = Boolean(consentEl && consentEl.checked);
+          const getVal = (k) => {
+            const el = document.getElementById(`pi-field-${k}`);
+            return el ? el.value.trim() : '';
+          };
+          const body = {
+            language: getVal('language') || 'en',
+            prefs: {
+              consentGranted,
+              communicationStyle: getVal('communicationStyle'),
+              explanationDepth: getVal('explanationDepth'),
+              reasoningPrinciples: getVal('reasoningPrinciples'),
+              interests: getVal('interests'),
+              goals: getVal('goals'),
+              values: getVal('values'),
+              preferredSources: getVal('preferredSources')
+            }
+          };
+          spiciApi('/api/account/preferences', { method: 'PUT', body }).then((d) => {
+            if (d.preferences) state.personalIntel = d.preferences;
+            saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+            showToast('Personal Intelligence Profile saved');
+          }).catch((err) => showToast(err.message || 'Consent required to save preferences', 'error'));
+          return;
+        }
+        const delPiBtn = t.closest('[data-del-pi-key]');
+        if (delPiBtn) {
+          const key = delPiBtn.dataset.delPiKey;
+          if (getCurrentUser() && key) {
+            spiciApi(`/api/account/preferences/${encodeURIComponent(key)}`, { method: 'DELETE' }).then((d) => {
+              if (d.preferences) state.personalIntel = d.preferences;
+              saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+              showToast(key === 'all' ? 'Personal Intelligence Profile cleared' : 'Preference deleted');
+            }).catch((err) => showToast(err.message || 'Delete failed', 'error'));
+          }
+          return;
+        }
         if (t.closest('#bot-open-routines-shortcut-btn')) {
           state.botHistoryOpen = false;
           state.botSettingsOpen = true;
@@ -8267,6 +8592,7 @@
               approveBtn.disabled = true;
               const d = await spiciApi(`/api/agent/approvals/${encodeURIComponent(apId)}/approve`, { method: 'POST', body: {} });
               if (Array.isArray(d.approvals)) state.botApprovals = d.approvals;
+            if (Array.isArray(d.agentLogs)) state.agentLogs = d.agentLogs;
               if (d.state) applyServerSnapshot(d.state);
               saveState(); showToast('Approved & executed!'); renderAll();
             } catch (err) {
@@ -8283,6 +8609,7 @@
             try {
               const d = await spiciApi(`/api/agent/approvals/${encodeURIComponent(apId)}/reject`, { method: 'POST', body: {} });
               if (Array.isArray(d.approvals)) state.botApprovals = d.approvals;
+            if (Array.isArray(d.agentLogs)) state.agentLogs = d.agentLogs;
               saveState(); showToast('Action rejected'); renderBotView(); if (window.lucide) window.lucide.createIcons();
             } catch (err) { showToast(err.message || 'Reject failed', 'error'); }
           }
@@ -8342,19 +8669,96 @@
         if (t.closest('#bot-app-switcher-btn')) { state.botAppMenuOpen = !state.botAppMenuOpen; state.botProfileMenuOpen = false; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
         if (t.closest('#bot-pm-settings-btn') || t.closest('#bot-sidebar-settings-gear-btn')) { state.botProfileMenuOpen = false; state.botHistoryOpen = false; state.botSettingsOpen = true; state.botSettingsTab = state.botSettingsTab || 'account'; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
         if (t.closest('#bot-pm-help-btn')) { state.botProfileMenuOpen = false; state.botHelpOpen = true; state.botHelpTab = state.botHelpTab || 'faq'; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
-        if (t.closest('#bot-pm-upgrade-btn') || t.closest('#bot-open-upgrade-btn')) { state.botProfileMenuOpen = false; state.botUpgradeOpen = true; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
+        if (t.closest('#bot-pm-upgrade-btn') || t.closest('#bot-open-upgrade-btn') || t.closest('#bot-billing-refresh-btn')) {
+          const openModal = !t.closest('#bot-billing-refresh-btn');
+          state.botProfileMenuOpen = false;
+          if (openModal) { state.botUpgradeOpen = true; state.billingCheckoutOrder = null; }
+          Promise.all([
+            spiciApi('/api/billing/plans').catch(() => null),
+            getCurrentUser() ? spiciApi('/api/billing/me').catch(() => null) : Promise.resolve(null)
+          ]).then(([pData, mData]) => {
+            if (pData && Array.isArray(pData.plans)) {
+              state.billingPlans = pData.plans;
+              state.billingMerchant = pData.merchant || null;
+              state.billingRefundPolicy = pData.refundPolicy || null;
+            }
+            if (mData && mData.success) {
+              state.billingMe = mData;
+              if (mData.subscription && state.spiciSettings && state.spiciSettings.account) {
+                state.spiciSettings.account.plan = mData.subscription.planName || 'Free';
+              }
+            }
+            saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          });
+          saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+        }
         if (t.closest('#bot-pm-signout-btn') || t.closest('#bot-set-signout-btn')) { state.botProfileMenuOpen = false; state.botSettingsOpen = false; logoutCurrentUser(); return; }
         if (t.closest('#bot-close-settings-modal-btn') || t.closest('#bot-close-settings-modal-btn-d') || t.id === 'spici-settings-modal') { state.botSettingsOpen = false; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
         if (t.closest('#bot-close-help-modal-btn') || t.id === 'spici-help-modal') { state.botHelpOpen = false; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
-        if (t.closest('#bot-close-upgrade-modal-btn') || t.id === 'spici-upgrade-modal') { state.botUpgradeOpen = false; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
-        if (t.closest('#bot-select-pro-plan-btn')) {
-          if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
-          state.spiciSettings.account.plan = 'Spici R&D Pro';
-          state.botUpgradeOpen = false;
-          saveState(); showToast('Spici R&D Pro Preview activated!'); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+        if (t.closest('#bot-close-upgrade-modal-btn') || t.id === 'spici-upgrade-modal') { state.botUpgradeOpen = false; state.billingCheckoutOrder = null; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
+        if (t.closest('#bot-checkout-back-btn')) { state.billingCheckoutOrder = null; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
+        if (t.closest('#bot-copy-upi-btn')) {
+          const upi = t.closest('#bot-copy-upi-btn').dataset.upiId || '';
+          if (upi && navigator.clipboard) {
+            navigator.clipboard.writeText(upi).then(() => showToast('UPI ID copied to clipboard')).catch(() => showToast('Could not copy UPI ID', 'error'));
+          }
+          return;
+        }
+        const selectPlanBtn = t.closest('[data-select-plan-id]');
+        if (selectPlanBtn) {
+          if (!getCurrentUser()) { showToast('Please sign in to upgrade your plan.', 'error'); return; }
+          const planId = selectPlanBtn.dataset.selectPlanId;
+          spiciApi('/api/billing/orders', { method: 'POST', body: { planId } }).then((d) => {
+            if (d && d.order) {
+              state.billingCheckoutOrder = d.order;
+              if (d.merchant) state.billingMerchant = d.merchant;
+              saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+            }
+          }).catch((err) => showToast(err.message || 'Could not start UPI checkout', 'error'));
+          return;
+        }
+        const resumeUtrBtn = t.closest('[data-resume-order-utr]');
+        if (resumeUtrBtn) {
+          const oid = resumeUtrBtn.dataset.resumeOrderUtr;
+          const orders = (state.billingMe && state.billingMe.orders) || [];
+          const found = orders.find((o) => o.id === oid);
+          if (found) {
+            state.billingCheckoutOrder = found;
+            state.botUpgradeOpen = true;
+            saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          }
+          return;
+        }
+        if (t.closest('#bot-billing-cancel-btn') || t.closest('#bot-billing-downgrade-btn')) {
+          const immediate = Boolean(t.closest('#bot-billing-downgrade-btn'));
+          spiciApi('/api/billing/cancel', { method: 'POST', body: { immediate } }).then((d) => {
+            showToast(d.message || 'Subscription updated');
+            return spiciApi('/api/billing/me');
+          }).then((m) => {
+            if (m && m.success) state.billingMe = m;
+            saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          }).catch((err) => showToast(err.message || 'Failed to update subscription', 'error'));
+          return;
         }
         const sTabBtn = t.closest('[data-settings-tab]');
-        if (sTabBtn) { state.botSettingsTab = sTabBtn.dataset.settingsTab || 'account'; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
+        if (sTabBtn) {
+          state.botSettingsTab = sTabBtn.dataset.settingsTab || 'account';
+          if (state.botSettingsTab === 'billing') {
+            Promise.all([
+              spiciApi('/api/billing/plans').catch(() => null),
+              getCurrentUser() ? spiciApi('/api/billing/me').catch(() => null) : Promise.resolve(null)
+            ]).then(([pData, mData]) => {
+              if (pData && Array.isArray(pData.plans)) {
+                state.billingPlans = pData.plans;
+                state.billingMerchant = pData.merchant || null;
+                state.billingRefundPolicy = pData.refundPolicy || null;
+              }
+              if (mData && mData.success) state.billingMe = mData;
+              saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+            });
+          }
+          saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return;
+        }
         const hTabBtn = t.closest('[data-help-tab]');
         if (hTabBtn) { state.botHelpTab = hTabBtn.dataset.helpTab || 'faq'; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
         const sThemeBtn = t.closest('[data-setting-theme]');
@@ -9287,6 +9691,30 @@
           return;
         }
 
+        const utrForm = e.target.closest('#bot-utr-submit-form');
+        if (utrForm) {
+          e.preventDefault();
+          const utr = (document.getElementById('bot-utr-input')?.value || '').trim();
+          const order = state.billingCheckoutOrder;
+          if (!order || !/^\d{12}$/.test(utr)) {
+            showToast('Please enter a valid 12-digit numeric UTR.', 'error');
+            return;
+          }
+          spiciApi('/api/billing/submit-utr', {
+            method: 'POST',
+            body: { orderId: order.id, utr }
+          }).then((d) => {
+            showToast(d.message || '12-digit UTR submitted for admin verification');
+            state.billingCheckoutOrder = null;
+            state.botUpgradeOpen = false;
+            return spiciApi('/api/billing/me');
+          }).then((m) => {
+            if (m && m.success) state.billingMe = m;
+            saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+          }).catch((err) => showToast(err.message || 'Failed to submit UTR', 'error'));
+          return;
+        }
+
         const feedbackForm = e.target.closest('#bot-help-feedback-form');
         if (feedbackForm) {
           e.preventDefault();
@@ -9405,7 +9833,9 @@
                 if (target) {
                   target.statusText = '';
                   target.text = payload.reply;
-                  target.sources = [];
+                  target.sources = Array.isArray(payload.sources) ? payload.sources : [];
+                  target.citations = Array.isArray(payload.citations) ? payload.citations : [];
+                  target.comparisonLabel = payload.comparisonLabel || null;
                   target.suggestedRealm = payload.suggestedRealm || 'spirituality';
                   target.suggestedTopic = payload.suggestedTopic || 'Spirituality';
                   target.steps = payload.steps || [];
@@ -9636,6 +10066,8 @@
               target.statusText = '';
               target.text = finalTxt;
               target.sources = payload.sources || [];
+              target.citations = Array.isArray(payload.citations) ? payload.citations : [];
+              target.comparisonLabel = payload.comparisonLabel || null;
               target.steps = payload.steps || [];
               target.actionsTaken = payload.actionsTaken || [];
               target.documents = payload.documents || [];

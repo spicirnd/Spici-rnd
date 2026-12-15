@@ -15,6 +15,7 @@ try {
 const bcrypt = require('bcryptjs');
 const fs = require('fs');
 const path = require('path');
+const { getPlanById } = require('../config/plans');
 
 const DB_PATH = process.env.DATABASE_PATH
   ? path.resolve(process.env.DATABASE_PATH)
@@ -369,6 +370,190 @@ db.exec(`
     choice    TEXT NOT NULL,
     PRIMARY KEY (poll_date, user_id)
   );
+
+  CREATE TABLE IF NOT EXISTS sessions (
+    id         TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL,
+    ip_address TEXT DEFAULT '',
+    user_agent TEXT DEFAULT '',
+    expires_at INTEGER NOT NULL,
+    revoked_at INTEGER DEFAULT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions (user_id);
+
+  CREATE TABLE IF NOT EXISTS conversations (
+    id         TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
+    title      TEXT NOT NULL DEFAULT 'New Conversation',
+    mode       TEXT DEFAULT 'auto',
+    archived   INTEGER DEFAULT 0,
+    created_ts INTEGER NOT NULL,
+    updated_ts INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_conversations_user_updated ON conversations (user_id, updated_ts DESC);
+
+  CREATE TABLE IF NOT EXISTS messages (
+    id              TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    user_id         TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
+    role            TEXT NOT NULL,
+    content         TEXT NOT NULL,
+    meta_json       TEXT DEFAULT '{}',
+    created_ts      INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_messages_conv_created ON messages (conversation_id, created_ts ASC);
+  CREATE INDEX IF NOT EXISTS idx_messages_user_created ON messages (user_id, created_ts DESC);
+
+  CREATE TABLE IF NOT EXISTS user_preferences (
+    user_id             TEXT PRIMARY KEY REFERENCES users(uuid) ON DELETE CASCADE,
+    theme               TEXT DEFAULT 'dark',
+    language            TEXT DEFAULT 'en',
+    voice_enabled       INTEGER DEFAULT 1,
+    email_notifications INTEGER DEFAULT 1,
+    prefs_json          TEXT DEFAULT '{}',
+    updated_ts          INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS documents (
+    id           TEXT PRIMARY KEY,
+    user_id      TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
+    title        TEXT NOT NULL,
+    filename     TEXT DEFAULT '',
+    mime_type    TEXT DEFAULT 'application/octet-stream',
+    size_bytes   INTEGER DEFAULT 0,
+    storage_key  TEXT DEFAULT '',
+    storage_url  TEXT DEFAULT '',
+    content_text TEXT DEFAULT '',
+    created_ts   INTEGER NOT NULL,
+    updated_ts   INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_documents_user_created ON documents (user_id, created_ts DESC);
+
+  CREATE TABLE IF NOT EXISTS document_chunks (
+    id          TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    user_id     TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
+    chunk_index INTEGER NOT NULL,
+    section     TEXT DEFAULT '',
+    content     TEXT NOT NULL,
+    created_ts  INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_doc_chunks_user_doc ON document_chunks (user_id, document_id, chunk_index ASC);
+
+  CREATE TABLE IF NOT EXISTS user_subscriptions (
+    user_id              TEXT PRIMARY KEY REFERENCES users(uuid) ON DELETE CASCADE,
+    plan_id              TEXT NOT NULL DEFAULT 'free',
+    status               TEXT NOT NULL DEFAULT 'active',
+    cancel_at_period_end INTEGER DEFAULT 0,
+    started_at           INTEGER NOT NULL,
+    expires_at           INTEGER DEFAULT NULL,
+    updated_at           INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS billing_orders (
+    id               TEXT PRIMARY KEY,
+    user_id          TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
+    plan_id          TEXT NOT NULL,
+    amount_inr       INTEGER NOT NULL,
+    duration_days    INTEGER NOT NULL,
+    status           TEXT NOT NULL DEFAULT 'pending',
+    utr              TEXT UNIQUE,
+    upi_intent_url   TEXT DEFAULT '',
+    rejection_reason TEXT DEFAULT '',
+    verified_by      TEXT DEFAULT '',
+    verified_at      INTEGER DEFAULT NULL,
+    created_at       INTEGER NOT NULL,
+    updated_at       INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_billing_orders_user ON billing_orders (user_id, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_billing_orders_status ON billing_orders (status, created_at DESC);
+
+  CREATE TABLE IF NOT EXISTS usage_counters (
+    user_id            TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
+    period_key         TEXT NOT NULL,
+    text_requests      INTEGER DEFAULT 0,
+    voice_seconds      INTEGER DEFAULT 0,
+    document_uploads   INTEGER DEFAULT 0,
+    tokens_in          INTEGER DEFAULT 0,
+    tokens_out         INTEGER DEFAULT 0,
+    estimated_cost_usd REAL DEFAULT 0,
+    updated_at         INTEGER NOT NULL,
+    PRIMARY KEY (user_id, period_key)
+  );
+
+  CREATE TABLE IF NOT EXISTS telemetry_events (
+    id                 TEXT PRIMARY KEY,
+    user_id            TEXT DEFAULT NULL REFERENCES users(uuid) ON DELETE SET NULL,
+    event_type         TEXT NOT NULL,
+    plan_id            TEXT DEFAULT 'free',
+    status             TEXT DEFAULT 'ok',
+    tokens_in          INTEGER DEFAULT 0,
+    tokens_out         INTEGER DEFAULT 0,
+    estimated_cost_usd REAL DEFAULT 0,
+    meta_json          TEXT DEFAULT '{}',
+    created_at         INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_telemetry_created ON telemetry_events (created_at DESC);
+
+  CREATE TABLE IF NOT EXISTS agent_logs (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
+    session_id  TEXT DEFAULT '',
+    bot_id      TEXT DEFAULT 'coordinator',
+    action      TEXT NOT NULL,
+    status      TEXT DEFAULT 'ok',
+    detail_json TEXT DEFAULT '{}',
+    created_ts  INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_agent_logs_user_created ON agent_logs (user_id, created_ts DESC);
+
+  CREATE TABLE IF NOT EXISTS usage_records (
+    id            TEXT PRIMARY KEY,
+    user_id       TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
+    resource_type TEXT NOT NULL,
+    units         INTEGER DEFAULT 1,
+    tokens_in     INTEGER DEFAULT 0,
+    tokens_out    INTEGER DEFAULT 0,
+    bytes_used    INTEGER DEFAULT 0,
+    meta_json     TEXT DEFAULT '{}',
+    created_ts    INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_usage_records_user_type ON usage_records (user_id, resource_type, created_ts DESC);
+
+  CREATE TABLE IF NOT EXISTS subscriptions (
+    id                 TEXT PRIMARY KEY,
+    user_id            TEXT NOT NULL UNIQUE REFERENCES users(uuid) ON DELETE CASCADE,
+    plan               TEXT NOT NULL DEFAULT 'free',
+    status             TEXT NOT NULL DEFAULT 'active',
+    provider           TEXT DEFAULT 'spici',
+    external_id        TEXT DEFAULT '',
+    current_period_end INTEGER DEFAULT NULL,
+    created_ts         INTEGER NOT NULL,
+    updated_ts         INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS feedback (
+    id         TEXT PRIMARY KEY,
+    user_id    TEXT DEFAULT NULL REFERENCES users(uuid) ON DELETE SET NULL,
+    category   TEXT DEFAULT 'general',
+    rating     INTEGER DEFAULT NULL,
+    message    TEXT NOT NULL,
+    page_url   TEXT DEFAULT '',
+    status     TEXT DEFAULT 'open',
+    created_ts INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_feedback_user_created ON feedback (user_id, created_ts DESC);
+
+  CREATE INDEX IF NOT EXISTS idx_posts_author_id ON posts (author_id);
+  CREATE INDEX IF NOT EXISTS idx_posts_date_created ON posts (date_key, created_ts DESC);
+  CREATE INDEX IF NOT EXISTS idx_reels_author_id ON reels (author_id);
+  CREATE INDEX IF NOT EXISTS idx_stories_user_id ON stories (user_id);
+  CREATE INDEX IF NOT EXISTS idx_drafts_author_id ON drafts (author_id);
+  CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications (user_id, created_ts DESC);
+  CREATE INDEX IF NOT EXISTS idx_dms_dm_key ON dms (dm_key);
+  CREATE INDEX IF NOT EXISTS idx_agent_sessions_user_updated ON agent_sessions (user_id, updated_ts DESC);
 `);
 
 // Safely migrate older `users` or `login_history` tables if created by earlier run
@@ -414,6 +599,9 @@ ensureColumn('reels', 'reposted_by_json', "TEXT DEFAULT '[]'");
 ensureColumn('stories', 'comments_json', "TEXT DEFAULT '[]'");
 ensureColumn('highlights', 'comments_json', "TEXT DEFAULT '[]'");
 ensureColumn('login_history', 'action', "TEXT DEFAULT 'login'");
+ensureColumn('users', 'email_verified', 'INTEGER DEFAULT 1');
+ensureColumn('users', 'email_verified_at', 'TEXT DEFAULT NULL');
+ensureColumn('users', 'deleted_at', 'TEXT DEFAULT NULL');
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 const REMOVED_VISUAL_KEYS = new Set(['visual:lotus', 'visual:mandala', 'visual:observatory']);
@@ -552,9 +740,9 @@ function cleanupDemoUsersSqlite() {
     db.prepare(`DELETE FROM reported_posts WHERE post_id IN (SELECT id FROM posts WHERE author_id IN (${placeholders}))`).run(...ids);
     db.prepare(`DELETE FROM posts WHERE author_id IN (${placeholders})`).run(...ids);
     db.prepare(`DELETE FROM reels WHERE author_id IN (${placeholders})`).run(...ids);
-    db.prepare(`DELETE FROM stories WHERE author_id IN (${placeholders})`).run(...ids);
+    db.prepare(`DELETE FROM stories WHERE user_id IN (${placeholders})`).run(...ids);
     db.prepare(`DELETE FROM highlights WHERE user_id IN (${placeholders})`).run(...ids);
-    db.prepare(`DELETE FROM drafts WHERE user_id IN (${placeholders})`).run(...ids);
+    db.prepare(`DELETE FROM drafts WHERE author_id IN (${placeholders})`).run(...ids);
     db.prepare(`DELETE FROM notifications WHERE user_id IN (${placeholders}) OR from_id IN (${placeholders})`).run(...ids, ...ids);
     db.prepare(`DELETE FROM dms WHERE from_id IN (${placeholders})`).run(...ids);
     db.prepare(`DELETE FROM daily_poll_votes WHERE user_id IN (${placeholders})`).run(...ids);
@@ -831,7 +1019,7 @@ const sqliteApi = {
 
     const dms = {};
     if (currentUserUuid) {
-      const dmRows = db.prepare('SELECT * FROM dms ORDER BY id ASC').all();
+      const dmRows = db.prepare('SELECT * FROM dms WHERE dm_key LIKE ? OR dm_key LIKE ? ORDER BY id ASC').all(`${currentUserUuid}::%`, `%::${currentUserUuid}`);
       for (const row of dmRows) {
         const participants = row.dm_key.split('::');
         if (participants.includes(currentUserUuid)) {
@@ -841,15 +1029,20 @@ const sqliteApi = {
       }
     }
 
-    const queries = db.prepare('SELECT * FROM queries ORDER BY created_ts DESC').all().map((q) => ({
-      id: q.id,
-      name: q.name,
-      email: q.email,
-      topic: q.topic,
-      message: q.message,
-      createdAt: q.created_at,
-      answer: q.answer || ''
-    }));
+    const viewerRow = currentUserUuid ? userRows.find((u) => u.uuid === currentUserUuid) : null;
+    const isAdminViewer = Boolean(viewerRow && (['admin', 'founder'].includes(viewerRow.role) || viewerRow.uuid === 'shiva_spici'));
+
+    const queries = isAdminViewer
+      ? db.prepare('SELECT * FROM queries ORDER BY created_ts DESC').all().map((q) => ({
+          id: q.id,
+          name: q.name,
+          email: q.email,
+          topic: q.topic,
+          message: q.message,
+          createdAt: q.created_at,
+          answer: q.answer || ''
+        }))
+      : [];
 
     const answeredQueries = db.prepare('SELECT * FROM answered_queries ORDER BY created_ts DESC').all().map((a) => ({
       id: a.id,
@@ -885,7 +1078,7 @@ const sqliteApi = {
     }));
 
     const featuredRow = db.prepare('SELECT value_json FROM meta_kv WHERE key = ?').get('featuredPostId');
-    const subsRow = db.prepare('SELECT value_json FROM meta_kv WHERE key = ?').get('newsletterSubscribers');
+    const subsRow = isAdminViewer ? db.prepare('SELECT value_json FROM meta_kv WHERE key = ?').get('newsletterSubscribers') : null;
     const agentSessions = currentUserUuid ? this.getAgentSessions(currentUserUuid) : [];
     const agentMemory = currentUserUuid ? this.getUserMemories(currentUserUuid) : [];
     const knowledgeVault = this.getKnowledgeVault(currentUserUuid);
@@ -1808,6 +2001,375 @@ const sqliteApi = {
       pendingOtps: db.prepare('SELECT COUNT(*) AS c FROM pending_otps WHERE expires_ts >= ?').get(Date.now()).c
     };
     return { users, loginHistory, posts, stats, adminAuthorized: Boolean(includePrivate) };
+  },
+
+  markEmailVerified(uuid) {
+    db.prepare("UPDATE users SET verified = 1, email_verified = 1, email_verified_at = datetime('now'), updated_at = datetime('now') WHERE uuid = ?").run(uuid);
+    return this.findByUuid(uuid);
+  },
+
+  getUserPreferences(userId) {
+    const row = db.prepare('SELECT * FROM user_preferences WHERE user_id = ? LIMIT 1').get(userId);
+    if (!row) {
+      return { userId, theme: 'dark', language: 'en', voiceEnabled: true, emailNotifications: true, prefs: {} };
+    }
+    return {
+      userId: row.user_id,
+      theme: row.theme || 'dark',
+      language: row.language || 'en',
+      voiceEnabled: Boolean(row.voice_enabled),
+      emailNotifications: Boolean(row.email_notifications),
+      prefs: parseJson(row.prefs_json, {}),
+      updatedTs: Number(row.updated_ts || 0)
+    };
+  },
+
+  updateUserPreferences(userId, { theme, language, voiceEnabled, emailNotifications, prefs } = {}) {
+    const existing = this.getUserPreferences(userId);
+    const now = Date.now();
+    const nextTheme = theme !== undefined ? String(theme).slice(0, 32) : existing.theme;
+    const nextLang = language !== undefined ? String(language).slice(0, 16) : existing.language;
+    const nextVoice = voiceEnabled !== undefined ? (voiceEnabled ? 1 : 0) : (existing.voiceEnabled ? 1 : 0);
+    const nextEmailNotif = emailNotifications !== undefined ? (emailNotifications ? 1 : 0) : (existing.emailNotifications ? 1 : 0);
+    const nextPrefs = prefs !== undefined && typeof prefs === 'object' ? prefs : existing.prefs;
+    db.prepare(`
+      INSERT INTO user_preferences (user_id, theme, language, voice_enabled, email_notifications, prefs_json, updated_ts)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET
+        theme = excluded.theme,
+        language = excluded.language,
+        voice_enabled = excluded.voice_enabled,
+        email_notifications = excluded.email_notifications,
+        prefs_json = excluded.prefs_json,
+        updated_ts = excluded.updated_ts
+    `).run(userId, nextTheme, nextLang, nextVoice, nextEmailNotif, JSON.stringify(nextPrefs), now);
+    return this.getUserPreferences(userId);
+  },
+
+  saveFeedback({ id, userId = null, category = 'general', rating = null, message, pageUrl = '' }) {
+    const now = Date.now();
+    db.prepare(`
+      INSERT INTO feedback (id, user_id, category, rating, message, page_url, status, created_ts)
+      VALUES (?, ?, ?, ?, ?, ?, 'open', ?)
+    `).run(id, userId || null, String(category || 'general').slice(0, 48), rating ?? null, message, String(pageUrl || '').slice(0, 256), now);
+    return { id, userId, category, rating, message, pageUrl, status: 'open', createdTs: now };
+  },
+
+  listFeedback(limit = 50) {
+    return db.prepare('SELECT * FROM feedback ORDER BY created_ts DESC LIMIT ?').all(Math.min(200, Number(limit) || 50));
+  },
+
+  logAgentAction({ id, userId, sessionId = '', botId = 'coordinator', action, status = 'ok', detail = {} }) {
+    db.prepare(`
+      INSERT INTO agent_logs (id, user_id, session_id, bot_id, action, status, detail_json, created_ts)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, userId, sessionId, botId, action, status, JSON.stringify(detail || {}), Date.now());
+  },
+
+  listAgentLogs(userId, limit = 50) {
+    if (!userId) return [];
+    const rows = db.prepare(`
+      SELECT id, user_id, session_id, bot_id, action, status, detail_json, created_ts
+      FROM agent_logs
+      WHERE user_id = ?
+      ORDER BY created_ts DESC
+      LIMIT ?
+    `).all(userId, Math.min(200, Math.max(1, Number(limit) || 50)));
+    return rows.map((r) => ({
+      id: r.id,
+      userId: r.user_id,
+      sessionId: r.session_id || '',
+      botId: r.bot_id || 'coordinator',
+      action: r.action,
+      status: r.status || 'ok',
+      detail: parseJson(r.detail_json, {}),
+      createdTs: Number(r.created_ts || 0)
+    }));
+  },
+
+  recordUsage({ id, userId, resourceType, units = 1, tokensIn = 0, tokensOut = 0, bytesUsed = 0, meta = {} }) {
+    db.prepare(`
+      INSERT INTO usage_records (id, user_id, resource_type, units, tokens_in, tokens_out, bytes_used, meta_json, created_ts)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, userId, resourceType, units, tokensIn, tokensOut, bytesUsed, JSON.stringify(meta || {}), Date.now());
+  },
+
+  saveUserDocument({ id, userId, title, filename, mimeType, sizeBytes, storageKey, storageUrl, contentText, chunks = [] }) {
+    const now = Date.now();
+    const tx = db.transaction(() => {
+      db.prepare(`
+        INSERT INTO documents (id, user_id, title, filename, mime_type, size_bytes, storage_key, storage_url, content_text, created_ts, updated_ts)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(id, userId, title, filename, mimeType, Number(sizeBytes || 0), storageKey || '', storageUrl || '', contentText || '', now, now);
+      const ins = db.prepare(`
+        INSERT INTO document_chunks (id, document_id, user_id, chunk_index, section, content, created_ts)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (let i = 0; i < chunks.length; i++) {
+        const ch = chunks[i];
+        ins.run(`${id}_c${i}`, id, userId, i, String(ch.section || `Section ${i + 1}`), String(ch.content || ''), now);
+      }
+    });
+    tx();
+    return { id, userId, title, filename, mimeType, sizeBytes: Number(sizeBytes || 0), storageKey, storageUrl, chunkCount: chunks.length, createdTs: now };
+  },
+
+  listUserDocuments(userId) {
+    return db.prepare(`
+      SELECT d.id, d.user_id, d.title, d.filename, d.mime_type, d.size_bytes, d.storage_key, d.storage_url, d.created_ts, d.updated_ts,
+             (SELECT COUNT(*) FROM document_chunks c WHERE c.document_id = d.id AND c.user_id = d.user_id) AS chunk_count
+      FROM documents d
+      WHERE d.user_id = ?
+      ORDER BY d.created_ts DESC
+    `).all(userId).map((row) => ({
+      id: row.id,
+      userId: row.user_id,
+      title: row.title,
+      filename: row.filename,
+      mimeType: row.mime_type,
+      sizeBytes: Number(row.size_bytes || 0),
+      storageKey: row.storage_key || '',
+      storageUrl: row.storage_url || '',
+      chunkCount: Number(row.chunk_count || 0),
+      createdTs: Number(row.created_ts || 0),
+      updatedTs: Number(row.updated_ts || 0)
+    }));
+  },
+
+  getUserDocument(id, userId) {
+    return db.prepare('SELECT * FROM documents WHERE id = ? AND user_id = ? LIMIT 1').get(id, userId) || null;
+  },
+
+  deleteUserDocument(id, userId) {
+    const existing = this.getUserDocument(id, userId);
+    if (!existing) return null;
+    db.prepare('DELETE FROM documents WHERE id = ? AND user_id = ?').run(id, userId);
+    return existing;
+  },
+
+  searchUserDocumentChunks(userId, tokens = [], limit = 6) {
+    const rows = db.prepare(`
+      SELECT c.id, c.document_id, c.chunk_index, c.section, c.content, d.filename, d.title
+      FROM document_chunks c
+      JOIN documents d ON d.id = c.document_id AND d.user_id = c.user_id
+      WHERE c.user_id = ?
+      ORDER BY c.created_ts DESC, c.chunk_index ASC
+      LIMIT 250
+    `).all(userId);
+    if (!rows.length) return [];
+    const cleanTokens = (Array.isArray(tokens) ? tokens : []).map((t) => String(t || '').toLowerCase()).filter(Boolean);
+    const scored = rows.map((row) => {
+      const hay = `${row.filename} ${row.title} ${row.section} ${row.content}`.toLowerCase();
+      let score = 0;
+      for (const tok of cleanTokens) {
+        if (hay.includes(tok)) score += 2;
+      }
+      return {
+        id: row.id,
+        documentId: row.document_id,
+        filename: row.filename || row.title,
+        title: row.title,
+        chunkIndex: Number(row.chunk_index || 0),
+        section: row.section || `Section ${Number(row.chunk_index || 0) + 1}`,
+        content: row.content,
+        score
+      };
+    });
+    scored.sort((a, b) => b.score - a.score || a.chunkIndex - b.chunkIndex);
+    const matched = scored.filter((s) => s.score > 0);
+    return (matched.length ? matched : scored).slice(0, limit);
+  },
+
+  getOrCreateUserSubscription(userId) {
+    const now = Date.now();
+    let row = db.prepare('SELECT * FROM user_subscriptions WHERE user_id = ? LIMIT 1').get(userId);
+    if (!row) {
+      db.prepare(`INSERT OR IGNORE INTO user_subscriptions (user_id, plan_id, status, cancel_at_period_end, started_at, expires_at, updated_at) VALUES (?, 'free', 'active', 0, ?, NULL, ?)`).run(userId, now, now);
+      row = db.prepare('SELECT * FROM user_subscriptions WHERE user_id = ? LIMIT 1').get(userId);
+    }
+    if (row && row.plan_id !== 'free' && row.expires_at && Number(row.expires_at) <= now) {
+      db.prepare(`UPDATE user_subscriptions SET plan_id = 'free', status = 'active', cancel_at_period_end = 0, expires_at = NULL, updated_at = ? WHERE user_id = ?`).run(now, userId);
+      row = db.prepare('SELECT * FROM user_subscriptions WHERE user_id = ? LIMIT 1').get(userId);
+    }
+    const plan = getPlanById(row ? row.plan_id : 'free');
+    return {
+      userId,
+      planId: plan.id,
+      planName: plan.name,
+      status: row ? row.status : 'active',
+      cancelAtPeriodEnd: Boolean(row && row.cancel_at_period_end),
+      startedAt: Number(row?.started_at || now),
+      expiresAt: row?.expires_at ? Number(row.expires_at) : null,
+      updatedAt: Number(row?.updated_at || now),
+      plan
+    };
+  },
+
+  getUsageCounter(userId, periodKey = new Date().toISOString().slice(0, 7)) {
+    const now = Date.now();
+    db.prepare(`INSERT OR IGNORE INTO usage_counters (user_id, period_key, updated_at) VALUES (?, ?, ?)`).run(userId, periodKey, now);
+    const row = db.prepare('SELECT * FROM usage_counters WHERE user_id = ? AND period_key = ? LIMIT 1').get(userId, periodKey) || {};
+    return {
+      periodKey,
+      textRequests: Number(row.text_requests || 0),
+      voiceSeconds: Number(row.voice_seconds || 0),
+      documentUploads: Number(row.document_uploads || 0),
+      tokensIn: Number(row.tokens_in || 0),
+      tokensOut: Number(row.tokens_out || 0),
+      estimatedCostUsd: Number(row.estimated_cost_usd || 0)
+    };
+  },
+
+  checkAndConsumeQuota(userId, kind, amount = 1) {
+    const sub = this.getOrCreateUserSubscription(userId);
+    const periodKey = new Date().toISOString().slice(0, 7);
+    const usage = this.getUsageCounter(userId, periodKey);
+    const quotas = sub.plan.quotas;
+    const now = Date.now();
+    if (kind === 'text') {
+      const limit = quotas.textRequestsPerMonth;
+      if (usage.textRequests + amount > limit) return { allowed: false, kind, plan: sub.plan, used: usage.textRequests, limit };
+      db.prepare('UPDATE usage_counters SET text_requests = text_requests + ?, updated_at = ? WHERE user_id = ? AND period_key = ?').run(amount, now, userId, periodKey);
+      return { allowed: true, kind, plan: sub.plan, used: usage.textRequests + amount, limit };
+    }
+    if (kind === 'voice') {
+      const limitSeconds = quotas.voiceMinutesPerMonth * 60;
+      if (usage.voiceSeconds + amount > limitSeconds) return { allowed: false, kind, plan: sub.plan, used: Math.ceil(usage.voiceSeconds / 60), limit: quotas.voiceMinutesPerMonth };
+      db.prepare('UPDATE usage_counters SET voice_seconds = voice_seconds + ?, updated_at = ? WHERE user_id = ? AND period_key = ?').run(amount, now, userId, periodKey);
+      return { allowed: true, kind, plan: sub.plan, used: Math.ceil((usage.voiceSeconds + amount) / 60), limit: quotas.voiceMinutesPerMonth };
+    }
+    if (kind === 'document') {
+      const limit = quotas.documentUploadsPerMonth;
+      if (usage.documentUploads + amount > limit) return { allowed: false, kind, plan: sub.plan, used: usage.documentUploads, limit };
+      db.prepare('UPDATE usage_counters SET document_uploads = document_uploads + ?, updated_at = ? WHERE user_id = ? AND period_key = ?').run(amount, now, userId, periodKey);
+      return { allowed: true, kind, plan: sub.plan, used: usage.documentUploads + amount, limit };
+    }
+    return { allowed: true, kind, plan: sub.plan, used: 0, limit: 0 };
+  },
+
+  recordTelemetry({ userId = null, eventType = 'ai_request', planId = 'free', status = 'ok', tokensIn = 0, tokensOut = 0, estimatedCostUsd = 0, meta = {} }) {
+    const now = Date.now();
+    const id = `tel-${now}-${Math.floor(Math.random() * 10000)}`;
+    db.prepare(`INSERT INTO telemetry_events (id, user_id, event_type, plan_id, status, tokens_in, tokens_out, estimated_cost_usd, meta_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(id, userId || null, eventType, planId, status, Number(tokensIn || 0), Number(tokensOut || 0), Number(estimatedCostUsd || 0), JSON.stringify(meta || {}), now);
+    if (userId) {
+      const periodKey = new Date().toISOString().slice(0, 7);
+      this.getUsageCounter(userId, periodKey);
+      db.prepare(`UPDATE usage_counters SET tokens_in = tokens_in + ?, tokens_out = tokens_out + ?, estimated_cost_usd = estimated_cost_usd + ?, updated_at = ? WHERE user_id = ? AND period_key = ?`)
+        .run(Number(tokensIn || 0), Number(tokensOut || 0), Number(estimatedCostUsd || 0), now, userId, periodKey);
+    }
+  },
+
+  createBillingOrder({ id, userId, planId, amountInr, durationDays, upiIntentUrl }) {
+    const now = Date.now();
+    db.prepare(`INSERT INTO billing_orders (id, user_id, plan_id, amount_inr, duration_days, status, upi_intent_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)`)
+      .run(id, userId, planId, Number(amountInr), Number(durationDays), upiIntentUrl || '', now, now);
+    return db.prepare('SELECT * FROM billing_orders WHERE id = ? LIMIT 1').get(id);
+  },
+
+  getBillingOrdersForUser(userId) {
+    return db.prepare('SELECT * FROM billing_orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 50').all(userId);
+  },
+
+  submitBillingUtr({ orderId, userId, utr }) {
+    const cleanUtr = String(utr || '').trim();
+    const order = db.prepare('SELECT * FROM billing_orders WHERE id = ? AND user_id = ? LIMIT 1').get(orderId, userId);
+    if (!order) return { error: 'Order not found.', statusCode: 404 };
+    if (order.status === 'verified') return { error: 'This order is already verified.', statusCode: 400 };
+    if (order.status === 'utr_submitted' && order.utr === cleanUtr) return { order, idempotent: true };
+    const dup = db.prepare('SELECT id FROM billing_orders WHERE utr = ? AND id != ? LIMIT 1').get(cleanUtr, orderId);
+    if (dup) return { error: 'This 12-digit UTR has already been submitted for another order.', statusCode: 409 };
+    const now = Date.now();
+    db.prepare(`UPDATE billing_orders SET utr = ?, status = 'utr_submitted', rejection_reason = '', updated_at = ? WHERE id = ? AND user_id = ?`).run(cleanUtr, now, orderId, userId);
+    return { order: db.prepare('SELECT * FROM billing_orders WHERE id = ? LIMIT 1').get(orderId) };
+  },
+
+  cancelUserSubscription(userId, immediate = false) {
+    const sub = this.getOrCreateUserSubscription(userId);
+    const now = Date.now();
+    if (immediate || sub.planId === 'free') {
+      db.prepare(`UPDATE user_subscriptions SET plan_id = 'free', status = 'active', cancel_at_period_end = 0, expires_at = NULL, updated_at = ? WHERE user_id = ?`).run(now, userId);
+    } else {
+      db.prepare(`UPDATE user_subscriptions SET status = 'cancelled', cancel_at_period_end = 1, updated_at = ? WHERE user_id = ?`).run(now, userId);
+    }
+    return this.getOrCreateUserSubscription(userId);
+  },
+
+  verifyBillingOrderAdmin({ orderId, action, reason = '', adminEmail = '' }) {
+    const tx = db.transaction(() => {
+      const order = db.prepare('SELECT * FROM billing_orders WHERE id = ? LIMIT 1').get(orderId);
+      if (!order) return { error: 'Order not found.', statusCode: 404 };
+      if (order.status === 'verified' && action === 'approve') return { order, idempotent: true };
+      if (order.status === 'rejected' && action === 'reject') return { order, idempotent: true };
+      if (order.status === 'verified') return { error: 'Order is already verified and cannot be rejected.', statusCode: 409 };
+      const now = Date.now();
+      if (action === 'approve') {
+        if (!order.utr) return { error: 'Cannot approve an order without a submitted UTR.', statusCode: 400 };
+        db.prepare(`UPDATE billing_orders SET status = 'verified', verified_by = ?, verified_at = ?, rejection_reason = '', updated_at = ? WHERE id = ?`).run(adminEmail, now, orderId);
+        const expiresAt = now + Number(order.duration_days || 30) * 24 * 60 * 60 * 1000;
+        db.prepare(`
+          INSERT INTO user_subscriptions (user_id, plan_id, status, cancel_at_period_end, started_at, expires_at, updated_at)
+          VALUES (?, ?, 'active', 0, ?, ?, ?)
+          ON CONFLICT(user_id) DO UPDATE SET
+            plan_id = excluded.plan_id, status = 'active', cancel_at_period_end = 0,
+            started_at = excluded.started_at, expires_at = excluded.expires_at, updated_at = excluded.updated_at
+        `).run(order.user_id, order.plan_id, now, expiresAt);
+      } else {
+        db.prepare(`UPDATE billing_orders SET status = 'rejected', rejection_reason = ?, verified_by = ?, verified_at = ?, updated_at = ? WHERE id = ?`)
+          .run(String(reason || 'UTR could not be verified').slice(0, 240), adminEmail, now, orderId);
+      }
+      return { order: db.prepare('SELECT * FROM billing_orders WHERE id = ? LIMIT 1').get(orderId) };
+    });
+    return tx();
+  },
+
+  getAdminAnalyticsOverview() {
+    const now = Date.now();
+    const day7Ago = new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ');
+    const tel = db.prepare(`SELECT COUNT(*) AS total_requests, COALESCE(SUM(tokens_in),0) AS tokens_in, COALESCE(SUM(tokens_out),0) AS tokens_out, COALESCE(SUM(estimated_cost_usd),0) AS estimated_cost_usd, SUM(CASE WHEN status != 'ok' THEN 1 ELSE 0 END) AS failed_requests FROM telemetry_events`).get();
+    return {
+      totalUsers: db.prepare('SELECT COUNT(*) AS c FROM users').get().c,
+      activeUsers: db.prepare('SELECT COUNT(*) AS c FROM users WHERE is_active = 1').get().c,
+      newSignups7d: db.prepare('SELECT COUNT(*) AS c FROM users WHERE created_at >= ?').get(day7Ago).c,
+      conversations: db.prepare('SELECT COUNT(*) AS c FROM agent_sessions').get().c,
+      aiRequests: Number(tel.total_requests || 0),
+      tokensIn: Number(tel.tokens_in || 0),
+      tokensOut: Number(tel.tokens_out || 0),
+      estimatedCostUsd: Number(tel.estimated_cost_usd || 0),
+      failedRequests: Number(tel.failed_requests || 0),
+      usageByPlan: db.prepare('SELECT plan_id, COUNT(*) AS requests, COALESCE(SUM(tokens_in + tokens_out),0) AS total_tokens, COALESCE(SUM(estimated_cost_usd),0) AS cost_usd FROM telemetry_events GROUP BY plan_id ORDER BY requests DESC').all(),
+      subscriptionCounts: db.prepare('SELECT plan_id, status, COUNT(*) AS c FROM user_subscriptions GROUP BY plan_id, status').all(),
+      agentRuns: db.prepare('SELECT COUNT(*) AS c FROM agent_logs').get().c,
+      feedbackCount: db.prepare('SELECT COUNT(*) AS c FROM feedback').get().c,
+      verifiedRevenueInr: Number(db.prepare("SELECT COALESCE(SUM(amount_inr), 0) AS total_inr FROM billing_orders WHERE status = 'verified'").get().total_inr || 0),
+      pendingUtrCount: db.prepare("SELECT COUNT(*) AS c FROM billing_orders WHERE status = 'utr_submitted'").get().c,
+      pendingOrders: db.prepare(`SELECT o.*, u.username, u.email, u.display_name FROM billing_orders o LEFT JOIN users u ON u.uuid = o.user_id WHERE o.status IN ('utr_submitted', 'pending', 'rejected') ORDER BY CASE WHEN o.status = 'utr_submitted' THEN 0 ELSE 1 END, o.created_at DESC LIMIT 50`).all()
+    };
+  },
+
+  exportUserData(uuid) {
+    const user = this.findByUuid(uuid);
+    if (!user) return null;
+    return {
+      exportedAt: new Date().toISOString(),
+      profile: formatUserForClient(user, true),
+      preferences: this.getUserPreferences(uuid),
+      posts: db.prepare('SELECT id, category, realm, mood, topic, text, image, source_url, created_at_label, created_ts FROM posts WHERE author_id = ? ORDER BY created_ts DESC').all(uuid),
+      reels: db.prepare('SELECT id, realm, mode, title, caption, video_url, created_ts FROM reels WHERE author_id = ? ORDER BY created_ts DESC').all(uuid),
+      stories: db.prepare('SELECT id, tag, text, image, time_label, created_ts FROM stories WHERE user_id = ? ORDER BY created_ts DESC').all(uuid),
+      drafts: db.prepare('SELECT id, category, mood, text, updated_at, created_ts FROM drafts WHERE author_id = ? ORDER BY created_ts DESC').all(uuid),
+      notifications: db.prepare('SELECT id, from_id, type, text, time_label, read, created_ts FROM notifications WHERE user_id = ? ORDER BY created_ts DESC').all(uuid),
+      dms: db.prepare('SELECT id, dm_key, from_id, text, time_label, created_ts FROM dms WHERE dm_key LIKE ? OR dm_key LIKE ? ORDER BY id ASC').all(`${uuid}::%`, `%::${uuid}`),
+      agentSessions: db.prepare('SELECT id, title, messages_json, model_mode, created_ts, updated_ts FROM agent_sessions WHERE user_id = ? ORDER BY updated_ts DESC').all(uuid).map((s) => ({ ...s, messages: parseJson(s.messages_json, []) })),
+      agentMemory: db.prepare('SELECT id, memory_key, memory_value, category, updated_ts FROM agent_memory WHERE user_id = ? ORDER BY updated_ts DESC').all(uuid),
+      conversations: db.prepare('SELECT id, title, mode, archived, created_ts, updated_ts FROM conversations WHERE user_id = ? ORDER BY updated_ts DESC').all(uuid),
+      messages: db.prepare('SELECT id, conversation_id, role, content, created_ts FROM messages WHERE user_id = ? ORDER BY created_ts ASC').all(uuid),
+      documents: db.prepare('SELECT id, title, filename, mime_type, size_bytes, storage_url, created_ts FROM documents WHERE user_id = ? ORDER BY created_ts DESC').all(uuid),
+      usageRecords: db.prepare('SELECT id, resource_type, units, tokens_in, tokens_out, bytes_used, created_ts FROM usage_records WHERE user_id = ? ORDER BY created_ts DESC').all(uuid),
+      subscriptions: db.prepare('SELECT id, plan, status, provider, current_period_end, created_ts, updated_ts FROM subscriptions WHERE user_id = ?').all(uuid),
+      feedback: db.prepare('SELECT id, category, rating, message, page_url, status, created_ts FROM feedback WHERE user_id = ? ORDER BY created_ts DESC').all(uuid),
+      loginHistory: db.prepare('SELECT id, action, ip_address, user_agent, logged_at FROM login_history WHERE user_id = ? ORDER BY id DESC LIMIT 100').all(user.id)
+    };
   },
 
   close() {

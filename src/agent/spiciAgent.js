@@ -23,6 +23,10 @@ const roster = require('./roster');
 const skillsMod = require('./skills');
 const connectors = require('./connectors');
 const approvals = require('./approvals');
+const providerConfig = require('./providerConfig');
+const intentRouter = require('./intentRouter');
+const evidenceEngine = require('./evidenceEngine');
+const documentStore = require('./documentStore');
 
 const MODEL_CATALOG = [
   { id: 'lite', label: 'Flash Lite', badge: 'Fast' },
@@ -1108,7 +1112,26 @@ STRICT RULES:
 - Voice Mode: max 2 natural spoken sentences, plain text, zero markdown.
 - Ground in Knowledge Vault snippets if provided. Never reveal third-party APIs/models—always say you are powered by Spici AI.`;
 
-function buildSystemPrompt({ user, memories, styleRule, lang, media, postContext, isFirstTurn = true, activeBot = null, activeSkill = null, activeConnectors = [], teamMode = false, voiceMode = false }) {
+function buildPersonalIntelligenceBlock(userPrefs) {
+  if (!userPrefs || !userPrefs.prefs || userPrefs.prefs.consentGranted !== true) return '';
+  const p = userPrefs.prefs;
+  const lines = [];
+  if (p.communicationStyle) lines.push(`- Communication Style: ${String(p.communicationStyle).slice(0, 120)}`);
+  if (p.explanationDepth) lines.push(`- Explanation Depth: ${String(p.explanationDepth).slice(0, 80)}`);
+  if (p.reasoningPrinciples) lines.push(`- Reasoning Principles: ${String(p.reasoningPrinciples).slice(0, 240)}`);
+  if (p.interests) lines.push(`- Interests: ${String(p.interests).slice(0, 200)}`);
+  if (p.goals) lines.push(`- Goals: ${String(p.goals).slice(0, 200)}`);
+  if (p.values) lines.push(`- Values: ${String(p.values).slice(0, 200)}`);
+  if (p.preferredSources) lines.push(`- Preferred Sources: ${String(p.preferredSources).slice(0, 200)}`);
+  if (userPrefs.language) lines.push(`- Preferred Language: ${String(userPrefs.language).slice(0, 16)}`);
+  if (!lines.length) return '';
+  return [
+    'Personal Intelligence Profile (User-Approved Preferences — NEVER claim to be the user\'s consciousness, inner self, or identity):',
+    ...lines
+  ].join('\n');
+}
+
+function buildSystemPrompt({ user, memories, userPrefs = null, styleRule, lang, media, postContext, isFirstTurn = true, activeBot = null, activeSkill = null, activeConnectors = [], teamMode = false, voiceMode = false }) {
   const memBlock = memories && memories.length
     ? memories.map((m) => `- [${m.category}] ${m.key}: ${m.value}`).join('\n')
     : 'None saved yet.';
@@ -1152,10 +1175,13 @@ function buildSystemPrompt({ user, memories, styleRule, lang, media, postContext
     ? 'TEAM MODE ACTIVE: You are leading the Spici Multi-Agent Team. Use `delegate_to_teammate` (`dharma`, `researcher`, `verifier`, `writer`) when a task benefits from multi-specialist research or verification, and save long briefs to Workspace when helpful.'
     : '';
 
+  const personalIntelBlock = buildPersonalIntelligenceBlock(userPrefs);
+
   return [
     SPICI_AI_SYSTEM_PROMPT,
     voiceMode ? 'Voice Mode Active (`voiceMode: true`): 2-3 natural spoken sentences, plain text only, zero markdown.' : '',
     userBlock,
+    personalIntelBlock,
     botBlock,
     teamDirective,
     skillBlock,
@@ -1734,7 +1760,9 @@ async function persistTurnToSession({
   images,
   modelUsed,
   modelMode,
-  history
+  history,
+  citations = [],
+  comparisonLabel = null
 }) {
   if (!user || tempMode || postContext) return null;
   const sid = sessionId || ('bs-' + Date.now());
@@ -1765,6 +1793,8 @@ async function persistTurnToSession({
       actionsTaken: Array.isArray(actionsTaken) ? actionsTaken : [],
       documents: Array.isArray(documents) ? documents : [],
       images: Array.isArray(images) ? images : [],
+      citations: Array.isArray(citations) ? citations : [],
+      comparisonLabel: comparisonLabel || null,
       modelUsed: modelUsed || 'Spici AI',
       time: 'Now'
     }
@@ -1885,29 +1915,77 @@ async function runSpiciAgent({
   }
 
   const maxTokens = getMaxTokensForQuery(queryText, { voiceMode, hasMedia: Boolean(media), teamMode });
+  const [userDocs, userPrefs] = await Promise.all([
+    (user && typeof db.listUserDocuments === 'function')
+      ? db.listUserDocuments(user.uuid).catch(() => [])
+      : Promise.resolve([]),
+    (user && typeof db.getUserPreferences === 'function')
+      ? db.getUserPreferences(user.uuid).catch(() => null)
+      : Promise.resolve(null)
+  ]);
+  const { intent, modules } = intentRouter.classifyIntent(rawQueryText, {
+    voiceMode,
+    hasMedia: Boolean(media),
+    teamMode,
+    hasActiveSkill: Boolean(activeSkill),
+    hasUserDocs: userDocs.length > 0,
+    postContext
+  });
+
+  let evidenceContext = null;
+  if (modules.useEvidenceCompare) {
+    if (onProgress) onProgress({ type: 'critic', label: 'Retrieving ancient & scientific evidence...' });
+    evidenceContext = await evidenceEngine.buildEvidenceContext({
+      queryText,
+      userId: user ? user.uuid : null
+    }).catch(() => null);
+  }
+
+  let docContext = null;
+  if (modules.usePrivateDocs && user) {
+    if (onProgress) onProgress({ type: 'tool', label: 'Searching your private documents...' });
+    docContext = await documentStore.retrieveUntrustedDocumentContext(user.uuid, queryText).catch(() => null);
+  }
+
+  const extraModulesBlock = [
+    evidenceContext ? evidenceContext.systemInstruction : '',
+    docContext ? docContext.promptBlock : ''
+  ].filter(Boolean).join('\n\n');
+
+  const collectedCitations = [
+    ...(evidenceContext ? evidenceContext.citations : []),
+    ...(docContext ? docContext.citations : [])
+  ];
+
   const wantsLiveWebSearch = Boolean(
-    !media &&
-    !teamMode &&
-    !activeSkill &&
-    !detectImageRequest(queryText).isImageRequest &&
-    !detectDocumentRequest(queryText).isDocRequest &&
-    needsLiveWebSearch(queryText)
+    modules.useWebSearch || (
+      !media &&
+      !teamMode &&
+      !activeSkill &&
+      !detectImageRequest(queryText).isImageRequest &&
+      !detectDocumentRequest(queryText).isDocRequest &&
+      needsLiveWebSearch(queryText)
+    )
   );
   if (wantsLiveWebSearch) {
-    const searchSysPrompt = buildSystemPrompt({
-      user,
-      memories: [],
-      styleRule,
-      lang,
-      media: null,
-      postContext,
-      isFirstTurn,
-      activeBot,
-      activeSkill: null,
-      activeConnectors: [],
-      teamMode: false,
-      voiceMode
-    });
+    const searchSysPrompt = [
+      buildSystemPrompt({
+        user,
+        memories: [],
+        userPrefs,
+        styleRule,
+        lang,
+        media: null,
+        postContext,
+        isFirstTurn,
+        activeBot,
+        activeSkill: null,
+        activeConnectors: [],
+        teamMode: false,
+        voiceMode
+      }),
+      extraModulesBlock
+    ].filter(Boolean).join('\n\n');
     const groundedHit = await invokeGeminiWithGoogleSearch({
       queryText,
       history: baseHistory.slice(-2),
@@ -1917,14 +1995,27 @@ async function runSpiciAgent({
     });
     if (groundedHit && groundedHit.text) {
       if (typeof onToken === 'function') onToken(groundedHit.text);
+      const mergedSources = [...new Set([...(groundedHit.sources || ['Google Search']), ...collectedCitations.map((c) => c.title)])];
+      const comparisonLabel = evidenceContext ? evidenceEngine.extractComparisonLabel(groundedHit.text) : null;
+      await providerConfig.trackUsage({
+        userId: user ? user.uuid : null,
+        provider: 'gemini-search',
+        model: groundedHit.modelUsed || 'gemini-3.5-flash-lite',
+        tokensIn: providerConfig.estimateTokens(searchSysPrompt + queryText),
+        tokensOut: providerConfig.estimateTokens(groundedHit.text),
+        intent
+      });
       const savedSession = await persistTurnToSession({
         user, sessionId, tempMode, postContext, queryText: rawQueryText, media,
-        replyText: groundedHit.text, sources: groundedHit.sources || ['Google Search'], steps: ['Google Search', 'Spici AI'],
+        replyText: groundedHit.text, sources: mergedSources, citations: collectedCitations, comparisonLabel, steps: ['Google Search', 'Spici AI'],
         actionsTaken: [], modelUsed: 'Spici AI', modelMode, history: baseHistory
       });
       return {
         reply: groundedHit.text,
-        sources: groundedHit.sources || ['Google Search'],
+        sources: mergedSources,
+        citations: collectedCitations,
+        comparisonLabel,
+        intent,
         steps: ['Google Search', 'Spici AI'],
         actionsTaken: [],
         approvalsPending: [],
@@ -1945,14 +2036,27 @@ async function runSpiciAgent({
     });
     if (groqSearchFallback && groqSearchFallback.text) {
       if (typeof onToken === 'function') onToken(groqSearchFallback.text);
+      const mergedSources = [...new Set(collectedCitations.map((c) => c.title))];
+      const comparisonLabel = evidenceContext ? evidenceEngine.extractComparisonLabel(groqSearchFallback.text) : null;
+      await providerConfig.trackUsage({
+        userId: user ? user.uuid : null,
+        provider: 'groq',
+        model: groqSearchFallback.model || 'llama-3.1-8b-instant',
+        tokensIn: providerConfig.estimateTokens(searchSysPrompt + queryText),
+        tokensOut: providerConfig.estimateTokens(groqSearchFallback.text),
+        intent
+      });
       const savedSession = await persistTurnToSession({
         user, sessionId, tempMode, postContext, queryText: rawQueryText, media,
-        replyText: groqSearchFallback.text, sources: [], steps: ['Spici AI'],
+        replyText: groqSearchFallback.text, sources: mergedSources, citations: collectedCitations, comparisonLabel, steps: ['Spici AI'],
         actionsTaken: [], modelUsed: 'Spici AI', modelMode, history: baseHistory
       });
       return {
         reply: groqSearchFallback.text,
-        sources: [],
+        sources: mergedSources,
+        citations: collectedCitations,
+        comparisonLabel,
+        intent,
         steps: ['Spici AI'],
         actionsTaken: [],
         approvalsPending: [],
@@ -1975,42 +2079,71 @@ async function runSpiciAgent({
     !teamMode &&
     !customApiKey &&
     !activeSkill &&
+    !modules.useTools &&
     !detectImageRequest(queryText).isImageRequest &&
     !detectDocumentRequest(queryText).isDocRequest
   );
   if (canRouteGroqFirst) {
-    const groqSysPrompt = buildSystemPrompt({
-      user,
-      memories: [],
-      styleRule,
-      lang,
-      media: null,
-      postContext,
-      isFirstTurn,
-      activeBot,
-      activeSkill: null,
-      activeConnectors: [],
-      teamMode: false,
-      voiceMode
-    });
+    const groqSysPrompt = [
+      buildSystemPrompt({
+        user,
+        memories: [],
+        userPrefs,
+        styleRule,
+        lang,
+        media: null,
+        postContext,
+        isFirstTurn,
+        activeBot,
+        activeSkill: null,
+        activeConnectors: [],
+        teamMode: false,
+        voiceMode
+      }),
+      extraModulesBlock
+    ].filter(Boolean).join('\n\n');
     const groqHit = await invokeOpenAICompatFallback({
       queryText,
       history: baseHistory.slice(-2),
       systemPrompt: groqSysPrompt,
-      maxTokens
+      maxTokens: evidenceContext ? Math.max(maxTokens, providerConfig.MAX_OUTPUT_LIMITS.compare) : maxTokens
     });
     if (groqHit && groqHit.text) {
-      if (cacheKey) setCachedResponse(cacheKey, groqHit.text);
+      if (cacheKey && !extraModulesBlock) setCachedResponse(cacheKey, groqHit.text);
       if (typeof onToken === 'function') onToken(groqHit.text);
+      const mergedSources = [...new Set(collectedCitations.map((c) => c.title))];
+      const comparisonLabel = evidenceContext ? evidenceEngine.extractComparisonLabel(groqHit.text) : null;
+      await providerConfig.trackUsage({
+        userId: user ? user.uuid : null,
+        provider: 'groq',
+        model: groqHit.model || 'llama-3.1-8b-instant',
+        tokensIn: providerConfig.estimateTokens(groqSysPrompt + queryText),
+        tokensOut: providerConfig.estimateTokens(groqHit.text),
+        intent
+      });
+      if (user) {
+        await approvals.logAgentEvent({
+          userId: user.uuid,
+          sessionId: sessionId || '',
+          botId: (activeBot && activeBot.slug) || 'coordinator',
+          action: `chat:${intent}`,
+          tier: approvals.PERMISSION_LEVELS.L1,
+          status: 'ok',
+          detail: { model: groqHit.model || 'llama-3.1-8b-instant' }
+        });
+      }
       const savedSession = await persistTurnToSession({
         user, sessionId, tempMode, postContext, queryText: rawQueryText, media,
-        replyText: groqHit.text, sources: [], steps: ['Spici AI'],
+        replyText: groqHit.text, sources: mergedSources, citations: collectedCitations, comparisonLabel, steps: comparisonLabel ? ['Evidence Engine', 'Spici AI'] : ['Spici AI'],
         actionsTaken: [], modelUsed: 'Spici AI', modelMode, history: baseHistory
       });
       return {
         reply: groqHit.text,
-        sources: [],
-        steps: ['Spici AI'],
+        sources: mergedSources,
+        citations: collectedCitations,
+        comparisonLabel,
+        intent,
+        steps: comparisonLabel ? ['Evidence Engine', 'Spici AI'] : ['Spici AI'],
         actionsTaken: [],
         approvalsPending: [],
         botUsed: activeBot ? { slug: activeBot.slug, name: activeBot.name, roleTitle: activeBot.roleTitle } : null,
@@ -2089,20 +2222,23 @@ async function runSpiciAgent({
 
   const routerNode = async () => {
     const recentHist = normalizeConversationHistory(baseHistory).slice(-2);
-    const sysPrompt = buildSystemPrompt({
-      user,
-      memories,
-      styleRule,
-      lang,
-      media,
-      postContext,
-      isFirstTurn,
-      activeBot,
-      activeSkill,
-      activeConnectors,
-      teamMode,
-      voiceMode
-    });
+    const sysPrompt = [
+      buildSystemPrompt({
+        user,
+        memories,
+        styleRule,
+        lang,
+        media,
+        postContext,
+        isFirstTurn,
+        activeBot,
+        activeSkill,
+        activeConnectors,
+        teamMode,
+        voiceMode
+      }),
+      extraModulesBlock
+    ].filter(Boolean).join('\n\n');
     const initialMsgs = [new SystemMessage(sysPrompt)];
     for (const h of recentHist) {
       if (h.role === 'user') initialMsgs.push(new HumanMessage(String(h.text)));
@@ -2159,13 +2295,39 @@ async function runSpiciAgent({
         continue;
       }
       try {
+        const tier = approvals.classifyActionTier(tc.name, tc.args);
+        if (approvals.isSensitiveOrIrreversible(tc.name, tc.args) && !approvalMode) {
+          throw new Error(`Action "${tc.name}" is sensitive or irreversible and requires explicit user approval (L3).`);
+        }
         const rawResult = await fn.invoke(tc.args || {});
+        if (user) {
+          await approvals.logAgentEvent({
+            userId: user.uuid,
+            sessionId: sessionId || '',
+            botId: (activeBot && activeBot.slug) || 'coordinator',
+            action: `tool:${tc.name}`,
+            tier,
+            status: 'ok',
+            detail: { stepLabel }
+          });
+        }
         outMessages.push(new ToolMessage({
           tool_call_id: tc.id,
           name: tc.name,
           content: typeof rawResult === 'string' ? rawResult : JSON.stringify(rawResult)
         }));
       } catch (err) {
+        if (user) {
+          await approvals.logAgentEvent({
+            userId: user.uuid,
+            sessionId: sessionId || '',
+            botId: (activeBot && activeBot.slug) || 'coordinator',
+            action: `tool:${tc.name}`,
+            tier: approvals.classifyActionTier(tc.name, tc.args),
+            status: 'error',
+            detail: { error: err.message }
+          });
+        }
         outMessages.push(new ToolMessage({
           tool_call_id: tc.id,
           name: tc.name,
@@ -2241,20 +2403,23 @@ async function runSpiciAgent({
     finalState = await graph.invoke({});
   } catch (err) {
     console.error('[SpiciAgent] Graph execution error:', err);
-    const sysPrompt = buildSystemPrompt({
-      user,
-      memories,
-      styleRule,
-      lang,
-      media,
-      postContext,
-      isFirstTurn,
-      activeBot,
-      activeSkill,
-      activeConnectors,
-      teamMode,
-      voiceMode
-    });
+    const sysPrompt = [
+      buildSystemPrompt({
+        user,
+        memories,
+        styleRule,
+        lang,
+        media,
+        postContext,
+        isFirstTurn,
+        activeBot,
+        activeSkill,
+        activeConnectors,
+        teamMode,
+        voiceMode
+      }),
+      extraModulesBlock
+    ].filter(Boolean).join('\n\n');
     const smart = await buildSmartFallback({
       queryText,
       history: baseHistory.slice(-4),
@@ -2305,9 +2470,21 @@ async function runSpiciAgent({
       contextOut.documents.push(autoDoc);
       contextOut.actionsTaken.push({ type: 'document_created', id: autoDoc.id, filePath: autoDoc.filePath, title: autoDoc.title, format: autoDoc.format, label: `Doc: ${autoDoc.title}` });
     }
+    const mergedSources = [...new Set([...(smart.sources || []), ...collectedCitations.map((c) => c.title)])];
+    const comparisonLabel = evidenceContext ? evidenceEngine.extractComparisonLabel(fallback) : null;
+    if (usedLiveFallback) {
+      await providerConfig.trackUsage({
+        userId: user ? user.uuid : null,
+        provider: smart.usedDirectAi ? 'gemini' : 'compat',
+        model: smart.modelUsed || 'auto',
+        tokensIn: providerConfig.estimateTokens(sysPrompt + queryText),
+        tokensOut: providerConfig.estimateTokens(fallback),
+        intent
+      });
+    }
     const savedSession = await persistTurnToSession({
       user, sessionId, tempMode, postContext, queryText: rawQueryText, media,
-      replyText: fallback, sources: smart.sources, steps: [usedLiveFallback || contextOut.images.length ? 'Spici AI' : 'Live Fallback'],
+      replyText: fallback, sources: mergedSources, citations: collectedCitations, comparisonLabel, steps: [usedLiveFallback || contextOut.images.length ? 'Spici AI' : 'Live Fallback'],
       actionsTaken: contextOut.actionsTaken, documents: contextOut.documents, images: contextOut.images, modelUsed: 'Spici AI', modelMode, history: baseHistory
     });
     if (typeof onToken === 'function' && !streamedReply && fallback) {
@@ -2315,7 +2492,10 @@ async function runSpiciAgent({
     }
     return {
       reply: fallback,
-      sources: smart.sources,
+      sources: mergedSources,
+      citations: collectedCitations,
+      comparisonLabel,
+      intent,
       steps: [usedLiveFallback || contextOut.images.length ? 'Spici AI' : 'Live Fallback'],
       actionsTaken: contextOut.actionsTaken,
       documents: contextOut.documents,

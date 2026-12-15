@@ -1,5 +1,6 @@
 const { Pool } = require('pg');
 const r2 = require('../r2');
+const { getPlanById } = require('../config/plans');
 
 function parseJson(str, fallback) {
   if (str && typeof str === 'object') return str;
@@ -579,6 +580,246 @@ function createPgDb(connectionString) {
       ALTER TABLE reels ADD COLUMN IF NOT EXISTS reposted_by_json TEXT DEFAULT '[]';
       ALTER TABLE stories ADD COLUMN IF NOT EXISTS comments_json TEXT DEFAULT '[]';
       ALTER TABLE highlights ADD COLUMN IF NOT EXISTS comments_json TEXT DEFAULT '[]';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN DEFAULT TRUE;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMP NULL;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP NULL;
+
+      -- ── Normalized Core Tables (Idempotent Migrations) ────────────────────
+      CREATE TABLE IF NOT EXISTS sessions (
+        id         TEXT PRIMARY KEY,
+        user_id    TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
+        token_hash TEXT NOT NULL,
+        ip_address TEXT DEFAULT '',
+        user_agent TEXT DEFAULT '',
+        expires_at BIGINT NOT NULL,
+        revoked_at BIGINT NULL,
+        created_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions (user_id);
+      CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions (expires_at);
+
+      CREATE TABLE IF NOT EXISTS conversations (
+        id         TEXT PRIMARY KEY,
+        user_id    TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
+        title      TEXT NOT NULL DEFAULT 'New Conversation',
+        mode       TEXT DEFAULT 'auto',
+        archived   BOOLEAN DEFAULT FALSE,
+        created_ts BIGINT NOT NULL,
+        updated_ts BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_conversations_user_updated ON conversations (user_id, updated_ts DESC);
+
+      CREATE TABLE IF NOT EXISTS messages (
+        id              TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        user_id         TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
+        role            TEXT NOT NULL,
+        content         TEXT NOT NULL,
+        meta_json       TEXT DEFAULT '{}',
+        created_ts      BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_messages_conv_created ON messages (conversation_id, created_ts ASC);
+      CREATE INDEX IF NOT EXISTS idx_messages_user_created ON messages (user_id, created_ts DESC);
+
+      CREATE TABLE IF NOT EXISTS user_preferences (
+        user_id             TEXT PRIMARY KEY REFERENCES users(uuid) ON DELETE CASCADE,
+        theme               TEXT DEFAULT 'dark',
+        language            TEXT DEFAULT 'en',
+        voice_enabled       BOOLEAN DEFAULT TRUE,
+        email_notifications BOOLEAN DEFAULT TRUE,
+        prefs_json          TEXT DEFAULT '{}',
+        updated_ts          BIGINT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS documents (
+        id           TEXT PRIMARY KEY,
+        user_id      TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
+        title        TEXT NOT NULL,
+        filename     TEXT DEFAULT '',
+        mime_type    TEXT DEFAULT 'application/octet-stream',
+        size_bytes   BIGINT DEFAULT 0,
+        storage_key  TEXT DEFAULT '',
+        storage_url  TEXT DEFAULT '',
+        content_text TEXT DEFAULT '',
+        created_ts   BIGINT NOT NULL,
+        updated_ts   BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_documents_user_created ON documents (user_id, created_ts DESC);
+
+      CREATE TABLE IF NOT EXISTS document_chunks (
+        id          TEXT PRIMARY KEY,
+        document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+        user_id     TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
+        chunk_index INTEGER NOT NULL,
+        section     TEXT DEFAULT '',
+        content     TEXT NOT NULL,
+        created_ts  BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_doc_chunks_user_doc ON document_chunks (user_id, document_id, chunk_index ASC);
+
+      CREATE TABLE IF NOT EXISTS user_subscriptions (
+        user_id              TEXT PRIMARY KEY REFERENCES users(uuid) ON DELETE CASCADE,
+        plan_id              TEXT NOT NULL DEFAULT 'free',
+        status               TEXT NOT NULL DEFAULT 'active',
+        cancel_at_period_end BOOLEAN DEFAULT FALSE,
+        started_at           BIGINT NOT NULL,
+        expires_at           BIGINT NULL,
+        updated_at           BIGINT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS billing_orders (
+        id               TEXT PRIMARY KEY,
+        user_id          TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
+        plan_id          TEXT NOT NULL,
+        amount_inr       INTEGER NOT NULL,
+        duration_days    INTEGER NOT NULL,
+        status           TEXT NOT NULL DEFAULT 'pending',
+        utr              TEXT NULL UNIQUE,
+        upi_intent_url   TEXT DEFAULT '',
+        rejection_reason TEXT DEFAULT '',
+        verified_by      TEXT DEFAULT '',
+        verified_at      BIGINT NULL,
+        created_at       BIGINT NOT NULL,
+        updated_at       BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_billing_orders_user ON billing_orders (user_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_billing_orders_status ON billing_orders (status, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS usage_counters (
+        user_id            TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
+        period_key         TEXT NOT NULL,
+        text_requests      INTEGER DEFAULT 0,
+        voice_seconds      INTEGER DEFAULT 0,
+        document_uploads   INTEGER DEFAULT 0,
+        tokens_in          INTEGER DEFAULT 0,
+        tokens_out         INTEGER DEFAULT 0,
+        estimated_cost_usd DOUBLE PRECISION DEFAULT 0,
+        updated_at         BIGINT NOT NULL,
+        PRIMARY KEY (user_id, period_key)
+      );
+
+      CREATE TABLE IF NOT EXISTS telemetry_events (
+        id                 TEXT PRIMARY KEY,
+        user_id            TEXT NULL REFERENCES users(uuid) ON DELETE SET NULL,
+        event_type         TEXT NOT NULL,
+        plan_id            TEXT DEFAULT 'free',
+        status             TEXT DEFAULT 'ok',
+        tokens_in          INTEGER DEFAULT 0,
+        tokens_out         INTEGER DEFAULT 0,
+        estimated_cost_usd DOUBLE PRECISION DEFAULT 0,
+        meta_json          TEXT DEFAULT '{}',
+        created_at         BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_telemetry_created ON telemetry_events (created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_telemetry_plan ON telemetry_events (plan_id, status);
+
+      CREATE TABLE IF NOT EXISTS agent_logs (
+        id          TEXT PRIMARY KEY,
+        user_id     TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
+        session_id  TEXT DEFAULT '',
+        bot_id      TEXT DEFAULT 'coordinator',
+        action      TEXT NOT NULL,
+        status      TEXT DEFAULT 'ok',
+        detail_json TEXT DEFAULT '{}',
+        created_ts  BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_agent_logs_user_created ON agent_logs (user_id, created_ts DESC);
+
+      CREATE TABLE IF NOT EXISTS usage_records (
+        id            TEXT PRIMARY KEY,
+        user_id       TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
+        resource_type TEXT NOT NULL,
+        units         INTEGER DEFAULT 1,
+        tokens_in     INTEGER DEFAULT 0,
+        tokens_out    INTEGER DEFAULT 0,
+        bytes_used    BIGINT DEFAULT 0,
+        meta_json     TEXT DEFAULT '{}',
+        created_ts    BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_usage_records_user_type ON usage_records (user_id, resource_type, created_ts DESC);
+
+      CREATE TABLE IF NOT EXISTS subscriptions (
+        id                 TEXT PRIMARY KEY,
+        user_id            TEXT NOT NULL UNIQUE REFERENCES users(uuid) ON DELETE CASCADE,
+        plan               TEXT NOT NULL DEFAULT 'free',
+        status             TEXT NOT NULL DEFAULT 'active',
+        provider           TEXT DEFAULT 'spici',
+        external_id        TEXT DEFAULT '',
+        current_period_end BIGINT NULL,
+        created_ts         BIGINT NOT NULL,
+        updated_ts         BIGINT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS feedback (
+        id         TEXT PRIMARY KEY,
+        user_id    TEXT NULL REFERENCES users(uuid) ON DELETE SET NULL,
+        category   TEXT DEFAULT 'general',
+        rating     INTEGER NULL,
+        message    TEXT NOT NULL,
+        page_url   TEXT DEFAULT '',
+        status     TEXT DEFAULT 'open',
+        created_ts BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_feedback_user_created ON feedback (user_id, created_ts DESC);
+
+      -- ── Indexes on Existing Tables ────────────────────────────────────────
+      CREATE INDEX IF NOT EXISTS idx_posts_author_id ON posts (author_id);
+      CREATE INDEX IF NOT EXISTS idx_posts_date_created ON posts (date_key, created_ts DESC);
+      CREATE INDEX IF NOT EXISTS idx_reels_author_id ON reels (author_id);
+      CREATE INDEX IF NOT EXISTS idx_stories_user_id ON stories (user_id);
+      CREATE INDEX IF NOT EXISTS idx_drafts_author_id ON drafts (author_id);
+      CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications (user_id, created_ts DESC);
+      CREATE INDEX IF NOT EXISTS idx_dms_dm_key ON dms (dm_key);
+      CREATE INDEX IF NOT EXISTS idx_agent_sessions_user_updated ON agent_sessions (user_id, updated_ts DESC);
+      CREATE INDEX IF NOT EXISTS idx_agent_bots_user_id ON agent_bots (user_id);
+      CREATE INDEX IF NOT EXISTS idx_agent_skills_user_id ON agent_skills (user_id);
+      CREATE INDEX IF NOT EXISTS idx_agent_routines_user_id ON agent_routines (user_id);
+      CREATE INDEX IF NOT EXISTS idx_agent_routine_runs_user_id ON agent_routine_runs (user_id);
+      CREATE INDEX IF NOT EXISTS idx_agent_approvals_user_id ON agent_approvals (user_id);
+
+      -- ── Foreign Keys on Legacy Tables (NOT VALID preserves historical rows) ─
+      DO $$ BEGIN
+        ALTER TABLE posts ADD CONSTRAINT fk_posts_author FOREIGN KEY (author_id) REFERENCES users(uuid) ON DELETE CASCADE NOT VALID;
+      EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+      DO $$ BEGIN
+        ALTER TABLE reels ADD CONSTRAINT fk_reels_author FOREIGN KEY (author_id) REFERENCES users(uuid) ON DELETE CASCADE NOT VALID;
+      EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+      DO $$ BEGIN
+        ALTER TABLE stories ADD CONSTRAINT fk_stories_user FOREIGN KEY (user_id) REFERENCES users(uuid) ON DELETE CASCADE NOT VALID;
+      EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+      DO $$ BEGIN
+        ALTER TABLE drafts ADD CONSTRAINT fk_drafts_author FOREIGN KEY (author_id) REFERENCES users(uuid) ON DELETE CASCADE NOT VALID;
+      EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+      DO $$ BEGIN
+        ALTER TABLE notifications ADD CONSTRAINT fk_notifications_user FOREIGN KEY (user_id) REFERENCES users(uuid) ON DELETE CASCADE NOT VALID;
+      EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+      DO $$ BEGIN
+        ALTER TABLE agent_sessions ADD CONSTRAINT fk_agent_sessions_user FOREIGN KEY (user_id) REFERENCES users(uuid) ON DELETE CASCADE NOT VALID;
+      EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+      DO $$ BEGIN
+        ALTER TABLE agent_memory ADD CONSTRAINT fk_agent_memory_user FOREIGN KEY (user_id) REFERENCES users(uuid) ON DELETE CASCADE NOT VALID;
+      EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+      DO $$ BEGIN
+        ALTER TABLE agent_bots ADD CONSTRAINT fk_agent_bots_user FOREIGN KEY (user_id) REFERENCES users(uuid) ON DELETE CASCADE NOT VALID;
+      EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+      DO $$ BEGIN
+        ALTER TABLE agent_skills ADD CONSTRAINT fk_agent_skills_user FOREIGN KEY (user_id) REFERENCES users(uuid) ON DELETE CASCADE NOT VALID;
+      EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+      DO $$ BEGIN
+        ALTER TABLE agent_routines ADD CONSTRAINT fk_agent_routines_user FOREIGN KEY (user_id) REFERENCES users(uuid) ON DELETE CASCADE NOT VALID;
+      EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+      DO $$ BEGIN
+        ALTER TABLE agent_routine_runs ADD CONSTRAINT fk_agent_routine_runs_user FOREIGN KEY (user_id) REFERENCES users(uuid) ON DELETE CASCADE NOT VALID;
+      EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+      DO $$ BEGIN
+        ALTER TABLE agent_workspace_files ADD CONSTRAINT fk_agent_workspace_user FOREIGN KEY (user_id) REFERENCES users(uuid) ON DELETE CASCADE NOT VALID;
+      EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+      DO $$ BEGIN
+        ALTER TABLE agent_connectors ADD CONSTRAINT fk_agent_connectors_user FOREIGN KEY (user_id) REFERENCES users(uuid) ON DELETE CASCADE NOT VALID;
+      EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+      DO $$ BEGIN
+        ALTER TABLE agent_approvals ADD CONSTRAINT fk_agent_approvals_user FOREIGN KEY (user_id) REFERENCES users(uuid) ON DELETE CASCADE NOT VALID;
+      EXCEPTION WHEN duplicate_object THEN NULL; END $$;
     `);
 
     await cleanupExpiredRows();
@@ -608,9 +849,9 @@ function createPgDb(connectionString) {
       await query('DELETE FROM reported_posts WHERE post_id IN (SELECT id FROM posts WHERE author_id = ANY($1::text[]))', [ids]);
       await query('DELETE FROM posts WHERE author_id = ANY($1::text[])', [ids]);
       await query('DELETE FROM reels WHERE author_id = ANY($1::text[])', [ids]);
-      await query('DELETE FROM stories WHERE author_id = ANY($1::text[])', [ids]);
+      await query('DELETE FROM stories WHERE user_id = ANY($1::text[])', [ids]);
       await query('DELETE FROM highlights WHERE user_id = ANY($1::text[])', [ids]);
-      await query('DELETE FROM drafts WHERE user_id = ANY($1::text[])', [ids]);
+      await query('DELETE FROM drafts WHERE author_id = ANY($1::text[])', [ids]);
       await query('DELETE FROM notifications WHERE user_id = ANY($1::text[]) OR from_id = ANY($1::text[])', [ids]);
       await query('DELETE FROM dms WHERE from_id = ANY($1::text[])', [ids]);
       await query('DELETE FROM daily_poll_votes WHERE user_id = ANY($1::text[])', [ids]);
@@ -798,7 +1039,24 @@ function createPgDb(connectionString) {
         await client.query('DELETE FROM dms WHERE dm_key LIKE $1 OR from_id = $2', [`%${uuid}%`, uuid]);
         await client.query('DELETE FROM agent_sessions WHERE user_id = $1', [uuid]);
         await client.query('DELETE FROM agent_memory WHERE user_id = $1', [uuid]);
+        await client.query('DELETE FROM agent_bots WHERE user_id = $1', [uuid]);
+        await client.query('DELETE FROM agent_skills WHERE user_id = $1', [uuid]);
+        await client.query('DELETE FROM agent_routines WHERE user_id = $1', [uuid]);
+        await client.query('DELETE FROM agent_routine_runs WHERE user_id = $1', [uuid]);
+        await client.query('DELETE FROM agent_workspace_files WHERE user_id = $1', [uuid]);
+        await client.query('DELETE FROM agent_connectors WHERE user_id = $1', [uuid]);
+        await client.query('DELETE FROM agent_approvals WHERE user_id = $1', [uuid]);
+        await client.query('DELETE FROM daily_poll_votes WHERE user_id = $1', [uuid]);
+        await client.query('DELETE FROM reported_posts WHERE reported_by = $1', [uuid]);
         await client.query('DELETE FROM knowledge_vault WHERE owner_id = $1', [uuid]);
+        await client.query('DELETE FROM sessions WHERE user_id = $1', [uuid]);
+        await client.query('DELETE FROM messages WHERE user_id = $1', [uuid]);
+        await client.query('DELETE FROM conversations WHERE user_id = $1', [uuid]);
+        await client.query('DELETE FROM user_preferences WHERE user_id = $1', [uuid]);
+        await client.query('DELETE FROM documents WHERE user_id = $1', [uuid]);
+        await client.query('DELETE FROM agent_logs WHERE user_id = $1', [uuid]);
+        await client.query('DELETE FROM usage_records WHERE user_id = $1', [uuid]);
+        await client.query('DELETE FROM subscriptions WHERE user_id = $1', [uuid]);
         await client.query('DELETE FROM users WHERE uuid = $1', [uuid]);
       });
       return true;
@@ -956,7 +1214,10 @@ function createPgDb(connectionString) {
 
       const dms = {};
       if (currentUserUuid) {
-        const dmRows = (await query('SELECT * FROM dms ORDER BY id ASC')).rows;
+        const dmRows = (await query(
+          'SELECT * FROM dms WHERE dm_key LIKE $1 OR dm_key LIKE $2 ORDER BY id ASC',
+          [`${currentUserUuid}::%`, `%::${currentUserUuid}`]
+        )).rows;
         for (const row of dmRows) {
           const participants = row.dm_key.split('::');
           if (participants.includes(currentUserUuid)) {
@@ -966,9 +1227,14 @@ function createPgDb(connectionString) {
         }
       }
 
-      const queries = (await query('SELECT * FROM queries ORDER BY created_ts DESC')).rows.map((q) => ({
-        id: q.id, name: q.name, email: q.email, topic: q.topic, message: q.message, createdAt: q.created_at, answer: q.answer || ''
-      }));
+      const viewerRow = currentUserUuid ? userRows.find((u) => u.uuid === currentUserUuid) : null;
+      const isAdminViewer = Boolean(viewerRow && (['admin', 'founder'].includes(viewerRow.role) || viewerRow.uuid === 'shiva_spici'));
+
+      const queries = isAdminViewer
+        ? (await query('SELECT * FROM queries ORDER BY created_ts DESC')).rows.map((q) => ({
+            id: q.id, name: q.name, email: q.email, topic: q.topic, message: q.message, createdAt: q.created_at, answer: q.answer || ''
+          }))
+        : [];
 
       const answeredQueries = (await query('SELECT * FROM answered_queries ORDER BY created_ts DESC')).rows.map((a) => ({
         id: a.id, topic: a.topic, question: a.question, answer: a.answer, answeredAt: a.answered_at
@@ -983,7 +1249,9 @@ function createPgDb(connectionString) {
 
       const reportedPosts = (await query('SELECT post_id FROM reported_posts ORDER BY created_ts DESC')).rows.map((r) => r.post_id);
       const featuredRow = (await query('SELECT value_json FROM meta_kv WHERE key = $1', ['featuredPostId'])).rows[0];
-      const subsRow = (await query('SELECT value_json FROM meta_kv WHERE key = $1', ['newsletterSubscribers'])).rows[0];
+      const subsRow = isAdminViewer
+        ? (await query('SELECT value_json FROM meta_kv WHERE key = $1', ['newsletterSubscribers'])).rows[0]
+        : null;
       const agentSessions = currentUserUuid ? await this.getAgentSessions(currentUserUuid) : [];
       const agentMemory = currentUserUuid ? await this.getUserMemories(currentUserUuid) : [];
       const knowledgeVault = await this.getKnowledgeVault(currentUserUuid);
@@ -2225,6 +2493,496 @@ function createPgDb(connectionString) {
         pendingOtps: (await query('SELECT COUNT(*)::int AS c FROM pending_otps WHERE expires_ts >= $1', [Date.now()])).rows[0].c
       };
       return { users, loginHistory, posts, stats, adminAuthorized: Boolean(includePrivate) };
+    },
+
+    async markEmailVerified(uuid) {
+      await query(
+        "UPDATE users SET verified = 1, email_verified = TRUE, email_verified_at = NOW(), updated_at = TO_CHAR(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') WHERE uuid = $1",
+        [uuid]
+      );
+      return this.findByUuid(uuid);
+    },
+
+    async getUserPreferences(userId) {
+      const r = await query('SELECT * FROM user_preferences WHERE user_id = $1 LIMIT 1', [userId]);
+      if (!r.rows[0]) {
+        return { userId, theme: 'dark', language: 'en', voiceEnabled: true, emailNotifications: true, prefs: {} };
+      }
+      const row = r.rows[0];
+      return {
+        userId: row.user_id,
+        theme: row.theme || 'dark',
+        language: row.language || 'en',
+        voiceEnabled: row.voice_enabled !== false,
+        emailNotifications: row.email_notifications !== false,
+        prefs: parseJson(row.prefs_json, {}),
+        updatedTs: Number(row.updated_ts || 0)
+      };
+    },
+
+    async updateUserPreferences(userId, { theme, language, voiceEnabled, emailNotifications, prefs } = {}) {
+      const existing = await this.getUserPreferences(userId);
+      const now = Date.now();
+      const nextTheme = theme !== undefined ? String(theme).slice(0, 32) : existing.theme;
+      const nextLang = language !== undefined ? String(language).slice(0, 16) : existing.language;
+      const nextVoice = voiceEnabled !== undefined ? Boolean(voiceEnabled) : existing.voiceEnabled;
+      const nextEmailNotif = emailNotifications !== undefined ? Boolean(emailNotifications) : existing.emailNotifications;
+      const nextPrefs = prefs !== undefined && typeof prefs === 'object' ? prefs : existing.prefs;
+      await query(
+        `INSERT INTO user_preferences (user_id, theme, language, voice_enabled, email_notifications, prefs_json, updated_ts)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (user_id) DO UPDATE SET
+           theme = EXCLUDED.theme,
+           language = EXCLUDED.language,
+           voice_enabled = EXCLUDED.voice_enabled,
+           email_notifications = EXCLUDED.email_notifications,
+           prefs_json = EXCLUDED.prefs_json,
+           updated_ts = EXCLUDED.updated_ts`,
+        [userId, nextTheme, nextLang, nextVoice, nextEmailNotif, JSON.stringify(nextPrefs), now]
+      );
+      return this.getUserPreferences(userId);
+    },
+
+    async saveFeedback({ id, userId = null, category = 'general', rating = null, message, pageUrl = '' }) {
+      const now = Date.now();
+      await query(
+        `INSERT INTO feedback (id, user_id, category, rating, message, page_url, status, created_ts)
+         VALUES ($1, $2, $3, $4, $5, $6, 'open', $7)`,
+        [id, userId || null, String(category || 'general').slice(0, 48), rating ?? null, message, String(pageUrl || '').slice(0, 256), now]
+      );
+      return { id, userId, category, rating, message, pageUrl, status: 'open', createdTs: now };
+    },
+
+    async listFeedback(limit = 50) {
+      return (await query('SELECT * FROM feedback ORDER BY created_ts DESC LIMIT $1', [Math.min(200, Number(limit) || 50)])).rows;
+    },
+
+    async logAgentAction({ id, userId, sessionId = '', botId = 'coordinator', action, status = 'ok', detail = {} }) {
+      await query(
+        `INSERT INTO agent_logs (id, user_id, session_id, bot_id, action, status, detail_json, created_ts)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [id, userId, sessionId, botId, action, status, JSON.stringify(detail || {}), Date.now()]
+      );
+    },
+
+    async listAgentLogs(userId, limit = 50) {
+      if (!userId) return [];
+      const rows = (await query(
+        `SELECT id, user_id, session_id, bot_id, action, status, detail_json, created_ts
+         FROM agent_logs
+         WHERE user_id = $1
+         ORDER BY created_ts DESC
+         LIMIT $2`,
+        [userId, Math.min(200, Math.max(1, Number(limit) || 50))]
+      )).rows;
+      return rows.map((r) => ({
+        id: r.id,
+        userId: r.user_id,
+        sessionId: r.session_id || '',
+        botId: r.bot_id || 'coordinator',
+        action: r.action,
+        status: r.status || 'ok',
+        detail: parseJson(r.detail_json, {}),
+        createdTs: Number(r.created_ts || 0)
+      }));
+    },
+
+    async recordUsage({ id, userId, resourceType, units = 1, tokensIn = 0, tokensOut = 0, bytesUsed = 0, meta = {} }) {
+      await query(
+        `INSERT INTO usage_records (id, user_id, resource_type, units, tokens_in, tokens_out, bytes_used, meta_json, created_ts)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [id, userId, resourceType, units, tokensIn, tokensOut, bytesUsed, JSON.stringify(meta || {}), Date.now()]
+      );
+    },
+
+    async saveUserDocument({ id, userId, title, filename, mimeType, sizeBytes, storageKey, storageUrl, contentText, chunks = [] }) {
+      const now = Date.now();
+      await withTx(async (client) => {
+        await client.query(
+          `INSERT INTO documents (id, user_id, title, filename, mime_type, size_bytes, storage_key, storage_url, content_text, created_ts, updated_ts)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)`,
+          [id, userId, title, filename, mimeType, Number(sizeBytes || 0), storageKey || '', storageUrl || '', contentText || '', now]
+        );
+        for (let i = 0; i < chunks.length; i++) {
+          const ch = chunks[i];
+          await client.query(
+            `INSERT INTO document_chunks (id, document_id, user_id, chunk_index, section, content, created_ts)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+            [`${id}_c${i}`, id, userId, i, String(ch.section || `Section ${i + 1}`), String(ch.content || ''), now]
+          );
+        }
+      });
+      return { id, userId, title, filename, mimeType, sizeBytes: Number(sizeBytes || 0), storageKey, storageUrl, chunkCount: chunks.length, createdTs: now };
+    },
+
+    async listUserDocuments(userId) {
+      const r = await query(
+        `SELECT d.id, d.user_id, d.title, d.filename, d.mime_type, d.size_bytes, d.storage_key, d.storage_url, d.created_ts, d.updated_ts,
+                (SELECT COUNT(*)::int FROM document_chunks c WHERE c.document_id = d.id AND c.user_id = d.user_id) AS chunk_count
+         FROM documents d
+         WHERE d.user_id = $1
+         ORDER BY d.created_ts DESC`,
+        [userId]
+      );
+      return r.rows.map((row) => ({
+        id: row.id,
+        userId: row.user_id,
+        title: row.title,
+        filename: row.filename,
+        mimeType: row.mime_type,
+        sizeBytes: Number(row.size_bytes || 0),
+        storageKey: row.storage_key || '',
+        storageUrl: row.storage_url || '',
+        chunkCount: Number(row.chunk_count || 0),
+        createdTs: Number(row.created_ts || 0),
+        updatedTs: Number(row.updated_ts || 0)
+      }));
+    },
+
+    async getUserDocument(id, userId) {
+      const r = await query('SELECT * FROM documents WHERE id = $1 AND user_id = $2 LIMIT 1', [id, userId]);
+      return r.rows[0] || null;
+    },
+
+    async deleteUserDocument(id, userId) {
+      const r = await query('DELETE FROM documents WHERE id = $1 AND user_id = $2 RETURNING id, storage_url, storage_key, size_bytes', [id, userId]);
+      return r.rows[0] || null;
+    },
+
+    async searchUserDocumentChunks(userId, tokens = [], limit = 6) {
+      const rows = (await query(
+        `SELECT c.id, c.document_id, c.chunk_index, c.section, c.content, d.filename, d.title
+         FROM document_chunks c
+         JOIN documents d ON d.id = c.document_id AND d.user_id = c.user_id
+         WHERE c.user_id = $1
+         ORDER BY c.created_ts DESC, c.chunk_index ASC
+         LIMIT 250`,
+        [userId]
+      )).rows;
+      if (!rows.length) return [];
+      const cleanTokens = (Array.isArray(tokens) ? tokens : []).map((t) => String(t || '').toLowerCase()).filter(Boolean);
+      const scored = rows.map((row) => {
+        const hay = `${row.filename} ${row.title} ${row.section} ${row.content}`.toLowerCase();
+        let score = 0;
+        for (const tok of cleanTokens) {
+          if (hay.includes(tok)) score += 2;
+        }
+        return {
+          id: row.id,
+          documentId: row.document_id,
+          filename: row.filename || row.title,
+          title: row.title,
+          chunkIndex: Number(row.chunk_index || 0),
+          section: row.section || `Section ${Number(row.chunk_index || 0) + 1}`,
+          content: row.content,
+          score
+        };
+      });
+      scored.sort((a, b) => b.score - a.score || a.chunkIndex - b.chunkIndex);
+      const matched = scored.filter((s) => s.score > 0);
+      return (matched.length ? matched : scored).slice(0, limit);
+    },
+
+    async getOrCreateUserSubscription(userId) {
+      const now = Date.now();
+      let r = await query('SELECT * FROM user_subscriptions WHERE user_id = $1 LIMIT 1', [userId]);
+      if (!r.rows[0]) {
+        await query(
+          `INSERT INTO user_subscriptions (user_id, plan_id, status, cancel_at_period_end, started_at, expires_at, updated_at)
+           VALUES ($1, 'free', 'active', FALSE, $2, NULL, $2)
+           ON CONFLICT (user_id) DO NOTHING`,
+          [userId, now]
+        );
+        r = await query('SELECT * FROM user_subscriptions WHERE user_id = $1 LIMIT 1', [userId]);
+      }
+      let row = r.rows[0];
+      if (row && row.plan_id !== 'free' && row.expires_at && Number(row.expires_at) <= now) {
+        await query(
+          `UPDATE user_subscriptions
+           SET plan_id = 'free', status = 'active', cancel_at_period_end = FALSE, expires_at = NULL, updated_at = $2
+           WHERE user_id = $1`,
+          [userId, now]
+        );
+        row = (await query('SELECT * FROM user_subscriptions WHERE user_id = $1 LIMIT 1', [userId])).rows[0];
+      }
+      const plan = getPlanById(row ? row.plan_id : 'free');
+      return {
+        userId,
+        planId: plan.id,
+        planName: plan.name,
+        status: row ? row.status : 'active',
+        cancelAtPeriodEnd: Boolean(row && row.cancel_at_period_end),
+        startedAt: Number(row?.started_at || now),
+        expiresAt: row?.expires_at ? Number(row.expires_at) : null,
+        updatedAt: Number(row?.updated_at || now),
+        plan
+      };
+    },
+
+    async getUsageCounter(userId, periodKey = new Date().toISOString().slice(0, 7)) {
+      const now = Date.now();
+      await query(
+        `INSERT INTO usage_counters (user_id, period_key, updated_at)
+         VALUES ($1, $2, $3) ON CONFLICT (user_id, period_key) DO NOTHING`,
+        [userId, periodKey, now]
+      );
+      const r = await query('SELECT * FROM usage_counters WHERE user_id = $1 AND period_key = $2 LIMIT 1', [userId, periodKey]);
+      const row = r.rows[0] || {};
+      return {
+        periodKey,
+        textRequests: Number(row.text_requests || 0),
+        voiceSeconds: Number(row.voice_seconds || 0),
+        documentUploads: Number(row.document_uploads || 0),
+        tokensIn: Number(row.tokens_in || 0),
+        tokensOut: Number(row.tokens_out || 0),
+        estimatedCostUsd: Number(row.estimated_cost_usd || 0)
+      };
+    },
+
+    async checkAndConsumeQuota(userId, kind, amount = 1) {
+      const sub = await this.getOrCreateUserSubscription(userId);
+      const periodKey = new Date().toISOString().slice(0, 7);
+      const usage = await this.getUsageCounter(userId, periodKey);
+      const quotas = sub.plan.quotas;
+      const now = Date.now();
+
+      if (kind === 'text') {
+        const limit = quotas.textRequestsPerMonth;
+        if (usage.textRequests + amount > limit) {
+          return { allowed: false, kind, plan: sub.plan, used: usage.textRequests, limit };
+        }
+        await query('UPDATE usage_counters SET text_requests = text_requests + $1, updated_at = $2 WHERE user_id = $3 AND period_key = $4', [amount, now, userId, periodKey]);
+        return { allowed: true, kind, plan: sub.plan, used: usage.textRequests + amount, limit };
+      }
+      if (kind === 'voice') {
+        const limitSeconds = quotas.voiceMinutesPerMonth * 60;
+        if (usage.voiceSeconds + amount > limitSeconds) {
+          return { allowed: false, kind, plan: sub.plan, used: Math.ceil(usage.voiceSeconds / 60), limit: quotas.voiceMinutesPerMonth };
+        }
+        await query('UPDATE usage_counters SET voice_seconds = voice_seconds + $1, updated_at = $2 WHERE user_id = $3 AND period_key = $4', [amount, now, userId, periodKey]);
+        return { allowed: true, kind, plan: sub.plan, used: Math.ceil((usage.voiceSeconds + amount) / 60), limit: quotas.voiceMinutesPerMonth };
+      }
+      if (kind === 'document') {
+        const limit = quotas.documentUploadsPerMonth;
+        if (usage.documentUploads + amount > limit) {
+          return { allowed: false, kind, plan: sub.plan, used: usage.documentUploads, limit };
+        }
+        await query('UPDATE usage_counters SET document_uploads = document_uploads + $1, updated_at = $2 WHERE user_id = $3 AND period_key = $4', [amount, now, userId, periodKey]);
+        return { allowed: true, kind, plan: sub.plan, used: usage.documentUploads + amount, limit };
+      }
+      return { allowed: true, kind, plan: sub.plan, used: 0, limit: 0 };
+    },
+
+    async recordTelemetry({ userId = null, eventType = 'ai_request', planId = 'free', status = 'ok', tokensIn = 0, tokensOut = 0, estimatedCostUsd = 0, meta = {} }) {
+      const now = Date.now();
+      const id = `tel-${now}-${Math.floor(Math.random() * 10000)}`;
+      await query(
+        `INSERT INTO telemetry_events (id, user_id, event_type, plan_id, status, tokens_in, tokens_out, estimated_cost_usd, meta_json, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [id, userId || null, eventType, planId, status, Number(tokensIn || 0), Number(tokensOut || 0), Number(estimatedCostUsd || 0), JSON.stringify(meta || {}), now]
+      );
+      if (userId) {
+        const periodKey = new Date().toISOString().slice(0, 7);
+        await this.getUsageCounter(userId, periodKey);
+        await query(
+          `UPDATE usage_counters
+           SET tokens_in = tokens_in + $1, tokens_out = tokens_out + $2, estimated_cost_usd = estimated_cost_usd + $3, updated_at = $4
+           WHERE user_id = $5 AND period_key = $6`,
+          [Number(tokensIn || 0), Number(tokensOut || 0), Number(estimatedCostUsd || 0), now, userId, periodKey]
+        );
+      }
+    },
+
+    async createBillingOrder({ id, userId, planId, amountInr, durationDays, upiIntentUrl }) {
+      const now = Date.now();
+      await query(
+        `INSERT INTO billing_orders (id, user_id, plan_id, amount_inr, duration_days, status, upi_intent_url, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, 'pending', $6, $7, $7)`,
+        [id, userId, planId, Number(amountInr), Number(durationDays), upiIntentUrl || '', now]
+      );
+      return (await query('SELECT * FROM billing_orders WHERE id = $1 LIMIT 1', [id])).rows[0];
+    },
+
+    async getBillingOrdersForUser(userId) {
+      return (await query('SELECT * FROM billing_orders WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50', [userId])).rows;
+    },
+
+    async submitBillingUtr({ orderId, userId, utr }) {
+      const cleanUtr = String(utr || '').trim();
+      const order = (await query('SELECT * FROM billing_orders WHERE id = $1 AND user_id = $2 LIMIT 1', [orderId, userId])).rows[0];
+      if (!order) return { error: 'Order not found.', statusCode: 404 };
+      if (order.status === 'verified') return { error: 'This order is already verified.', statusCode: 400 };
+      if (order.status === 'utr_submitted' && order.utr === cleanUtr) {
+        return { order, idempotent: true };
+      }
+      const dup = (await query('SELECT id FROM billing_orders WHERE utr = $1 AND id != $2 LIMIT 1', [cleanUtr, orderId])).rows[0];
+      if (dup) {
+        return { error: 'This 12-digit UTR has already been submitted for another order.', statusCode: 409 };
+      }
+      const now = Date.now();
+      await query(
+        `UPDATE billing_orders SET utr = $1, status = 'utr_submitted', rejection_reason = '', updated_at = $2 WHERE id = $3 AND user_id = $4`,
+        [cleanUtr, now, orderId, userId]
+      );
+      const updated = (await query('SELECT * FROM billing_orders WHERE id = $1 LIMIT 1', [orderId])).rows[0];
+      return { order: updated };
+    },
+
+    async cancelUserSubscription(userId, immediate = false) {
+      const sub = await this.getOrCreateUserSubscription(userId);
+      const now = Date.now();
+      if (immediate || sub.planId === 'free') {
+        await query(
+          `UPDATE user_subscriptions SET plan_id = 'free', status = 'active', cancel_at_period_end = FALSE, expires_at = NULL, updated_at = $2 WHERE user_id = $1`,
+          [userId, now]
+        );
+      } else {
+        await query(
+          `UPDATE user_subscriptions SET status = 'cancelled', cancel_at_period_end = TRUE, updated_at = $2 WHERE user_id = $1`,
+          [userId, now]
+        );
+      }
+      return this.getOrCreateUserSubscription(userId);
+    },
+
+    async verifyBillingOrderAdmin({ orderId, action, reason = '', adminEmail = '' }) {
+      return withTx(async (client) => {
+        const order = (await client.query('SELECT * FROM billing_orders WHERE id = $1 FOR UPDATE', [orderId])).rows[0];
+        if (!order) return { error: 'Order not found.', statusCode: 404 };
+        if (order.status === 'verified' && action === 'approve') return { order, idempotent: true };
+        if (order.status === 'rejected' && action === 'reject') return { order, idempotent: true };
+        if (order.status === 'verified') return { error: 'Order is already verified and cannot be rejected.', statusCode: 409 };
+
+        const now = Date.now();
+        if (action === 'approve') {
+          if (!order.utr) return { error: 'Cannot approve an order without a submitted UTR.', statusCode: 400 };
+          await client.query(
+            `UPDATE billing_orders SET status = 'verified', verified_by = $1, verified_at = $2, rejection_reason = '', updated_at = $2 WHERE id = $3`,
+            [adminEmail, now, orderId]
+          );
+          const expiresAt = now + Number(order.duration_days || 30) * 24 * 60 * 60 * 1000;
+          await client.query(
+            `INSERT INTO user_subscriptions (user_id, plan_id, status, cancel_at_period_end, started_at, expires_at, updated_at)
+             VALUES ($1, $2, 'active', FALSE, $3, $4, $3)
+             ON CONFLICT (user_id) DO UPDATE SET
+               plan_id = EXCLUDED.plan_id,
+               status = 'active',
+               cancel_at_period_end = FALSE,
+               started_at = EXCLUDED.started_at,
+               expires_at = EXCLUDED.expires_at,
+               updated_at = EXCLUDED.updated_at`,
+            [order.user_id, order.plan_id, now, expiresAt]
+          );
+        } else {
+          await client.query(
+            `UPDATE billing_orders SET status = 'rejected', rejection_reason = $1, verified_by = $2, verified_at = $3, updated_at = $3 WHERE id = $4`,
+            [String(reason || 'UTR could not be verified').slice(0, 240), adminEmail, now, orderId]
+          );
+        }
+        const updated = (await client.query('SELECT * FROM billing_orders WHERE id = $1 LIMIT 1', [orderId])).rows[0];
+        return { order: updated };
+      });
+    },
+
+    async getAdminAnalyticsOverview() {
+      const now = Date.now();
+      const day7Ago = new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ');
+      const [
+        usersAgg, activeUsersAgg, newSignupsAgg, convAgg, telAgg, usageByPlanRows,
+        subCountsRows, agentRunsAgg, fbAgg, revAgg, pendingUtrAgg, pendingOrdersRows
+      ] = await Promise.all([
+        query('SELECT COUNT(*)::int AS c FROM users'),
+        query('SELECT COUNT(*)::int AS c FROM users WHERE is_active = 1'),
+        query('SELECT COUNT(*)::int AS c FROM users WHERE created_at >= $1', [day7Ago]),
+        query('SELECT COUNT(*)::int AS c FROM agent_sessions'),
+        query(`SELECT COUNT(*)::int AS total_requests,
+                      COALESCE(SUM(tokens_in), 0)::bigint AS tokens_in,
+                      COALESCE(SUM(tokens_out), 0)::bigint AS tokens_out,
+                      COALESCE(SUM(estimated_cost_usd), 0)::float8 AS estimated_cost_usd,
+                      COUNT(*) FILTER (WHERE status != 'ok')::int AS failed_requests
+               FROM telemetry_events`),
+        query(`SELECT plan_id,
+                      COUNT(*)::int AS requests,
+                      COALESCE(SUM(tokens_in + tokens_out), 0)::bigint AS total_tokens,
+                      COALESCE(SUM(estimated_cost_usd), 0)::float8 AS cost_usd
+               FROM telemetry_events GROUP BY plan_id ORDER BY requests DESC`),
+        query('SELECT plan_id, status, COUNT(*)::int AS c FROM user_subscriptions GROUP BY plan_id, status'),
+        query('SELECT COUNT(*)::int AS c FROM agent_logs'),
+        query('SELECT COUNT(*)::int AS c FROM feedback'),
+        query("SELECT COALESCE(SUM(amount_inr), 0)::bigint AS total_inr FROM billing_orders WHERE status = 'verified'"),
+        query("SELECT COUNT(*)::int AS c FROM billing_orders WHERE status = 'utr_submitted'"),
+        query(`SELECT o.*, u.username, u.email, u.display_name
+               FROM billing_orders o
+               LEFT JOIN users u ON u.uuid = o.user_id
+               WHERE o.status IN ('utr_submitted', 'pending', 'rejected')
+               ORDER BY CASE WHEN o.status = 'utr_submitted' THEN 0 ELSE 1 END, o.created_at DESC
+               LIMIT 50`)
+      ]);
+
+      return {
+        totalUsers: usersAgg.rows[0].c,
+        activeUsers: activeUsersAgg.rows[0].c,
+        newSignups7d: newSignupsAgg.rows[0].c,
+        conversations: convAgg.rows[0].c,
+        aiRequests: telAgg.rows[0].total_requests,
+        tokensIn: Number(telAgg.rows[0].tokens_in || 0),
+        tokensOut: Number(telAgg.rows[0].tokens_out || 0),
+        estimatedCostUsd: Number(telAgg.rows[0].estimated_cost_usd || 0),
+        failedRequests: telAgg.rows[0].failed_requests,
+        usageByPlan: usageByPlanRows.rows,
+        subscriptionCounts: subCountsRows.rows,
+        agentRuns: agentRunsAgg.rows[0].c,
+        feedbackCount: fbAgg.rows[0].c,
+        verifiedRevenueInr: Number(revAgg.rows[0].total_inr || 0),
+        pendingUtrCount: pendingUtrAgg.rows[0].c,
+        pendingOrders: pendingOrdersRows.rows
+      };
+    },
+
+    async exportUserData(uuid) {
+      const user = await this.findByUuid(uuid);
+      if (!user) return null;
+      const [
+        posts, reels, stories, drafts, notifications, dms, agentSessions,
+        agentMemory, conversations, messages, documents, usageRecords, subscriptions, feedback, loginHistory
+      ] = await Promise.all([
+        query('SELECT id, category, realm, mood, topic, text, image, source_url, created_at_label, created_ts FROM posts WHERE author_id = $1 ORDER BY created_ts DESC', [uuid]),
+        query('SELECT id, realm, mode, title, caption, video_url, created_ts FROM reels WHERE author_id = $1 ORDER BY created_ts DESC', [uuid]),
+        query('SELECT id, tag, text, image, time_label, created_ts FROM stories WHERE user_id = $1 ORDER BY created_ts DESC', [uuid]),
+        query('SELECT id, category, mood, text, updated_at, created_ts FROM drafts WHERE author_id = $1 ORDER BY created_ts DESC', [uuid]),
+        query('SELECT id, from_id, type, text, time_label, read, created_ts FROM notifications WHERE user_id = $1 ORDER BY created_ts DESC', [uuid]),
+        query('SELECT id, dm_key, from_id, text, time_label, created_ts FROM dms WHERE dm_key LIKE $1 OR dm_key LIKE $2 ORDER BY id ASC', [`${uuid}::%`, `%::${uuid}`]),
+        query('SELECT id, title, messages_json, model_mode, created_ts, updated_ts FROM agent_sessions WHERE user_id = $1 ORDER BY updated_ts DESC', [uuid]),
+        query('SELECT id, memory_key, memory_value, category, updated_ts FROM agent_memory WHERE user_id = $1 ORDER BY updated_ts DESC', [uuid]),
+        query('SELECT id, title, mode, archived, created_ts, updated_ts FROM conversations WHERE user_id = $1 ORDER BY updated_ts DESC', [uuid]),
+        query('SELECT id, conversation_id, role, content, created_ts FROM messages WHERE user_id = $1 ORDER BY created_ts ASC', [uuid]),
+        query('SELECT id, title, filename, mime_type, size_bytes, storage_url, created_ts FROM documents WHERE user_id = $1 ORDER BY created_ts DESC', [uuid]),
+        query('SELECT id, resource_type, units, tokens_in, tokens_out, bytes_used, created_ts FROM usage_records WHERE user_id = $1 ORDER BY created_ts DESC', [uuid]),
+        query('SELECT id, plan, status, provider, current_period_end, created_ts, updated_ts FROM subscriptions WHERE user_id = $1', [uuid]),
+        query('SELECT id, category, rating, message, page_url, status, created_ts FROM feedback WHERE user_id = $1 ORDER BY created_ts DESC', [uuid]),
+        query('SELECT id, action, ip_address, user_agent, logged_at FROM login_history WHERE user_id = $1 ORDER BY id DESC LIMIT 100', [user.id])
+      ]);
+      const preferences = await this.getUserPreferences(uuid);
+      return {
+        exportedAt: new Date().toISOString(),
+        profile: formatUserForClient(user, true),
+        preferences,
+        posts: posts.rows,
+        reels: reels.rows,
+        stories: stories.rows,
+        drafts: drafts.rows,
+        notifications: notifications.rows,
+        dms: dms.rows,
+        agentSessions: agentSessions.rows.map((s) => ({ ...s, messages: parseJson(s.messages_json, []) })),
+        agentMemory: agentMemory.rows,
+        conversations: conversations.rows,
+        messages: messages.rows,
+        documents: documents.rows,
+        usageRecords: usageRecords.rows,
+        subscriptions: subscriptions.rows,
+        feedback: feedback.rows,
+        loginHistory: loginHistory.rows
+      };
     },
 
     async close() {

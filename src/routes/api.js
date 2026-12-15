@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
 const sharp = require('sharp');
+const { z } = require('zod');
 const db = require('../db/db');
 const r2 = require('../r2');
 const mailer = require('../services/mailer');
@@ -21,6 +22,8 @@ const skillsMod = require('../agent/skills');
 const connectors = require('../agent/connectors');
 const approvals = require('../agent/approvals');
 const routines = require('../agent/routines');
+const documentStore = require('../agent/documentStore');
+const plansCfg = require('../config/plans');
 
 const router = express.Router();
 
@@ -56,11 +59,31 @@ async function requireAuth(req, res, next) {
 
 function requireAdmin(req, res, next) {
   return requireAuth(req, res, () => {
-    if (!['admin', 'founder'].includes(req.currentUser.role) && req.currentUser.uuid !== 'shiva_spici') {
+    if (!plansCfg.isAdminUser(req.currentUser)) {
       return res.status(403).json({ success: false, error: 'Founder admin access required.' });
     }
     return next();
   });
+}
+
+async function enforcePlanQuota(req, res, kind, amount = 1) {
+  if (!req.currentUser || !req.currentUser.uuid || typeof db.checkAndConsumeQuota !== 'function') {
+    return true;
+  }
+  const q = await db.checkAndConsumeQuota(req.currentUser.uuid, kind, amount);
+  if (!q.allowed) {
+    res.status(429).json({
+      success: false,
+      quotaExceeded: true,
+      kind,
+      planId: q.plan.id,
+      used: q.used,
+      limit: q.limit,
+      error: `Monthly ${kind} quota reached (${q.used}/${q.limit}) on the ${q.plan.name} plan. Upgrade to continue.`
+    });
+    return false;
+  }
+  return true;
 }
 
 async function sendSnapshot(res, userUuid, extra = {}, status = 200) {
@@ -298,6 +321,7 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
   if (req.session && req.session.userUuid) {
     req.currentUser = { uuid: req.session.userUuid };
     if (!checkDailyVoiceQuota(req, res)) return;
+    if (!(await enforcePlanQuota(req, res, 'voice', 15))) return;
   } else if (!checkGuestAgentRateLimit(req, res)) {
     return;
   }
@@ -695,22 +719,158 @@ router.get('/state', async (req, res) => {
   }
 });
 
-// ── Database Management Overview (masks raw bcrypt hash; private fields require Founder session in prod)
-router.get('/db/overview', async (req, res) => {
+// ── Database Management Overview (Founder/Admin only) ──────────────────────
+router.get('/db/overview', requireAdmin, async (req, res) => {
   try {
-    const userUuid = (req.session && req.session.userUuid) || null;
-    const viewer = userUuid ? await db.findByUuid(userUuid) : null;
-    const isProd = Boolean(process.env.RENDER || process.env.NODE_ENV === 'production');
-    const includePrivate = !isProd || Boolean(viewer && ['admin', 'founder'].includes(viewer.role));
     return res.json({
       success: true,
-      ...(await db.getDbOverview(includePrivate)),
+      ...(await db.getDbOverview(true)),
       liveClients: realtime.getClientCount(),
       serverTime: new Date().toISOString()
     });
   } catch (err) {
     console.error('DB overview error:', err);
     return res.status(500).json({ success: false, error: 'Failed to load database overview.' });
+  }
+});
+
+// ── Account Data Export, Preferences & Feedback ─────────────────────────────
+router.get('/account/export', requireAuth, async (req, res) => {
+  try {
+    const data = await db.exportUserData(req.currentUser.uuid);
+    if (!data) return res.status(404).json({ success: false, error: 'Account not found.' });
+    const safeName = String(req.currentUser.username || 'user').replace(/[^a-z0-9_-]/gi, '');
+    res.setHeader('Content-Disposition', `attachment; filename="spici-data-${safeName}-${Date.now()}.json"`);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ success: true, data });
+  } catch (err) {
+    console.error('Account export error:', err.message);
+    return res.status(500).json({ success: false, error: 'Failed to export account data.' });
+  }
+});
+
+const personalPrefsSchema = z.object({
+  consentGranted: z.boolean().optional(),
+  consentTimestamp: z.string().max(64).optional(),
+  communicationStyle: z.string().trim().max(120).optional(),
+  explanationDepth: z.enum(['brief', 'standard', 'deep', '']).optional(),
+  reasoningPrinciples: z.string().trim().max(400).optional(),
+  interests: z.string().trim().max(300).optional(),
+  goals: z.string().trim().max(300).optional(),
+  values: z.string().trim().max(300).optional(),
+  preferredSources: z.string().trim().max(300).optional()
+}).passthrough();
+
+const preferencesSchema = z.object({
+  theme: z.enum(['dark', 'light', 'system']).optional(),
+  language: z.string().trim().min(2).max(16).optional(),
+  voiceEnabled: z.boolean().optional(),
+  emailNotifications: z.boolean().optional(),
+  prefs: personalPrefsSchema.optional()
+});
+
+const PERSONAL_INTEL_KEYS = [
+  'communicationStyle', 'explanationDepth', 'reasoningPrinciples',
+  'interests', 'goals', 'values', 'preferredSources'
+];
+
+router.get('/account/preferences', requireAuth, async (req, res) => {
+  try {
+    const preferences = await db.getUserPreferences(req.currentUser.uuid);
+    return res.json({ success: true, preferences });
+  } catch (err) {
+    console.error('Get preferences error:', err.message);
+    return res.status(500).json({ success: false, error: 'Failed to load preferences.' });
+  }
+});
+
+router.put('/account/preferences', requireAuth, async (req, res) => {
+  try {
+    const parsed = preferencesSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({ success: false, error: parsed.error.issues[0]?.message || 'Invalid preferences.' });
+    }
+    const existing = await db.getUserPreferences(req.currentUser.uuid);
+    const incomingPrefs = parsed.data.prefs;
+    if (incomingPrefs) {
+      const hasPersonalFields = PERSONAL_INTEL_KEYS.some((k) => incomingPrefs[k] !== undefined && String(incomingPrefs[k]).trim() !== '');
+      const consent = incomingPrefs.consentGranted === true || (incomingPrefs.consentGranted !== false && existing.prefs?.consentGranted === true);
+      if (hasPersonalFields && !consent) {
+        return res.status(400).json({
+          success: false,
+          error: 'Explicit consent is required before saving personal preferences.'
+        });
+      }
+      parsed.data.prefs = {
+        ...(existing.prefs || {}),
+        ...incomingPrefs,
+        consentGranted: consent,
+        consentTimestamp: consent ? (incomingPrefs.consentTimestamp || existing.prefs?.consentTimestamp || new Date().toISOString()) : null
+      };
+    }
+    const preferences = await db.updateUserPreferences(req.currentUser.uuid, parsed.data);
+    return res.json({ success: true, preferences });
+  } catch (err) {
+    console.error('Update preferences error:', err.message);
+    return res.status(500).json({ success: false, error: 'Failed to update preferences.' });
+  }
+});
+
+router.delete('/account/preferences/:key', requireAuth, async (req, res) => {
+  try {
+    const key = String(req.params.key || '').trim();
+    const existing = await db.getUserPreferences(req.currentUser.uuid);
+    const nextPrefs = { ...(existing.prefs || {}) };
+    if (key === 'all') {
+      for (const k of PERSONAL_INTEL_KEYS) delete nextPrefs[k];
+      nextPrefs.consentGranted = false;
+      nextPrefs.consentTimestamp = null;
+    } else if (PERSONAL_INTEL_KEYS.includes(key)) {
+      delete nextPrefs[key];
+    } else {
+      return res.status(400).json({ success: false, error: 'Unknown preference key.' });
+    }
+    const preferences = await db.updateUserPreferences(req.currentUser.uuid, { prefs: nextPrefs });
+    return res.json({ success: true, preferences });
+  } catch (err) {
+    console.error('Delete preference error:', err.message);
+    return res.status(500).json({ success: false, error: 'Failed to delete preference.' });
+  }
+});
+
+const feedbackSchema = z.object({
+  category: z.string().trim().min(1).max(48).optional(),
+  rating: z.number().int().min(1).max(5).nullable().optional(),
+  message: z.string().trim().min(3, 'Feedback message must be at least 3 characters.').max(2000),
+  pageUrl: z.string().trim().max(256).optional()
+});
+
+router.post('/feedback', async (req, res) => {
+  try {
+    const parsed = feedbackSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({ success: false, error: parsed.error.issues[0]?.message || 'Invalid feedback.' });
+    }
+    const userId = (req.session && req.session.userUuid) ? req.session.userUuid : null;
+    const item = await db.saveFeedback({
+      id: 'fb-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+      userId,
+      ...parsed.data
+    });
+    return res.status(201).json({ success: true, feedback: item });
+  } catch (err) {
+    console.error('Save feedback error:', err.message);
+    return res.status(500).json({ success: false, error: 'Failed to submit feedback.' });
+  }
+});
+
+router.get('/admin/feedback', requireAdmin, async (req, res) => {
+  try {
+    const items = await db.listFeedback(req.query.limit || 50);
+    return res.json({ success: true, feedback: items });
+  } catch (err) {
+    console.error('List feedback error:', err.message);
+    return res.status(500).json({ success: false, error: 'Failed to load feedback.' });
   }
 });
 
@@ -777,9 +937,25 @@ function resolveUploadKindAndExt(rawMime, rawFilename) {
 const MAX_IMAGE_UPLOAD_BYTES = 5 * 1024 * 1024;
 const MAX_OTHER_UPLOAD_BYTES = 10 * 1024 * 1024;
 
+function hasValidMediaMagic(buf, ext) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return false;
+  const e = String(ext || '').toLowerCase();
+  if (e === 'jpg' || e === 'jpeg') return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  if (e === 'png') return buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+  if (e === 'gif') return buf.slice(0, 4).toString('ascii') === 'GIF8';
+  if (e === 'webp') return buf.slice(0, 4).toString('ascii') === 'RIFF' && buf.slice(8, 12).toString('ascii') === 'WEBP';
+  if (e === 'mp4' || e === 'm4v' || e === 'mov') return buf.slice(4, 8).toString('ascii') === 'ftyp';
+  if (e === 'webm' || e === 'mkv') return buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3;
+  if (e === 'ogg') return buf.slice(0, 4).toString('ascii') === 'OggS';
+  return false;
+}
+
 async function persistUploadedMedia({ buf, kind, ext, mimeType }) {
   if (!buf || !buf.length) {
     throw new Error('Empty media payload.');
+  }
+  if (!hasValidMediaMagic(buf, ext)) {
+    throw new Error('File signature does not match an allowed image or video format.');
   }
   const isImage = String(mimeType || '').toLowerCase().startsWith('image/');
   if (isImage && buf.length > MAX_IMAGE_UPLOAD_BYTES) {
@@ -838,11 +1014,17 @@ async function persistUploadedMedia({ buf, kind, ext, mimeType }) {
   }
 
   const filename = `${kind}-${Date.now()}-${Math.floor(Math.random() * 10000)}.${finalExt}`;
-  const uploadsDir = path.join(__dirname, '..', '..', 'uploads');
-  fs.mkdirSync(uploadsDir, { recursive: true });
-  fs.writeFileSync(path.join(uploadsDir, filename), finalBuf);
-  if (!db.isCloud && typeof db.saveMediaBlob === 'function') {
+  if (typeof db.saveMediaBlob === 'function') {
     await db.saveMediaBlob({ filename, mimeType: finalMime, buffer: finalBuf });
+  }
+  const uploadsDir = process.env.VERCEL
+    ? path.join('/tmp', 'spici-uploads')
+    : path.join(__dirname, '..', '..', 'uploads');
+  try {
+    fs.mkdirSync(uploadsDir, { recursive: true });
+    fs.writeFileSync(path.join(uploadsDir, filename), finalBuf);
+  } catch (fsErr) {
+    if (!db.isCloud) throw fsErr;
   }
   return { url: `/uploads/${filename}`, kind, filename };
 }
@@ -1014,7 +1196,7 @@ router.post('/spici/ask', async (req, res) => {
 router.get('/agent/bootstrap', requireAuth, async (req, res) => {
   try {
     const uid = req.currentUser.uuid;
-    const [sessions, memory, vault, bots, skills, routineList, routineRuns, workspaceFiles, userConnectors, approvalList] = await Promise.all([
+    const [sessions, memory, vault, bots, skills, routineList, routineRuns, workspaceFiles, userConnectors, approvalList, agentLogs] = await Promise.all([
       db.getAgentSessions(uid),
       db.getUserMemories(uid),
       db.getKnowledgeVault(uid),
@@ -1024,7 +1206,8 @@ router.get('/agent/bootstrap', requireAuth, async (req, res) => {
       db.getRoutineRuns(uid),
       workspace.listFiles(uid),
       connectors.listConnectors(uid),
-      approvals.listApprovals(uid)
+      approvals.listApprovals(uid),
+      typeof db.listAgentLogs === 'function' ? db.listAgentLogs(uid, 50) : Promise.resolve([])
     ]);
     return res.json({
       success: true,
@@ -1040,7 +1223,8 @@ router.get('/agent/bootstrap', requireAuth, async (req, res) => {
       workspaceFiles,
       connectors: userConnectors,
       connectorCatalog: connectors.CONNECTOR_CATALOG,
-      approvals: approvalList
+      approvals: approvalList,
+      agentLogs
     });
   } catch (err) {
     console.error('Agent bootstrap error:', err);
@@ -1114,6 +1298,7 @@ function checkSpiciAgentRateLimit(req, res) {
 
 router.post('/agent/chat', requireAuth, async (req, res) => {
   if (!checkSpiciAgentRateLimit(req, res)) return;
+  if (!(await enforcePlanQuota(req, res, 'text', 1))) return;
   try {
     const message = String(req.body.message || '').trim();
     const media = req.body.media || null;
@@ -1169,6 +1354,7 @@ router.post('/agent/chat', requireAuth, async (req, res) => {
 
 router.post('/agent/chat/stream', requireAuth, async (req, res) => {
   if (!checkSpiciAgentRateLimit(req, res)) return;
+  if (!(await enforcePlanQuota(req, res, 'text', 1))) return;
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
@@ -1617,6 +1803,18 @@ router.delete('/agent/connectors/:connectorId', requireAuth, async (req, res) =>
   }
 });
 
+router.get('/agent/logs', requireAuth, async (req, res) => {
+  try {
+    const logs = typeof db.listAgentLogs === 'function'
+      ? await db.listAgentLogs(req.currentUser.uuid, req.query.limit || 50)
+      : [];
+    return res.json({ success: true, logs });
+  } catch (err) {
+    console.error('Get agent logs error:', err.message);
+    return res.status(500).json({ success: false, error: 'Failed to load agent activity logs.' });
+  }
+});
+
 router.get('/agent/approvals', requireAuth, async (req, res) => {
   try {
     const list = await approvals.listApprovals(req.currentUser.uuid);
@@ -1647,6 +1845,110 @@ router.post('/agent/approvals/:id/reject', requireAuth, async (req, res) => {
     return res.json({ success: true, approval: item, approvals: list });
   } catch (err) {
     return res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// ── Private Document Upload & Retrieval (PDF, TXT, DOCX, MD) ────────────────
+router.get('/documents', requireAuth, async (req, res) => {
+  try {
+    const documents = await db.listUserDocuments(req.currentUser.uuid);
+    return res.json({ success: true, documents });
+  } catch (err) {
+    console.error('List documents error:', err.message);
+    return res.status(500).json({ success: false, error: 'Failed to load documents.' });
+  }
+});
+
+router.post('/documents/upload', requireAuth, maybeMulterSingle, async (req, res) => {
+  if (!(await enforcePlanQuota(req, res, 'document', 1))) return;
+  try {
+    let buffer = null;
+    let filename = '';
+    let mimeType = '';
+    let title = '';
+
+    if (req.file && req.file.buffer) {
+      buffer = req.file.buffer;
+      filename = req.file.originalname || 'document.txt';
+      mimeType = req.file.mimetype || 'application/octet-stream';
+      title = (req.body && req.body.title) || filename;
+    } else if (req.body && (req.body.base64 || req.body.content !== undefined)) {
+      filename = String(req.body.filename || 'note.txt').trim();
+      mimeType = String(req.body.mimeType || 'text/plain').trim();
+      title = String(req.body.title || filename).trim();
+      buffer = req.body.base64
+        ? Buffer.from(String(req.body.base64).replace(/^data:[^;]+;base64,/i, ''), 'base64')
+        : Buffer.from(String(req.body.content || ''), 'utf8');
+    } else {
+      return res.status(400).json({ success: false, error: 'Document file or content is required.' });
+    }
+
+    const saved = await documentStore.storePrivateDocument({
+      userId: req.currentUser.uuid,
+      filename,
+      mimeType,
+      buffer,
+      title
+    });
+    const documents = await db.listUserDocuments(req.currentUser.uuid);
+    return res.status(201).json({ success: true, document: saved, documents });
+  } catch (err) {
+    console.error('Upload document error:', err.message);
+    return res.status(err.statusCode || 400).json({ success: false, error: err.message || 'Failed to upload document.' });
+  }
+});
+
+router.post('/documents/query', requireAuth, async (req, res) => {
+  try {
+    const queryText = String((req.body && req.body.query) || '').trim();
+    if (!queryText || queryText.length > 2000) {
+      return res.status(400).json({ success: false, error: 'A valid query (1-2000 chars) is required.' });
+    }
+    const { promptBlock, citations } = await documentStore.retrieveUntrustedDocumentContext(req.currentUser.uuid, queryText, 5);
+    if (!citations.length) {
+      return res.json({
+        success: true,
+        reply: 'No matching sections were found in your private documents.',
+        citations: []
+      });
+    }
+    if (req.body && req.body.chunksOnly) {
+      return res.json({ success: true, citations });
+    }
+    const aiRes = await spiciAgent.runSpiciAgent({
+      user: req.currentUser,
+      message: `Answer this question strictly using my uploaded private documents and cite filename and section: ${queryText}`,
+      tempMode: true
+    });
+    return res.json({
+      success: true,
+      reply: aiRes.reply,
+      citations: aiRes.citations && aiRes.citations.length ? aiRes.citations : citations,
+      sources: aiRes.sources || citations.map((c) => c.title)
+    });
+  } catch (err) {
+    console.error('Query documents error:', err.message);
+    return res.status(500).json({ success: false, error: 'Failed to query documents.' });
+  }
+});
+
+router.delete('/documents/:id', requireAuth, async (req, res) => {
+  try {
+    const deleted = await db.deleteUserDocument(req.params.id, req.currentUser.uuid);
+    if (!deleted) {
+      return res.status(404).json({ success: false, error: 'Document not found.' });
+    }
+    if (deleted.storage_url && r2.isConfigured()) {
+      const freedBytes = await r2.deleteByUrl(deleted.storage_url).catch(() => 0);
+      if (freedBytes > 0 && typeof db.decrementR2Bytes === 'function') {
+        await db.decrementR2Bytes(freedBytes).catch(() => {});
+      }
+    }
+    const documents = await db.listUserDocuments(req.currentUser.uuid);
+    return res.json({ success: true, documents });
+  } catch (err) {
+    console.error('Delete document error:', err.message);
+    return res.status(500).json({ success: false, error: 'Failed to delete document.' });
   }
 });
 
@@ -1784,7 +2086,8 @@ router.post('/posts/:id/comment', requireAuth, async (req, res) => {
   try {
     const text = String(req.body.text || '').trim();
     if (!text) return res.status(400).json({ success: false, error: 'Comment text is required.' });
-    const asAi = Boolean(req.body.asAi);
+    const isAdmin = ['admin', 'founder'].includes(req.currentUser.role) || req.currentUser.uuid === 'shiva_spici';
+    const asAi = isAdmin && Boolean(req.body.asAi);
     const comment = {
       id: 'c-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
       authorId: asAi ? 'spici_ai' : req.currentUser.uuid,
@@ -2270,6 +2573,10 @@ router.post('/dms', requireAuth, async (req, res) => {
     const peerId = String(req.body.peerId || '').trim();
     const text = String(req.body.text || '').trim();
     if (!peerId || !text) return res.status(400).json({ success: false, error: 'Recipient and message text are required.' });
+    if (peerId === req.currentUser.uuid) return res.status(400).json({ success: false, error: 'Cannot send a DM to yourself.' });
+    if (text.length > 4000) return res.status(400).json({ success: false, error: 'Message text is too long (max 4000 chars).' });
+    const peer = await db.findByUuid(peerId);
+    if (!peer || !peer.is_active) return res.status(404).json({ success: false, error: 'Recipient not found.' });
     const key = [req.currentUser.uuid, peerId].sort().join('::');
     const timeLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     await db.sendDm(key, req.currentUser.uuid, text, timeLabel);
@@ -2407,6 +2714,63 @@ router.post('/admin/dismiss-report', requireAdmin, async (req, res) => {
   } catch (err) {
     console.error('Dismiss report error:', err);
     return res.status(500).json({ success: false, error: 'Failed to dismiss report.' });
+  }
+});
+
+// ── Admin Analytics & BharatPe UTR Verification ─────────────────────────────
+router.get('/admin/overview', requireAdmin, async (req, res) => {
+  try {
+    const analytics = typeof db.getAdminAnalyticsOverview === 'function'
+      ? await db.getAdminAnalyticsOverview()
+      : {};
+    const health = {
+      ok: true,
+      db: db.isCloud ? 'postgres' : 'sqlite',
+      aiConfigured: Boolean(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.GROQ_API_KEY),
+      r2Configured: Boolean(r2 && r2.isConfigured && r2.isConfigured()),
+      serverTime: new Date().toISOString()
+    };
+    return res.json({
+      success: true,
+      adminEmail: req.currentUser.email,
+      health,
+      ...analytics
+    });
+  } catch (err) {
+    console.error('Admin overview error:', err.message);
+    return res.status(500).json({ success: false, error: 'Failed to load admin analytics overview.' });
+  }
+});
+
+const verifyPaymentSchema = z.object({
+  action: z.enum(['approve', 'reject']),
+  reason: z.string().trim().max(240).optional()
+});
+
+router.post('/admin/payments/:orderId/verify', requireAdmin, async (req, res) => {
+  try {
+    const parsed = verifyPaymentSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({ success: false, error: 'Action must be "approve" or "reject".' });
+    }
+    const result = await db.verifyBillingOrderAdmin({
+      orderId: req.params.orderId,
+      action: parsed.data.action,
+      reason: parsed.data.reason || '',
+      adminEmail: req.currentUser.email || req.currentUser.username
+    });
+    if (result.error) {
+      return res.status(result.statusCode || 400).json({ success: false, error: result.error });
+    }
+    realtime.broadcast('sync', { event: 'billing_verified', orderId: req.params.orderId, status: result.order.status });
+    return res.json({
+      success: true,
+      order: result.order,
+      idempotent: Boolean(result.idempotent)
+    });
+  } catch (err) {
+    console.error('Admin payment verify error:', err.message);
+    return res.status(500).json({ success: false, error: 'Failed to verify payment order.' });
   }
 });
 

@@ -895,3 +895,42 @@
         flex-wrap: wrap;
       }
     }
+
+    /* Accessible keyboard focus & dark-theme modal/citation polish */
+    button:focus-visible,
+    a:focus-visible,
+    input:focus-visible,
+    textarea:focus-visible,
+    select:focus-visible,
+    summary:focus-visible {
+      outline: 2px solid var(--teal);
+      outline-offset: 2px;
+    }
+
+    html.dark #spici-settings-modal > div,
+    html.dark #spici-upgrade-modal > div,
+    html.dark #spici-help-modal > div {
+      background-color: #14171E;
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+
+    html.dark #spici-settings-modal .text-slate-900,
+    html.dark #spici-upgrade-modal .text-slate-900 {
+      color: var(--text-primary);
+    }
+
+    html.dark #spici-settings-modal .bg-white,
+    html.dark #spici-upgrade-modal .bg-white,
+    html.dark #spici-settings-modal .bg-slate-50,
+    html.dark #spici-upgrade-modal .bg-slate-50 {
+      background-color: #1B202A;
+      border-color: var(--border-soft);
+    }
+
+    html.dark details {
+      background-color: #1B202A;
+      border-color: var(--border-soft);
+      color: var(--text-primary);
+    }
+

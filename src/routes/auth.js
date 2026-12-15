@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const { v4: uuidv4 } = require('uuid');
+const { z } = require('zod');
 const db = require('../db/db');
 const realtime = require('../services/realtime');
 const mailer = require('../services/mailer');
@@ -12,6 +13,51 @@ const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const OTP_MAX_ATTEMPTS = 5;
 const DEVICE_TOKEN_SECRET = process.env.SESSION_SECRET || 'spici-rnd-realtime-session-2026';
 const PERSISTENT_COOKIE_MS = 365 * 24 * 60 * 60 * 1000;
+
+// ── Lightweight In-Memory Auth Rate Limiter ─────────────────────────────────
+const authRateMap = new Map();
+function rateLimitAuth(bucket, maxRequests = 15, windowMs = 15 * 60 * 1000) {
+  return (req, res, next) => {
+    const ip = String(req.ip || req.headers['x-forwarded-for'] || 'unknown').split(',')[0].trim();
+    const key = `${bucket}:${ip}`;
+    const now = Date.now();
+    if (authRateMap.size > 5000) {
+      for (const [k, entry] of authRateMap.entries()) {
+        if (entry.resetAt <= now) authRateMap.delete(k);
+      }
+    }
+    let entry = authRateMap.get(key);
+    if (!entry || entry.resetAt <= now) {
+      entry = { count: 0, resetAt: now + windowMs };
+      authRateMap.set(key, entry);
+    }
+    entry.count += 1;
+    if (entry.count > maxRequests) {
+      const retrySec = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+      res.setHeader('Retry-After', String(retrySec));
+      return res.status(429).json({
+        success: false,
+        error: `Too many requests. Please try again in ${Math.ceil(retrySec / 60)} minute(s).`
+      });
+    }
+    return next();
+  };
+}
+
+// ── Zod Validation Schemas ──────────────────────────────────────────────────
+const otpCodeSchema = z.string().trim().regex(/^\d{6}$/, 'Please enter a valid 6-digit OTP.');
+const passwordSchema = z.string().min(8, 'Password must be at least 8 characters.').max(128, 'Password is too long.');
+const emailSchema = z.string().trim().toLowerCase().email('Please enter a valid email address.').max(254);
+
+function parseSchema(schema, data, res) {
+  const result = schema.safeParse(data);
+  if (!result.success) {
+    const firstMsg = result.error.issues[0]?.message || 'Invalid input.';
+    res.status(400).json({ success: false, error: firstMsg });
+    return null;
+  }
+  return result.data;
+}
 
 function createDeviceToken(user) {
   if (!user || !user.uuid) return '';
@@ -56,7 +102,7 @@ const AVATAR_COLORS = [
 ];
 
 // ── POST /api/auth/register (Step 1: Validate & Send Email OTP) ─────────────
-router.post('/register', async (req, res) => {
+router.post('/register', rateLimitAuth('register', 10, 15 * 60 * 1000), async (req, res) => {
   try {
     const rawUsername = String(req.body.username || '').trim().replace(/^@/, '');
     const rawEmail = String(req.body.email || '').trim().toLowerCase();
@@ -339,7 +385,7 @@ router.post('/register/verify-otp', async (req, res) => {
 });
 
 // ── POST /api/auth/register/resend-otp ──────────────────────────────────────
-router.post('/register/resend-otp', async (req, res) => {
+router.post('/register/resend-otp', rateLimitAuth('resend_otp', 8, 15 * 60 * 1000), async (req, res) => {
   try {
     const rawEmail = String(req.body.email || '').trim().toLowerCase();
     if (!rawEmail) {
@@ -400,7 +446,7 @@ router.post('/register/resend-otp', async (req, res) => {
 });
 
 // ── POST /api/auth/login ────────────────────────────────────────────────────
-router.post('/login', async (req, res) => {
+router.post('/login', rateLimitAuth('login', 20, 15 * 60 * 1000), async (req, res) => {
   try {
     const rawLogin = String(req.body.login || req.body.identifier || req.body.username || req.body.email || '').trim().replace(/^@/, '');
     const password = String(req.body.password || '');
@@ -506,7 +552,7 @@ router.get('/suggest-usernames', async (req, res) => {
 });
 
 // ── POST /api/auth/forgot-password ──────────────────────────────────────────
-router.post('/forgot-password', async (req, res) => {
+router.post('/forgot-password', rateLimitAuth('forgot_pw', 8, 15 * 60 * 1000), async (req, res) => {
   try {
     const rawLogin = String(req.body.identifier || req.body.login || '').trim().replace(/^@/, '');
     if (!rawLogin) {
@@ -632,7 +678,7 @@ router.post('/forgot-password/verify-otp', async (req, res) => {
 });
 
 // ── POST /api/auth/reset-password ───────────────────────────────────────────
-router.post('/reset-password', async (req, res) => {
+router.post('/reset-password', rateLimitAuth('reset_pw', 10, 15 * 60 * 1000), async (req, res) => {
   try {
     const rawLogin = String(req.body.identifier || req.body.login || '').trim().replace(/^@/, '');
     const otp = String(req.body.otp || '').trim();
@@ -868,6 +914,124 @@ router.put('/change-password', async (req, res) => {
   }
 });
 
+// ── POST /api/auth/verify-email/send ────────────────────────────────────────
+router.post('/verify-email/send', rateLimitAuth('verify_email', 6, 15 * 60 * 1000), async (req, res) => {
+  try {
+    if (!req.session || !req.session.userUuid) {
+      return res.status(401).json({ success: false, error: 'Please sign in first.' });
+    }
+    const user = await db.findByUuid(req.session.userUuid);
+    if (!user || !user.is_active) {
+      return res.status(401).json({ success: false, error: 'Session expired. Please sign in again.' });
+    }
+    const targetEmail = req.body && req.body.email
+      ? parseSchema(emailSchema, req.body.email, res)
+      : String(user.email || '').trim().toLowerCase();
+    if (!targetEmail) return;
+
+    const otp = generateOtpCode();
+    const otp_hash = await bcrypt.hash(otp, 8);
+    const verifyKey = `verify:${user.uuid}`;
+    await db.savePendingOtp({
+      email: verifyKey,
+      username: `verify_${user.username}`,
+      otp_hash,
+      payload_json: JSON.stringify({ uuid: user.uuid, email: targetEmail }),
+      expires_ts: Date.now() + OTP_TTL_MS
+    });
+
+    const mailInfo = await mailer.sendRegistrationOtp({
+      toEmail: targetEmail,
+      displayName: user.display_name,
+      username: user.username,
+      otp
+    });
+
+    const body = {
+      success: true,
+      email: targetEmail,
+      expiresInSeconds: 600,
+      deliveryMode: mailInfo.deliveryMode,
+      message: mailInfo.deliveryMode === 'smtp'
+        ? `A 6-digit verification OTP has been sent to ${targetEmail}.`
+        : `Verification OTP prepared for ${targetEmail}.`
+    };
+    if (mailInfo.deliveryMode !== 'smtp') {
+      if (mailInfo.previewUrl) body.previewUrl = mailInfo.previewUrl;
+      if (mailInfo.sandboxOtp) body.sandboxOtp = mailInfo.sandboxOtp;
+    }
+    return res.json(body);
+  } catch (err) {
+    console.error('[AUTH:/verify-email/send] Error:', err.message);
+    return res.status(502).json({ success: false, error: 'Could not send verification email.' });
+  }
+});
+
+// ── POST /api/auth/verify-email/confirm ─────────────────────────────────────
+router.post('/verify-email/confirm', async (req, res) => {
+  try {
+    if (!req.session || !req.session.userUuid) {
+      return res.status(401).json({ success: false, error: 'Please sign in first.' });
+    }
+    const otp = parseSchema(otpCodeSchema, req.body && req.body.otp, res);
+    if (!otp) return;
+
+    const verifyKey = `verify:${req.session.userUuid}`;
+    const pending = await db.getPendingOtpByEmail(verifyKey);
+    if (!pending) {
+      return res.status(400).json({ success: false, error: 'No pending email verification found. Please request a new OTP.' });
+    }
+    if (Date.now() > Number(pending.expires_ts)) {
+      await db.deletePendingOtp(verifyKey);
+      return res.status(400).json({ success: false, error: 'Verification OTP expired. Please request a new one.' });
+    }
+    if (pending.attempts >= OTP_MAX_ATTEMPTS) {
+      return res.status(429).json({ success: false, error: 'Too many invalid attempts. Please request a new OTP.' });
+    }
+
+    const ok = await bcrypt.compare(otp, pending.otp_hash);
+    if (!ok) {
+      await db.incrementOtpAttempts(verifyKey);
+      return res.status(400).json({ success: false, error: 'Incorrect OTP code. Please try again.' });
+    }
+
+    const updated = await db.markEmailVerified(req.session.userUuid);
+    await db.deletePendingOtp(verifyKey);
+    return res.json({
+      success: true,
+      message: 'Email verified successfully!',
+      user: db.formatUserForClient(updated, true)
+    });
+  } catch (err) {
+    console.error('[AUTH:/verify-email/confirm] Error:', err.message);
+    return res.status(500).json({ success: false, error: 'Failed to verify email.' });
+  }
+});
+
+// ── GET /api/auth/export (User JSON Data Export) ────────────────────────────
+router.get('/export', async (req, res) => {
+  try {
+    if (!req.session || !req.session.userUuid) {
+      return res.status(401).json({ success: false, error: 'Please sign in first.' });
+    }
+    const user = await db.findByUuid(req.session.userUuid);
+    if (!user || !user.is_active) {
+      return res.status(401).json({ success: false, error: 'Session expired. Please sign in again.' });
+    }
+    const data = await db.exportUserData(user.uuid);
+    if (!data) {
+      return res.status(404).json({ success: false, error: 'Account not found.' });
+    }
+    const safeName = String(user.username || 'user').replace(/[^a-z0-9_-]/gi, '');
+    res.setHeader('Content-Disposition', `attachment; filename="spici-data-${safeName}-${Date.now()}.json"`);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ success: true, data });
+  } catch (err) {
+    console.error('[AUTH:/export] Error:', err.message);
+    return res.status(500).json({ success: false, error: 'Failed to export user data.' });
+  }
+});
+
 // ── DELETE /api/auth/account ────────────────────────────────────────────────
 router.delete('/account', async (req, res) => {
   try {
@@ -878,6 +1042,12 @@ router.delete('/account', async (req, res) => {
     const user = await db.findByUuid(uuid);
     if (!user) {
       return res.status(404).json({ success: false, error: 'Account not found.' });
+    }
+    if (req.body && req.body.password !== undefined) {
+      const pw = String(req.body.password || '');
+      if (!pw || !(await bcrypt.compare(pw, user.password_hash))) {
+        return res.status(401).json({ success: false, error: 'Incorrect password.' });
+      }
     }
     await db.deleteUserByUuid(uuid);
     await new Promise((resolve) => {

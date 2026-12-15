@@ -2,7 +2,7 @@
   "version": 2,
   "functions": {
     "api/index.js": {
-      "includeFiles": "{public/index.html,node_modules/flag-icons/flags/**}"
+      "includeFiles": "{public/index.html,public/assets/**,node_modules/flag-icons/flags/**}"
     }
   },
   "routes": [
