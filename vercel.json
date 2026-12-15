@@ -2,11 +2,12 @@
   "version": 2,
   "functions": {
     "api/index.js": {
-      "includeFiles": "{public/index.html,public/assets/**,node_modules/flag-icons/flags/**}"
+      "includeFiles": "{public/**,node_modules/flag-icons/flags/**}"
     }
   },
   "routes": [
     { "src": "/api/(.*)", "dest": "/api/index.js" },
+    { "src": "/uploads/(.*)", "dest": "/api/index.js" },
     { "src": "/", "dest": "/api/index.js" },
     { "src": "/explore", "dest": "/api/index.js" },
     { "src": "/messages", "dest": "/api/index.js" },

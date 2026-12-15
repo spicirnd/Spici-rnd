@@ -1,6 +1,7 @@
 const { Pool } = require('pg');
 const r2 = require('../r2');
-const { getPlanById } = require('../config/plans');
+const plansCfg = require('../config/plans');
+const { getPlanById } = plansCfg;
 
 function parseJson(str, fallback) {
   if (str && typeof str === 'object') return str;
@@ -152,7 +153,7 @@ function normalizePgConfig(rawConnectionString) {
       user: decodeSafe(parsedUrl.username || '') || undefined,
       password: decodeSafe(parsedUrl.password || '') || undefined,
       database: decodeSafe(parsedUrl.pathname.replace(/^\/+/, '')) || 'neondb',
-      ssl: { rejectUnauthorized: false },
+      ssl: isLocal ? false : { rejectUnauthorized: false },
       max: process.env.VERCEL ? 3 : 10,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 10000
@@ -1053,10 +1054,15 @@ function createPgDb(connectionString) {
         await client.query('DELETE FROM messages WHERE user_id = $1', [uuid]);
         await client.query('DELETE FROM conversations WHERE user_id = $1', [uuid]);
         await client.query('DELETE FROM user_preferences WHERE user_id = $1', [uuid]);
+        await client.query('DELETE FROM document_chunks WHERE user_id = $1', [uuid]);
         await client.query('DELETE FROM documents WHERE user_id = $1', [uuid]);
         await client.query('DELETE FROM agent_logs WHERE user_id = $1', [uuid]);
         await client.query('DELETE FROM usage_records WHERE user_id = $1', [uuid]);
+        await client.query('DELETE FROM usage_counters WHERE user_id = $1', [uuid]);
         await client.query('DELETE FROM subscriptions WHERE user_id = $1', [uuid]);
+        await client.query('DELETE FROM user_subscriptions WHERE user_id = $1', [uuid]);
+        await client.query('DELETE FROM billing_orders WHERE user_id = $1', [uuid]);
+        await client.query('DELETE FROM feedback WHERE user_id = $1', [uuid]);
         await client.query('DELETE FROM users WHERE uuid = $1', [uuid]);
       });
       return true;
@@ -1228,7 +1234,7 @@ function createPgDb(connectionString) {
       }
 
       const viewerRow = currentUserUuid ? userRows.find((u) => u.uuid === currentUserUuid) : null;
-      const isAdminViewer = Boolean(viewerRow && (['admin', 'founder'].includes(viewerRow.role) || viewerRow.uuid === 'shiva_spici'));
+      const isAdminViewer = plansCfg.isAdminUser(viewerRow);
 
       const queries = isAdminViewer
         ? (await query('SELECT * FROM queries ORDER BY created_ts DESC')).rows.map((q) => ({
@@ -1240,14 +1246,23 @@ function createPgDb(connectionString) {
         id: a.id, topic: a.topic, question: a.question, answer: a.answer, answeredAt: a.answered_at
       }));
 
-      const blogs = (await query('SELECT * FROM blogs ORDER BY created_ts DESC')).rows.map((b) => ({
-        id: b.id, slug: b.slug, title: b.title, category: b.category, author: b.author,
-        date: b.date, readTime: b.read_time, image: b.image, likes: Number(b.likes || 0),
-        likedBy: parseJson(b.liked_by_json, []), summary: b.summary, excerpt: b.excerpt,
-        content: parseJson(b.content_json, []), references: parseJson(b.references_json, [])
-      }));
+      const blogs = (await query('SELECT * FROM blogs ORDER BY created_ts DESC')).rows.map((b) => {
+        const likedBy = parseJson(b.liked_by_json, []);
+        return {
+          id: b.id, slug: b.slug, title: b.title, category: b.category, author: b.author,
+          date: b.date, readTime: b.read_time, image: b.image, likes: Number(b.likes || 0),
+          likedByMe: currentUserUuid ? likedBy.includes(currentUserUuid) : false,
+          likedBy, summary: b.summary, excerpt: b.excerpt,
+          content: parseJson(b.content_json, []), references: parseJson(b.references_json, [])
+        };
+      });
 
-      const reportedPosts = (await query('SELECT post_id FROM reported_posts ORDER BY created_ts DESC')).rows.map((r) => r.post_id);
+      const reportedPosts = isAdminViewer
+        ? (await query('SELECT id, post_id FROM reported_posts ORDER BY created_ts DESC')).rows.map((r) => ({
+            id: r.id,
+            postId: r.post_id
+          }))
+        : [];
       const featuredRow = (await query('SELECT value_json FROM meta_kv WHERE key = $1', ['featuredPostId'])).rows[0];
       const subsRow = isAdminViewer
         ? (await query('SELECT value_json FROM meta_kv WHERE key = $1', ['newsletterSubscribers'])).rows[0]

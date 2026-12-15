@@ -1,8 +1,14 @@
 const DATABASE_URL = String(process.env.DATABASE_URL || '').trim();
+const security = require('../config/security');
 if (DATABASE_URL) {
   console.log('[Spici DB] DATABASE_URL set -> Connected to PostgreSQL');
   module.exports = require('./db-pg').createPgDb(DATABASE_URL);
 } else {
+  if (security.isProductionRuntime()) {
+    throw new Error(
+      '[DATABASE] DATABASE_URL is required in production (local SQLite fallback is disabled in production).'
+    );
+  }
   console.log('[Spici DB] No DATABASE_URL -> Connected to SQLite');
 let Database;
 try {
@@ -15,7 +21,7 @@ try {
 const bcrypt = require('bcryptjs');
 const fs = require('fs');
 const path = require('path');
-const { getPlanById } = require('../config/plans');
+const { getPlanById, isAdminUser } = require('../config/plans');
 
 const DB_PATH = process.env.DATABASE_PATH
   ? path.resolve(process.env.DATABASE_PATH)
@@ -872,15 +878,54 @@ const sqliteApi = {
     const user = this.findByUuid(uuid);
     if (!user) return false;
     const tx = db.transaction(() => {
+      const others = db.prepare('SELECT uuid, following_json, followers_json FROM users WHERE uuid != ?').all(uuid);
+      const updFollow = db.prepare('UPDATE users SET following_json = ?, followers_json = ? WHERE uuid = ?');
+      for (const u of others) {
+        const flwing = parseJson(u.following_json, []).filter((id) => id !== uuid);
+        const flwers = parseJson(u.followers_json, []).filter((id) => id !== uuid);
+        updFollow.run(JSON.stringify(flwing), JSON.stringify(flwers), u.uuid);
+      }
+
+      db.prepare('DELETE FROM login_history WHERE user_id = ?').run(user.id);
       db.prepare('DELETE FROM posts WHERE author_id = ?').run(uuid);
       db.prepare('DELETE FROM drafts WHERE author_id = ?').run(uuid);
       db.prepare('DELETE FROM reels WHERE author_id = ?').run(uuid);
       db.prepare('DELETE FROM stories WHERE user_id = ?').run(uuid);
       db.prepare('DELETE FROM highlights WHERE user_id = ?').run(uuid);
       db.prepare('DELETE FROM notifications WHERE user_id = ? OR from_id = ?').run(uuid, uuid);
+      db.prepare('DELETE FROM dms WHERE dm_key LIKE ? OR from_id = ?').run(`%${uuid}%`, uuid);
+      db.prepare('DELETE FROM daily_poll_votes WHERE user_id = ?').run(uuid);
+      db.prepare('DELETE FROM reported_posts WHERE reported_by = ?').run(uuid);
       db.prepare('DELETE FROM agent_sessions WHERE user_id = ?').run(uuid);
       db.prepare('DELETE FROM agent_memory WHERE user_id = ?').run(uuid);
+      db.prepare('DELETE FROM agent_bots WHERE user_id = ?').run(uuid);
+      db.prepare('DELETE FROM agent_skills WHERE user_id = ?').run(uuid);
+      db.prepare('DELETE FROM agent_routine_runs WHERE user_id = ?').run(uuid);
+      db.prepare('DELETE FROM agent_routines WHERE user_id = ?').run(uuid);
+      db.prepare('DELETE FROM agent_workspace_files WHERE user_id = ?').run(uuid);
+      db.prepare('DELETE FROM agent_connectors WHERE user_id = ?').run(uuid);
+      db.prepare('DELETE FROM agent_approvals WHERE user_id = ?').run(uuid);
       db.prepare('DELETE FROM knowledge_vault WHERE owner_id = ?').run(uuid);
+      db.prepare('DELETE FROM user_preferences WHERE user_id = ?').run(uuid);
+      db.prepare('DELETE FROM document_chunks WHERE user_id = ?').run(uuid);
+      db.prepare('DELETE FROM documents WHERE user_id = ?').run(uuid);
+      db.prepare('DELETE FROM messages WHERE user_id = ?').run(uuid);
+      db.prepare('DELETE FROM conversations WHERE user_id = ?').run(uuid);
+      db.prepare('DELETE FROM agent_logs WHERE user_id = ?').run(uuid);
+      db.prepare('DELETE FROM usage_records WHERE user_id = ?').run(uuid);
+      db.prepare('DELETE FROM usage_counters WHERE user_id = ?').run(uuid);
+      db.prepare('DELETE FROM subscriptions WHERE user_id = ?').run(uuid);
+      db.prepare('DELETE FROM user_subscriptions WHERE user_id = ?').run(uuid);
+      db.prepare('DELETE FROM billing_orders WHERE user_id = ?').run(uuid);
+      db.prepare('DELETE FROM feedback WHERE user_id = ?').run(uuid);
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(uuid);
+      if (user.email) {
+        const lowerEmail = String(user.email).trim().toLowerCase();
+        db.prepare('DELETE FROM pending_otps WHERE LOWER(email) = ? OR LOWER(email) = ? OR email = ?')
+          .run(lowerEmail, `reset:${lowerEmail}`, `verify:${uuid}`);
+      } else {
+        db.prepare('DELETE FROM pending_otps WHERE email = ?').run(`verify:${uuid}`);
+      }
       db.prepare('DELETE FROM users WHERE uuid = ?').run(uuid);
     });
     tx();
@@ -1030,7 +1075,7 @@ const sqliteApi = {
     }
 
     const viewerRow = currentUserUuid ? userRows.find((u) => u.uuid === currentUserUuid) : null;
-    const isAdminViewer = Boolean(viewerRow && (['admin', 'founder'].includes(viewerRow.role) || viewerRow.uuid === 'shiva_spici'));
+    const isAdminViewer = isAdminUser(viewerRow);
 
     const queries = isAdminViewer
       ? db.prepare('SELECT * FROM queries ORDER BY created_ts DESC').all().map((q) => ({
@@ -1072,10 +1117,12 @@ const sqliteApi = {
       };
     });
 
-    const reportedPosts = db.prepare('SELECT * FROM reported_posts ORDER BY created_ts DESC').all().map((r) => ({
-      id: r.id,
-      postId: r.post_id
-    }));
+    const reportedPosts = isAdminViewer
+      ? db.prepare('SELECT * FROM reported_posts ORDER BY created_ts DESC').all().map((r) => ({
+          id: r.id,
+          postId: r.post_id
+        }))
+      : [];
 
     const featuredRow = db.prepare('SELECT value_json FROM meta_kv WHERE key = ?').get('featuredPostId');
     const subsRow = isAdminViewer ? db.prepare('SELECT value_json FROM meta_kv WHERE key = ?').get('newsletterSubscribers') : null;
@@ -2305,7 +2352,7 @@ const sqliteApi = {
       const now = Date.now();
       if (action === 'approve') {
         if (!order.utr) return { error: 'Cannot approve an order without a submitted UTR.', statusCode: 400 };
-        db.prepare(`UPDATE billing_orders SET status = 'verified', verified_by = ?, verified_at = ?, rejection_reason = '', updated_at = ? WHERE id = ?`).run(adminEmail, now, orderId);
+        db.prepare(`UPDATE billing_orders SET status = 'verified', verified_by = ?, verified_at = ?, rejection_reason = '', updated_at = ? WHERE id = ?`).run(adminEmail, now, now, orderId);
         const expiresAt = now + Number(order.duration_days || 30) * 24 * 60 * 60 * 1000;
         db.prepare(`
           INSERT INTO user_subscriptions (user_id, plan_id, status, cancel_at_period_end, started_at, expires_at, updated_at)
@@ -2313,10 +2360,10 @@ const sqliteApi = {
           ON CONFLICT(user_id) DO UPDATE SET
             plan_id = excluded.plan_id, status = 'active', cancel_at_period_end = 0,
             started_at = excluded.started_at, expires_at = excluded.expires_at, updated_at = excluded.updated_at
-        `).run(order.user_id, order.plan_id, now, expiresAt);
+        `).run(order.user_id, order.plan_id, now, expiresAt, now);
       } else {
         db.prepare(`UPDATE billing_orders SET status = 'rejected', rejection_reason = ?, verified_by = ?, verified_at = ?, updated_at = ? WHERE id = ?`)
-          .run(String(reason || 'UTR could not be verified').slice(0, 240), adminEmail, now, orderId);
+          .run(String(reason || 'UTR could not be verified').slice(0, 240), adminEmail, now, now, orderId);
       }
       return { order: db.prepare('SELECT * FROM billing_orders WHERE id = ? LIMIT 1').get(orderId) };
     });

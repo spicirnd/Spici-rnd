@@ -120,15 +120,24 @@ async function toggleRoutine(userId, routineId, enabled) {
   });
 }
 
+const runningRoutineIds = new Set();
+
 async function executeRoutine(routine, { manualTrigger = false } = {}) {
   const spiciAgent = require('./spiciAgent');
   if (!manualTrigger && !routine.enabled) {
     return null;
   }
+  if (runningRoutineIds.has(routine.id)) {
+    return null;
+  }
+  runningRoutineIds.add(routine.id);
   const runId = 'run-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
   const startedTs = Date.now();
   const user = await db.findByUuid(routine.userId);
-  if (!user) return null;
+  if (!user) {
+    runningRoutineIds.delete(routine.id);
+    return null;
+  }
 
   await approvals.logAgentEvent({
     userId: routine.userId,
@@ -211,14 +220,14 @@ async function executeRoutine(routine, { manualTrigger = false } = {}) {
 
     realtime.broadcast('sync', {
       event: 'routine_completed',
-      userId: routine.userId,
       routineId: routine.id,
-      title: routine.title,
       status: 'completed'
     });
 
+    runningRoutineIds.delete(routine.id);
     return { runId, status: 'completed', outputText, summary };
   } catch (err) {
+    runningRoutineIds.delete(routine.id);
     const finishedTs = Date.now();
     await db.addRoutineRun({
       id: runId,

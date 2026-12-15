@@ -96,7 +96,7 @@ async function requestApproval({ userId, sessionId = '', botId = 'coordinator', 
     status: 'pending_approval',
     detail: { approvalId: id, title: record.title }
   });
-  realtime.broadcast('sync', { event: 'approval_required', userId, approvalId: id, title: record.title });
+  realtime.broadcast('sync', { event: 'approval_required' });
   return record;
 }
 
@@ -202,7 +202,7 @@ async function approveAndExecute(userId, approvalId, decisionNote = '') {
     status: 'approved',
     detail: { approvalId, title: item.title }
   });
-  realtime.broadcast('sync', { event: 'approval_resolved', userId, approvalId, status: 'approved' });
+  realtime.broadcast('sync', { event: 'approval_resolved', status: 'approved' });
   return { approval: updated, result: execResult, needsSync };
 }
 
@@ -225,7 +225,7 @@ async function rejectApproval(userId, approvalId, decisionNote = '') {
     status: 'rejected',
     detail: { approvalId, title: item.title }
   });
-  realtime.broadcast('sync', { event: 'approval_resolved', userId, approvalId, status: 'rejected' });
+  realtime.broadcast('sync', { event: 'approval_resolved', status: 'rejected' });
   return updated;
 }
 

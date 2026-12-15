@@ -1,4 +1,4 @@
-const SW_CACHE_VERSION = 'spici-cache-v7';
+const SW_CACHE_VERSION = 'spici-cache-v8';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -15,7 +15,8 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
-  if (url.pathname.startsWith('/api/')) return;
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/')) return;
   if (event.request.mode === 'navigate') {
     event.respondWith(
       fetch(event.request)

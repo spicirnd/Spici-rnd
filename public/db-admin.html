@@ -206,8 +206,14 @@
 
   <script>
     (function () {
-      const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const esc = (s) => String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
       let latestData = null;
+      let sseReloadTimer = null;
 
       function renderData(data) {
         latestData = data;
@@ -361,7 +367,10 @@
           badge.innerHTML = '<span class="h-2 w-2 animate-pulse rounded-full bg-emerald-400"></span>Live SSE Connected';
         };
         es.onmessage = () => {
-          loadOverview();
+          clearTimeout(sseReloadTimer);
+          sseReloadTimer = setTimeout(() => {
+            loadOverview();
+          }, 1000);
         };
         es.onerror = () => {
           badge.className = 'inline-flex items-center gap-2 rounded-full border border-amber-400/30 bg-amber-400/10 px-3 py-1 text-xs font-semibold text-amber-300';

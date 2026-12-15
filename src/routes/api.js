@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
@@ -55,6 +56,42 @@ async function requireAuth(req, res, next) {
   }
   req.currentUser = user;
   return next();
+}
+
+const apiRateMap = new Map();
+function pruneMapIfLarge(map, maxSize = 2000) {
+  if (map.size <= maxSize) return;
+  const excess = map.size - Math.floor(maxSize * 0.75);
+  let deleted = 0;
+  for (const k of map.keys()) {
+    map.delete(k);
+    deleted += 1;
+    if (deleted >= excess) break;
+  }
+}
+
+function rateLimitApi(bucket, maxRequests = 15, windowMs = 15 * 60 * 1000) {
+  return (req, res, next) => {
+    const ip = String(req.ip || req.headers['x-forwarded-for'] || 'unknown').split(',')[0].trim();
+    const key = `${bucket}:${ip}`;
+    const now = Date.now();
+    pruneMapIfLarge(apiRateMap, 2000);
+    let entry = apiRateMap.get(key);
+    if (!entry || entry.resetAt <= now) {
+      entry = { count: 0, resetAt: now + windowMs };
+      apiRateMap.set(key, entry);
+    }
+    entry.count += 1;
+    if (entry.count > maxRequests) {
+      const retrySec = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+      res.setHeader('Retry-After', String(retrySec));
+      return res.status(429).json({
+        success: false,
+        error: 'Too many requests. Please try again later.'
+      });
+    }
+    return next();
+  };
 }
 
 function requireAdmin(req, res, next) {
@@ -1139,7 +1176,7 @@ router.post('/posts', requireAuth, async (req, res) => {
     if (!text) {
       return res.status(400).json({ success: false, error: 'Post text cannot be empty.' });
     }
-    const id = String(req.body.id || ('post-' + Date.now()));
+    const id = 'post-' + Date.now() + '-' + crypto.randomBytes(4).toString('hex');
     const topic = String(req.body.topic || '').trim().slice(0, 32);
     const realm = deriveRealmFromTopic(topic, req.body.realm || req.body.category || 'Spirituality');
     const category = realm === 'science' ? 'Science' : 'Spirituality';
@@ -1174,7 +1211,7 @@ router.post('/posts', requireAuth, async (req, res) => {
         time: 'Spici AI • Just now'
       }, false);
     }
-    realtime.broadcast('sync', { event: 'post_created', postId: id, by: req.currentUser.username });
+    realtime.broadcast('sync', { event: 'post_created', postId: id });
     return await sendSnapshot(res, req.currentUser.uuid, { postId: id }, 201);
   } catch (err) {
     console.error('Create post error:', err);
@@ -1255,6 +1292,7 @@ function getDailyBucketKey(req) {
 }
 
 function checkDailyVoiceQuota(req, res) {
+  pruneMapIfLarge(dailyVoiceBuckets);
   const key = getDailyBucketKey(req);
   const count = dailyVoiceBuckets.get(key) || 0;
   if (count >= DAILY_VOICE_QUOTA_MAX) {
@@ -1266,6 +1304,7 @@ function checkDailyVoiceQuota(req, res) {
 }
 
 function checkGuestAgentRateLimit(req, res) {
+  pruneMapIfLarge(guestAgentBuckets);
   const key = req.ip || 'guest';
   const now = Date.now();
   const cutoff = now - AGENT_RATE_WINDOW_MS;
@@ -1281,6 +1320,8 @@ function checkGuestAgentRateLimit(req, res) {
 }
 
 function checkSpiciAgentRateLimit(req, res) {
+  pruneMapIfLarge(dailyTextBuckets);
+  pruneMapIfLarge(agentRateBuckets);
   const dailyKey = getDailyBucketKey(req);
   const dailyCount = dailyTextBuckets.get(dailyKey) || 0;
   if (dailyCount >= DAILY_TEXT_QUOTA_MAX) {
@@ -1558,7 +1599,7 @@ router.post('/agent/vault', requireAuth, async (req, res) => {
     if (!title || !content) {
       return res.status(400).json({ success: false, error: 'Title and content are required.' });
     }
-    const isAdmin = ['admin', 'founder'].includes(req.currentUser.role) || req.currentUser.uuid === 'shiva_spici';
+    const isAdmin = plansCfg.isAdminUser(req.currentUser);
     const id = await db.addKnowledgeVaultEntry({
       ownerId: req.currentUser.uuid,
       title,
@@ -1579,7 +1620,7 @@ router.post('/agent/vault', requireAuth, async (req, res) => {
 
 router.delete('/agent/vault/:id', requireAuth, async (req, res) => {
   try {
-    const isAdmin = ['admin', 'founder'].includes(req.currentUser.role) || req.currentUser.uuid === 'shiva_spici';
+    const isAdmin = plansCfg.isAdminUser(req.currentUser);
     const ok = await db.deleteKnowledgeVaultEntry(req.params.id, req.currentUser.uuid, isAdmin);
     if (!ok) return res.status(403).json({ success: false, error: 'Not authorized to remove this vault note.' });
     const vault = await db.getKnowledgeVault(req.currentUser.uuid);
@@ -2035,7 +2076,7 @@ router.put('/posts/:id', requireAuth, async (req, res) => {
 
 router.delete('/posts/:id', requireAuth, async (req, res) => {
   try {
-    const isAdmin = ['admin', 'founder'].includes(req.currentUser.role) || req.currentUser.uuid === 'shiva_spici';
+    const isAdmin = plansCfg.isAdminUser(req.currentUser);
     const ok = await db.deletePost(req.params.id, req.currentUser.uuid, isAdmin);
     if (!ok) {
       return res.status(403).json({ success: false, error: 'Not authorized to delete this post.' });
@@ -2092,7 +2133,7 @@ router.post('/posts/:id/comment', requireAuth, async (req, res) => {
   try {
     const text = String(req.body.text || '').trim();
     if (!text) return res.status(400).json({ success: false, error: 'Comment text is required.' });
-    const isAdmin = ['admin', 'founder'].includes(req.currentUser.role) || req.currentUser.uuid === 'shiva_spici';
+    const isAdmin = plansCfg.isAdminUser(req.currentUser);
     const asAi = isAdmin && Boolean(req.body.asAi);
     const comment = {
       id: 'c-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
@@ -2151,7 +2192,7 @@ router.post('/posts/:id/comments/:commentId/reply', requireAuth, async (req, res
 
 router.delete('/posts/:id/comments/:commentId', requireAuth, async (req, res) => {
   try {
-    const isAdmin = req.currentUser.role === 'founder' || req.currentUser.role === 'admin';
+    const isAdmin = plansCfg.isAdminUser(req.currentUser);
     const replyId = String((req.query && req.query.replyId) || (req.body && req.body.replyId) || '').trim();
     const result = await db.deletePostComment(req.params.id, req.params.commentId, req.currentUser.uuid, isAdmin, replyId);
     if (result.status === 'not_found') return res.status(404).json({ success: false, error: 'Comment not found.' });
@@ -2270,7 +2311,7 @@ router.put('/reels/:id', requireAuth, async (req, res) => {
 
 router.delete('/reels/:id', requireAuth, async (req, res) => {
   try {
-    const isAdmin = ['admin', 'founder'].includes(req.currentUser.role) || req.currentUser.uuid === 'shiva_spici';
+    const isAdmin = plansCfg.isAdminUser(req.currentUser);
     const ok = await db.deleteReel(req.params.id, req.currentUser.uuid, isAdmin);
     if (!ok) return res.status(403).json({ success: false, error: 'Not authorized to delete this reel.' });
     realtime.broadcast('sync', { event: 'reel_deleted', reelId: req.params.id });
@@ -2391,7 +2432,7 @@ router.post('/reels/:id/comments/:commentId/reply', requireAuth, async (req, res
 
 router.delete('/reels/:id/comments/:commentId', requireAuth, async (req, res) => {
   try {
-    const isAdmin = req.currentUser.role === 'founder' || req.currentUser.role === 'admin';
+    const isAdmin = plansCfg.isAdminUser(req.currentUser);
     const replyId = String((req.query && req.query.replyId) || (req.body && req.body.replyId) || '').trim();
     const result = await db.deleteReelComment(req.params.id, req.params.commentId, req.currentUser.uuid, isAdmin, replyId);
     if (result.status === 'not_found') return res.status(404).json({ success: false, error: 'Comment not found.' });
@@ -2428,7 +2469,7 @@ router.post('/stories', requireAuth, async (req, res) => {
 
 router.delete('/stories/:id', requireAuth, async (req, res) => {
   try {
-    const isAdmin = req.currentUser.role === 'founder' || req.currentUser.role === 'admin';
+    const isAdmin = plansCfg.isAdminUser(req.currentUser);
     const ok = await db.deleteStory(req.params.id, req.currentUser.uuid, isAdmin);
     if (!ok) return res.status(403).json({ success: false, error: 'You can only delete your own story.' });
     realtime.broadcast('sync', { event: 'story_deleted', storyId: req.params.id });
@@ -2460,7 +2501,7 @@ router.post('/stories/:id/comment', requireAuth, async (req, res) => {
 
 router.delete('/stories/:id/comments/:commentId', requireAuth, async (req, res) => {
   try {
-    const isAdmin = req.currentUser.role === 'founder' || req.currentUser.role === 'admin';
+    const isAdmin = plansCfg.isAdminUser(req.currentUser);
     const result = await db.deleteStoryComment(req.params.id, req.params.commentId, req.currentUser.uuid, isAdmin);
     if (result.status === 'not_found') return res.status(404).json({ success: false, error: 'Comment not found.' });
     if (result.status === 'forbidden') return res.status(403).json({ success: false, error: 'You can only delete your own comments.' });
@@ -2496,7 +2537,7 @@ router.post('/highlights', requireAuth, async (req, res) => {
 
 router.delete('/highlights/:id', requireAuth, async (req, res) => {
   try {
-    const isAdmin = req.currentUser.role === 'founder' || req.currentUser.role === 'admin';
+    const isAdmin = plansCfg.isAdminUser(req.currentUser);
     const ok = await db.deleteHighlight(req.params.id, req.currentUser.uuid, isAdmin);
     if (!ok) return res.status(403).json({ success: false, error: 'You can only delete your own highlight.' });
     realtime.broadcast('sync', { event: 'highlight_deleted', highlightId: req.params.id });
@@ -2528,7 +2569,7 @@ router.post('/highlights/:id/comment', requireAuth, async (req, res) => {
 
 router.delete('/highlights/:id/comments/:commentId', requireAuth, async (req, res) => {
   try {
-    const isAdmin = req.currentUser.role === 'founder' || req.currentUser.role === 'admin';
+    const isAdmin = plansCfg.isAdminUser(req.currentUser);
     const result = await db.deleteHighlightComment(req.params.id, req.params.commentId, req.currentUser.uuid, isAdmin);
     if (result.status === 'not_found') return res.status(404).json({ success: false, error: 'Comment not found.' });
     if (result.status === 'forbidden') return res.status(403).json({ success: false, error: 'You can only delete your own comments.' });
@@ -2586,7 +2627,7 @@ router.post('/dms', requireAuth, async (req, res) => {
     const key = [req.currentUser.uuid, peerId].sort().join('::');
     const timeLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     await db.sendDm(key, req.currentUser.uuid, text, timeLabel);
-    realtime.broadcast('sync', { event: 'dm_sent', dmKey: key });
+    realtime.broadcast('sync', { event: 'dm_sent' });
     return await sendSnapshot(res, req.currentUser.uuid, {}, 201);
   } catch (err) {
     console.error('Send DM error:', err);
@@ -2595,7 +2636,7 @@ router.post('/dms', requireAuth, async (req, res) => {
 });
 
 // ── Queries, Blogs, Newsletter & Admin ──────────────────────────────────────
-router.post('/queries', async (req, res) => {
+router.post('/queries', rateLimitApi('queries', 10, 15 * 60 * 1000), async (req, res) => {
   try {
     const name = String(req.body.name || '').trim();
     const email = String(req.body.email || '').trim();
@@ -2682,14 +2723,14 @@ router.post('/blogs/:id/like', async (req, res) => {
   }
 });
 
-router.post('/newsletter', async (req, res) => {
+router.post('/newsletter', rateLimitApi('newsletter', 10, 15 * 60 * 1000), async (req, res) => {
   try {
     const email = String(req.body.email || '').trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return res.status(400).json({ success: false, error: 'Please enter a valid email address.' });
     }
     await db.addNewsletterSubscriber(email);
-    realtime.broadcast('sync', { event: 'newsletter_subscribed', email });
+    realtime.broadcast('sync', { event: 'newsletter_subscribed' });
     return await sendSnapshot(res, (req.session && req.session.userUuid) || null);
   } catch (err) {
     console.error('Newsletter error:', err);

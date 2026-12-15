@@ -5,6 +5,7 @@ const compression = require('compression');
 const session = require('express-session');
 const fs = require('fs');
 const db = require('./db/db');
+const security = require('./config/security');
 const r2 = require('./r2');
 const mailer = require('./services/mailer');
 const authRoutes = require('./routes/auth');
@@ -17,9 +18,7 @@ const PORT = process.env.PORT || 8080;
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
-if (!process.env.SESSION_SECRET && (process.env.NODE_ENV === 'production' || process.env.VERCEL || process.env.RENDER)) {
-  console.warn('[SECURITY] SESSION_SECRET is not set in production! Set SESSION_SECRET in environment variables.');
-}
+security.validateProductionEnvironment({ isCloudDb: db.isCloud });
 
 // ── Security Headers Middleware ─────────────────────────────────────────────
 app.use((req, res, next) => {
@@ -45,19 +44,24 @@ app.use(compression({
     return compression.filter(req, res);
   }
 }));
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+app.use(
+  ['/api/upload', '/api/documents/upload', '/api/agent/chat', '/api/agent/chat/stream', '/api/agent/guest-chat'],
+  express.json({ limit: '15mb' })
+);
+app.use(express.json({ limit: '2mb' }));
+app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
 const sessionConfig = {
-  secret: process.env.SESSION_SECRET || 'spici-rnd-realtime-session-2026',
+  name: 'spici.sid',
+  secret: security.getSessionSecret(),
   proxy: true,
   resave: false,
   saveUninitialized: false,
   cookie: {
-    maxAge: 365 * 24 * 60 * 60 * 1000, // 365 days persistent device login
+    maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days persistent device login
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL)
+    secure: security.isProductionRuntime()
   }
 };
 if (db.isCloud && db.pool) {
@@ -119,12 +123,33 @@ const UPLOAD_MIME_MAP = {
   '.gif': 'image/gif'
 };
 
+app.use('/uploads', (req, res, next) => {
+  let rawPath = '';
+  try {
+    rawPath = decodeURIComponent(String(req.path || '')).replace(/\\/g, '/').replace(/^\/+/, '');
+  } catch {
+    return res.status(403).json({ success: false, error: 'Access denied.' });
+  }
+  const base = path.basename(rawPath);
+  if (
+    rawPath.includes('..') ||
+    rawPath === 'workspaces' ||
+    rawPath.startsWith('workspaces/') ||
+    base.startsWith('doc-')
+  ) {
+    return res.status(403).json({ success: false, error: 'Access denied.' });
+  }
+  return next();
+});
+
 app.get('/uploads/:filename', async (req, res, next) => {
   try {
     const safeName = path.basename(String(req.params.filename || ''));
     if (!safeName) return next();
     const diskPath = path.join(uploadsDir, safeName);
-    let mimeType = UPLOAD_MIME_MAP[path.extname(safeName).toLowerCase()] || 'application/octet-stream';
+    const ext = path.extname(safeName).toLowerCase();
+    const isMediaExt = Boolean(UPLOAD_MIME_MAP[ext]);
+    let mimeType = UPLOAD_MIME_MAP[ext] || 'application/octet-stream';
 
     if (!fs.existsSync(diskPath)) {
       const blob = await db.getMediaBlob(safeName);
@@ -137,6 +162,9 @@ app.get('/uploads/:filename', async (req, res, next) => {
     const total = stat.size;
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Content-Type', mimeType);
+    if (!isMediaExt) {
+      res.setHeader('Content-Disposition', `attachment; filename="${safeName.replace(/"/g, '')}"`);
+    }
     res.setHeader('Cache-Control', 'public, max-age=604800');
 
     const range = req.headers.range;
@@ -144,7 +172,7 @@ app.get('/uploads/:filename', async (req, res, next) => {
       const parts = String(range).replace(/bytes=/, '').split('-');
       const start = parseInt(parts[0], 10);
       const end = parts[1] ? parseInt(parts[1], 10) : total - 1;
-      if (Number.isNaN(start) || start >= total || end >= total || start > end) {
+      if (Number.isNaN(start) || start < 0 || start >= total || Number.isNaN(end) || end >= total || start > end) {
         res.status(416).setHeader('Content-Range', `bytes */${total}`);
         return res.end();
       }
@@ -227,7 +255,7 @@ async function sendProfileOgHtml(req, res) {
   }
 }
 
-app.use('/uploads', express.static(uploadsDir, { maxAge: '7d' }));
+app.use('/uploads', express.static(uploadsDir, { maxAge: '7d', dotfiles: 'deny' }));
 app.use('/flags', express.static(path.join(__dirname, '..', 'node_modules/flag-icons/flags'), {
   maxAge: '7d'
 }));
@@ -264,6 +292,22 @@ app.get('*', (req, res) => {
   return res.send(renderDynamicOgHtml({}));
 });
 
+// Global JSON Error Handler
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  if (err && (err.type === 'entity.too.large' || err.status === 413)) {
+    return res.status(413).json({ success: false, error: 'Payload too large.' });
+  }
+  if (err && (err.type === 'entity.parse.failed' || err.name === 'MulterError' || err.status === 400)) {
+    return res.status(400).json({ success: false, error: err.type === 'entity.parse.failed' ? 'Invalid JSON payload.' : (err.message || 'Bad request.') });
+  }
+  console.error('[SERVER] Unhandled error:', err && err.message ? err.message : err);
+  return res.status(err && err.status >= 400 && err.status < 600 ? err.status : 500).json({
+    success: false,
+    error: 'Internal server error.'
+  });
+});
+
 // ── Start Server ────────────────────────────────────────────────────────────
 async function startServer() {
   await ensureDbReady();
@@ -280,16 +324,21 @@ async function startServer() {
     console.log('');
   });
 
-  process.on('SIGINT', () => {
+  const shutdown = () => {
     routines.stopScheduler();
     server.close(async () => {
       await db.close();
       process.exit(0);
     });
-  });
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+  return server;
 }
 
-if (!process.env.VERCEL) {
+app.startServer = startServer;
+
+if (require.main === module && !process.env.VERCEL) {
   startServer().catch((err) => {
     console.error('Fatal server startup error:', err);
     process.exit(1);

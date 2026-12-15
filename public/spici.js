@@ -1803,10 +1803,12 @@
           `;
         }
 
-        document.getElementById('home-blogs-preview').innerHTML = state.blogs
-          .slice(0, 3)
-          .map(
-            (b) => `
+        const homeBlogsEl = document.getElementById('home-blogs-preview');
+        if (homeBlogsEl) {
+          homeBlogsEl.innerHTML = state.blogs
+            .slice(0, 3)
+            .map(
+              (b) => `
             <button type="button" data-open-blog="${esc(b.id)}" class="flex w-full items-center gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.02] p-2.5 text-left transition hover:border-amber-300/35">
               <img src="${esc(b.image)}" loading="lazy" alt="${esc(b.title)}" class="h-12 w-16 shrink-0 rounded-xl object-cover" />
               <div class="min-w-0 flex-1">
@@ -1815,8 +1817,9 @@
               </div>
             </button>
           `
-          )
-          .join('');
+            )
+            .join('');
+        }
       }
 
       function renderBlogs() {
@@ -1878,23 +1881,28 @@
         const badgeEl = document.getElementById('queries-count-badge');
         if (!badgeEl) return;
         badgeEl.textContent = String(state.queries.length);
-        document.getElementById('submitted-queries-list').innerHTML = state.queries
-          .map(
-            (q) => `
+        const submittedQueriesEl = document.getElementById('submitted-queries-list');
+        if (submittedQueriesEl) {
+          submittedQueriesEl.innerHTML = state.queries
+            .map(
+              (q) => `
             <div class="rounded-xl border border-white/[0.07] bg-[#060913] p-3 space-y-1">
               <div class="flex justify-between text-xs"><span class="font-bold text-white">${esc(q.name)}</span><span class="text-[10px] ${q.answer ? 'text-emerald-300' : 'text-amber-300'}">${q.answer ? 'Answered' : 'Queued'}</span></div>
               <p class="text-[10px] text-cyan-300">${esc(q.topic)} • ${esc(q.createdAt)}</p>
               <p class="text-xs text-slate-300">${esc(q.message)}</p>
             </div>
           `
-          )
-          .join('');
+            )
+            .join('');
+        }
 
         // Community Answered Queries Searchable Archive
         const sq = state.answeredQuerySearch.trim().toLowerCase();
         const filtered = state.answeredQueries.filter((a) => !sq || a.question.toLowerCase().includes(sq) || a.answer.toLowerCase().includes(sq) || a.topic.toLowerCase().includes(sq));
-        document.getElementById('answered-queries-archive').innerHTML = filtered.length
-          ? filtered.map((a) => `
+        const answeredArchiveEl = document.getElementById('answered-queries-archive');
+        if (answeredArchiveEl) {
+          answeredArchiveEl.innerHTML = filtered.length
+            ? filtered.map((a) => `
               <div class="rounded-2xl border border-white/[0.08] bg-[#060913] p-4 space-y-1.5">
                 <div class="flex items-center justify-between text-[10px]">
                   <span class="font-bold uppercase tracking-wider text-amber-300">${esc(a.topic)}</span>
@@ -1904,7 +1912,8 @@
                 <p class="text-xs leading-relaxed text-slate-300">A: ${esc(a.answer)}</p>
               </div>
             `).join('')
-          : `<p class="col-span-full text-center text-xs text-slate-500 py-4">No matching answered queries found.</p>`;
+            : `<p class="col-span-full text-center text-xs text-slate-500 py-4">No matching answered queries found.</p>`;
+        }
       }
 
       function renderSidebarAccount() {

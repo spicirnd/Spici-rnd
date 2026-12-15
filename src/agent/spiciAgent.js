@@ -114,6 +114,123 @@ const RESPONSE_CACHE_MAX = 200;
 const RESPONSE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const responseLruCache = new Map();
 
+function safeEvaluateArithmetic(expr) {
+  const src = String(expr || '').trim();
+  if (!src || src.length > 256) throw new Error('Invalid arithmetic expression.');
+  let pos = 0;
+
+  function skipWs() {
+    while (pos < src.length && /\s/.test(src[pos])) pos++;
+  }
+
+  function parseNumber() {
+    skipWs();
+    const start = pos;
+    if (src[pos] === '+' || src[pos] === '-') pos++;
+    let hasDigit = false;
+    while (pos < src.length && /\d/.test(src[pos])) {
+      hasDigit = true;
+      pos++;
+    }
+    if (src[pos] === '.') {
+      pos++;
+      while (pos < src.length && /\d/.test(src[pos])) {
+        hasDigit = true;
+        pos++;
+      }
+    }
+    if (!hasDigit) throw new Error('Expected number.');
+    if ((src[pos] === 'e' || src[pos] === 'E') && pos + 1 < src.length) {
+      pos++;
+      if (src[pos] === '+' || src[pos] === '-') pos++;
+      let expDigits = false;
+      while (pos < src.length && /\d/.test(src[pos])) {
+        expDigits = true;
+        pos++;
+      }
+      if (!expDigits) throw new Error('Invalid exponent.');
+    }
+    const num = Number(src.slice(start, pos));
+    if (!Number.isFinite(num)) throw new Error('Number out of range.');
+    return num;
+  }
+
+  function parseFactor() {
+    skipWs();
+    if (src[pos] === '+' || src[pos] === '-') {
+      const op = src[pos++];
+      const val = parseFactor();
+      return op === '-' ? -val : val;
+    }
+    if (src[pos] === '(') {
+      pos++;
+      const val = parseExpr();
+      skipWs();
+      if (src[pos] !== ')') throw new Error('Unmatched parenthesis.');
+      pos++;
+      return val;
+    }
+    return parseNumber();
+  }
+
+  function parsePower() {
+    const base = parseFactor();
+    skipWs();
+    if (src[pos] === '*' && src[pos + 1] === '*') {
+      pos += 2;
+      return Math.pow(base, parsePower());
+    }
+    return base;
+  }
+
+  function parseTerm() {
+    let val = parsePower();
+    while (true) {
+      skipWs();
+      if (src[pos] === '*' && src[pos + 1] !== '*') {
+        pos++;
+        val *= parsePower();
+      } else if (src[pos] === '/') {
+        pos++;
+        const d = parsePower();
+        if (d === 0) throw new Error('Division by zero.');
+        val /= d;
+      } else if (src[pos] === '%') {
+        pos++;
+        const d = parsePower();
+        if (d === 0) throw new Error('Modulo by zero.');
+        val %= d;
+      } else {
+        break;
+      }
+    }
+    return val;
+  }
+
+  function parseExpr() {
+    let val = parseTerm();
+    while (true) {
+      skipWs();
+      if (src[pos] === '+') {
+        pos++;
+        val += parseTerm();
+      } else if (src[pos] === '-') {
+        pos++;
+        val -= parseTerm();
+      } else {
+        break;
+      }
+    }
+    return val;
+  }
+
+  const result = parseExpr();
+  skipWs();
+  if (pos !== src.length) throw new Error('Unexpected character in expression.');
+  if (!Number.isFinite(result)) throw new Error('Result is not a finite number.');
+  return result;
+}
+
 function getCachedResponse(normalizedPrompt) {
   if (!normalizedPrompt) return null;
   const entry = responseLruCache.get(normalizedPrompt);
@@ -624,7 +741,7 @@ function createAgentTools({ user, contextOut, activeBot = null, sessionId = '', 
         return JSON.stringify({ error: 'Only numeric arithmetic expressions are allowed.' });
       }
       try {
-        const val = Function('"use strict"; return (' + cleaned + ')')();
+        const val = safeEvaluateArithmetic(cleaned);
         if (typeof val === 'number' && Number.isFinite(val)) {
           return JSON.stringify({ expression: cleaned, result: Number(val.toFixed(8)) });
         }
@@ -662,7 +779,7 @@ function createAgentTools({ user, contextOut, activeBot = null, sessionId = '', 
           });
           docObj.filePath = saved.filePath;
           docObj.sizeBytes = saved.sizeBytes;
-          realtime.broadcast('sync', { event: 'workspace_updated', userId, filePath: saved.filePath });
+          realtime.broadcast('sync', { event: 'workspace_updated' });
         } catch {}
       }
       if (!Array.isArray(contextOut.documents)) contextOut.documents = [];
@@ -812,7 +929,7 @@ function createAgentTools({ user, contextOut, activeBot = null, sessionId = '', 
           text: String(text || '').trim(),
           updatedAt: 'Just now'
         });
-        realtime.broadcast('sync', { event: 'draft_saved', draftId: id, by: user.username });
+        realtime.broadcast('sync', { event: 'draft_saved', draftId: id });
         contextOut.actionsTaken.push({ type: 'draft_created', id, label: 'Private Draft Saved' });
         contextOut.needsSync = true;
         return JSON.stringify({ saved: true, draftId: id, category: category || 'Spirituality' });
@@ -867,7 +984,7 @@ function createAgentTools({ user, contextOut, activeBot = null, sessionId = '', 
           dateKey: db.getDateKeyOffset(0),
           createdAt: 'Today • Just now'
         });
-        realtime.broadcast('sync', { event: 'post_created', postId: id, by: user.username });
+        realtime.broadcast('sync', { event: 'post_created', postId: id });
         contextOut.actionsTaken.push({ type: 'post_published', id, label: 'Published to Feed' });
         contextOut.needsSync = true;
         return JSON.stringify({ published: true, postId: id, category: category || 'Spirituality' });
@@ -926,7 +1043,7 @@ function createAgentTools({ user, contextOut, activeBot = null, sessionId = '', 
           summary: summary || '',
           updatedByBot: (activeBot && activeBot.slug) || 'coordinator'
         });
-        realtime.broadcast('sync', { event: 'workspace_updated', userId, filePath: res.filePath });
+        realtime.broadcast('sync', { event: 'workspace_updated' });
         if (!Array.isArray(contextOut.documents)) contextOut.documents = [];
         const ext = path.extname(res.filePath).replace('.', '').toLowerCase() || 'md';
         contextOut.documents.push(buildDocumentArtifact({
@@ -1036,6 +1153,30 @@ function createAgentTools({ user, contextOut, activeBot = null, sessionId = '', 
 
     const saveToKnowledgeVault = tool(
       async ({ title, category, tags, content, source }) => {
+        const perm = await approvals.enforcePermissionPolicy({
+          userId,
+          sessionId,
+          botId: (activeBot && activeBot.slug) || 'coordinator',
+          actionType: 'save_to_knowledge_vault',
+          title: `Save to Knowledge Vault: ${String(title || '').slice(0, 60)}`,
+          payload: {
+            title,
+            category: category || 'Science',
+            tags: tags || '',
+            content,
+            source: source || `Added by @${user.username}`,
+            isPublic: ['admin', 'founder'].includes(user.role)
+          },
+          approvalMode
+        });
+        if (!perm.allowed) {
+          contextOut.approvalsPending.push(perm.approval);
+          return JSON.stringify({
+            pendingApproval: true,
+            approvalId: perm.approval.id,
+            message: 'Knowledge Vault save queued for your explicit approval (L3).'
+          });
+        }
         const id = await db.addKnowledgeVaultEntry({
           ownerId: userId,
           title,
@@ -1194,7 +1335,9 @@ function buildSystemPrompt({ user, memories, userPrefs = null, styleRule, lang, 
 }
 
 const GEMINI_BASE_URL = String(process.env.GEMINI_BASE_URL || '').trim();
-const GENERATED_UPLOADS_DIR = path.join(__dirname, '..', '..', 'uploads');
+const GENERATED_UPLOADS_DIR = process.env.VERCEL
+  ? path.join('/tmp', 'spici-uploads')
+  : path.join(__dirname, '..', '..', 'uploads');
 
 async function generateGeminiImage({ apiKey, prompt = '', title = '' }) {
   const key = String(apiKey || '').trim();
@@ -1287,7 +1430,6 @@ async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, 
   let lastErr = null;
   for (let i = 0; i < modelOrder.length; i++) {
     const modelName = modelOrder[i];
-    const isProModel = /-pro(?:-|$)/i.test(modelName);
     try {
       if (onProgress) {
         onProgress({ type: 'thinking', label: 'Thinking — working on it...' });
@@ -1638,7 +1780,7 @@ async function buildSmartFallback({ queryText, history = [], systemPrompt = '', 
   const cleanExpr = q.replace(/[^0-9+\-*/().%\s]/g, '').trim();
   if (/^[\d.+\-*/()% ]+$/.test(q) && cleanExpr && /[+\-*/%]/.test(cleanExpr)) {
     try {
-      const val = Function(`"use strict"; return (${cleanExpr});`)();
+      const val = safeEvaluateArithmetic(cleanExpr);
       if (typeof val === 'number' && Number.isFinite(val)) {
         return { text: String(val), sources: ['Spici AI Math'] };
       }
@@ -1660,13 +1802,13 @@ async function buildSmartFallback({ queryText, history = [], systemPrompt = '', 
     if (topic) {
       try {
         const cbSearch = `https://en.wikibooks.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent('Cookbook ' + topic)}&format=json&srlimit=2&origin=*`;
-        const cbResp = await fetch(cbSearch, { headers: { 'User-Agent': 'SpiciRnD/1.0' } });
+        const cbResp = await fetch(cbSearch, { headers: { 'User-Agent': 'SpiciRnD/1.0' }, signal: AbortSignal.timeout(10000) });
         if (cbResp.ok) {
           const cbData = await cbResp.json();
           const hit = cbData && cbData.query && cbData.query.search && cbData.query.search.find((x) => /^Cookbook:/i.test(x.title));
           if (hit) {
             const pageUrl = `https://en.wikibooks.org/w/api.php?action=query&prop=extracts&explaintext=1&exsectionformat=plain&titles=${encodeURIComponent(hit.title)}&format=json&origin=*`;
-            const pResp = await fetch(pageUrl, { headers: { 'User-Agent': 'SpiciRnD/1.0' } });
+            const pResp = await fetch(pageUrl, { headers: { 'User-Agent': 'SpiciRnD/1.0' }, signal: AbortSignal.timeout(10000) });
             if (pResp.ok) {
               const pData = await pResp.json();
               const pages = (pData && pData.query && pData.query.pages) || {};
@@ -1704,13 +1846,13 @@ async function buildSmartFallback({ queryText, history = [], systemPrompt = '', 
     for (const wl of (wikiLang !== 'en' ? [wikiLang, 'en'] : ['en'])) {
       try {
         const searchUrl = `https://${wl}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(wikiTerms)}&utf8=1&format=json&srlimit=1&origin=*`;
-        const sResp = await fetch(searchUrl, { headers: { 'User-Agent': 'SpiciRnD/1.0' } });
+        const sResp = await fetch(searchUrl, { headers: { 'User-Agent': 'SpiciRnD/1.0' }, signal: AbortSignal.timeout(10000) });
         if (sResp.ok) {
           const sData = await sResp.json();
           const hit = sData && sData.query && sData.query.search && sData.query.search[0];
           if (hit && hit.title) {
             const sumUrl = `https://${wl}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(hit.title.replace(/ /g, '_'))}`;
-            const sumResp = await fetch(sumUrl, { headers: { 'User-Agent': 'SpiciRnD/1.0' } });
+            const sumResp = await fetch(sumUrl, { headers: { 'User-Agent': 'SpiciRnD/1.0' }, signal: AbortSignal.timeout(10000) });
             if (sumResp.ok) {
               const sumData = await sumResp.json();
               const extract = String((sumData && sumData.extract) || '').trim();
@@ -1886,8 +2028,8 @@ async function runSpiciAgent({
   const activeSkill = skillsMod.matchSkillForMessage(userSkills, queryText, skillSlug);
   const activeConnectors = user ? (await connectors.listConnectors(user.uuid)).filter((c) => c.enabled) : [];
 
-  const isCacheEligible = baseHistory.length === 0 && !media && !postContext && !isPulseRequest && !teamMode && !voiceMode && !activeSkill;
-  const cacheKey = isCacheEligible ? rawQueryText.toLowerCase().trim() : '';
+  const isCacheEligible = !user && baseHistory.length === 0 && !media && !postContext && !isPulseRequest && !teamMode && !voiceMode && !activeSkill;
+  const cacheKey = isCacheEligible ? `${lang}:${rawQueryText.toLowerCase().trim()}` : '';
   if (cacheKey) {
     const cachedReply = getCachedResponse(cacheKey);
     if (cachedReply) {
@@ -2299,7 +2441,13 @@ async function runSpiciAgent({
         if (approvals.isSensitiveOrIrreversible(tc.name, tc.args) && !approvalMode) {
           throw new Error(`Action "${tc.name}" is sensitive or irreversible and requires explicit user approval (L3).`);
         }
-        const rawResult = await fn.invoke(tc.args || {});
+        let toolTimeoutId;
+        const rawResult = await Promise.race([
+          fn.invoke(tc.args || {}),
+          new Promise((_, reject) => {
+            toolTimeoutId = setTimeout(() => reject(new Error(`Tool "${tc.name}" timed out after 30s.`)), 30000);
+          })
+        ]).finally(() => clearTimeout(toolTimeoutId));
         if (user) {
           await approvals.logAgentEvent({
             userId: user.uuid,

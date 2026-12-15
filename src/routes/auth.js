@@ -6,13 +6,15 @@ const { z } = require('zod');
 const db = require('../db/db');
 const realtime = require('../services/realtime');
 const mailer = require('../services/mailer');
+const security = require('../config/security');
 
 const router = express.Router();
 
 const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const OTP_MAX_ATTEMPTS = 5;
-const DEVICE_TOKEN_SECRET = process.env.SESSION_SECRET || 'spici-rnd-realtime-session-2026';
-const PERSISTENT_COOKIE_MS = 365 * 24 * 60 * 60 * 1000;
+const DEVICE_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const PERSISTENT_COOKIE_MS = 30 * 24 * 60 * 60 * 1000;
+const revokedDeviceTokens = new Map();
 
 // ── Lightweight In-Memory Auth Rate Limiter ─────────────────────────────────
 const authRateMap = new Map();
@@ -65,22 +67,50 @@ function createDeviceToken(user) {
   const pwTag = String(user.password_hash || '').slice(-16);
   const payload = `${user.uuid}.${iat}`;
   const sig = crypto
-    .createHmac('sha256', DEVICE_TOKEN_SECRET)
+    .createHmac('sha256', security.getDeviceTokenSecret())
     .update(`${payload}:${pwTag}`)
     .digest('hex');
   return `${payload}.${sig}`;
 }
 
+function revokeDeviceToken(token) {
+  const clean = String(token || '').trim();
+  if (!clean) return;
+  const now = Date.now();
+  if (revokedDeviceTokens.size > 5000) {
+    for (const [k, exp] of revokedDeviceTokens.entries()) {
+      if (exp <= now) revokedDeviceTokens.delete(k);
+    }
+    if (revokedDeviceTokens.size > 5000) {
+      const oldestKey = revokedDeviceTokens.keys().next().value;
+      if (oldestKey) revokedDeviceTokens.delete(oldestKey);
+    }
+  }
+  revokedDeviceTokens.set(clean, now + DEVICE_TOKEN_TTL_MS);
+}
+
 async function verifyDeviceToken(token) {
-  const parts = String(token || '').trim().split('.');
+  const clean = String(token || '').trim();
+  if (!clean) return null;
+  const revokedUntil = revokedDeviceTokens.get(clean);
+  if (revokedUntil && revokedUntil > Date.now()) return null;
+  if (revokedUntil) revokedDeviceTokens.delete(clean);
+
+  const parts = clean.split('.');
   if (parts.length !== 3) return null;
   const [uuid, iat, sig] = parts;
   if (!uuid || !iat || !sig || !/^[0-9a-f]{64}$/i.test(sig)) return null;
+
+  const issuedAt = parseInt(iat, 36);
+  if (!Number.isFinite(issuedAt) || issuedAt <= 0 || Date.now() - issuedAt > DEVICE_TOKEN_TTL_MS) {
+    return null;
+  }
+
   const user = await db.findByUuid(uuid);
   if (!user || !user.is_active) return null;
   const pwTag = String(user.password_hash || '').slice(-16);
   const expectedSig = crypto
-    .createHmac('sha256', DEVICE_TOKEN_SECRET)
+    .createHmac('sha256', security.getDeviceTokenSecret())
     .update(`${uuid}.${iat}:${pwTag}`)
     .digest('hex');
   const a = Buffer.from(sig, 'hex');
@@ -89,8 +119,39 @@ async function verifyDeviceToken(token) {
   return user;
 }
 
+async function establishSession(req, user, { rememberMe = true } = {}) {
+  if (req.session && typeof req.session.regenerate === 'function') {
+    await new Promise((resolve, reject) => {
+      req.session.regenerate((err) => (err ? reject(err) : resolve()));
+    });
+  }
+  req.session.userUuid = user.uuid;
+  if (req.session.cookie) {
+    if (rememberMe) {
+      req.session.cookie.maxAge = PERSISTENT_COOKIE_MS;
+    } else {
+      req.session.cookie.expires = false;
+      req.session.cookie.maxAge = null;
+    }
+  }
+  await new Promise((resolve, reject) => {
+    req.session.save((err) => (err ? reject(err) : resolve()));
+  });
+}
+
 function generateOtpCode() {
   return String(crypto.randomInt(100000, 1000000));
+}
+
+function canReturnSandboxOtp() {
+  if (security.isProductionRuntime()) return false;
+  if (typeof mailer.isSandboxOtpEnabled === 'function') {
+    return mailer.isSandboxOtpEnabled();
+  }
+  return (
+    String(process.env.ALLOW_SANDBOX_OTP || '').toLowerCase() === 'true' ||
+    process.env.NODE_ENV === 'test'
+  );
 }
 
 const AVATAR_COLORS = [
@@ -225,11 +286,11 @@ router.post('/register', rateLimitAuth('register', 10, 15 * 60 * 1000), async (r
       console.error(`[AUTH:/register] OTP delivery failed for ${rawEmail}:`, mailErr);
       return res.status(502).json({
         success: false,
-        error: `Could not send OTP email to ${rawEmail}: ${mailErr.message}`
+        error: 'Could not send OTP email right now. Please try again later.'
       });
     }
 
-    realtime.broadcast('sync', { event: 'otp_sent', email: rawEmail });
+    realtime.broadcast('sync', { event: 'otp_sent' });
 
     const responseBody = {
       success: true,
@@ -242,8 +303,8 @@ router.post('/register', rateLimitAuth('register', 10, 15 * 60 * 1000), async (r
         : `Verification email prepared for ${rawEmail} (${mailInfo.deliveryMode}). Enter the 6-digit OTP to verify & log in.`
     };
 
-    // Preview link & sandbox OTP are only returned when real .env SMTP is not configured
-    if (mailInfo.deliveryMode !== 'smtp') {
+    // Preview link & sandbox OTP are only returned in non-production when sandbox OTP is enabled
+    if (mailInfo.deliveryMode !== 'smtp' && canReturnSandboxOtp()) {
       if (mailInfo.previewUrl) responseBody.previewUrl = mailInfo.previewUrl;
       if (mailInfo.sandboxOtp) responseBody.sandboxOtp = mailInfo.sandboxOtp;
     }
@@ -259,7 +320,7 @@ router.post('/register', rateLimitAuth('register', 10, 15 * 60 * 1000), async (r
 });
 
 // ── POST /api/auth/register/verify-otp (Step 2: Verify OTP -> Save & Log In)
-router.post('/register/verify-otp', async (req, res) => {
+router.post('/register/verify-otp', rateLimitAuth('verify_otp', 15, 15 * 60 * 1000), async (req, res) => {
   try {
     const rawEmail = String(req.body.email || '').trim().toLowerCase();
     const rawOtp = String(req.body.otp || '').trim();
@@ -324,6 +385,14 @@ router.post('/register/verify-otp', async (req, res) => {
       });
     }
 
+    if (payload.phone && (await db.findByPhone(payload.phone))) {
+      await db.deletePendingOtp(rawEmail);
+      return res.status(409).json({
+        success: false,
+        error: 'This mobile number is already registered. Please login.'
+      });
+    }
+
     const uuid = 'u_' + uuidv4().replace(/-/g, '').slice(0, 12);
     const avatar_color = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)];
     const isFirstUser = (await db.getUserCount()) === 0;
@@ -357,14 +426,7 @@ router.post('/register/verify-otp', async (req, res) => {
     await db.updateLastLogin(user.id);
     await db.logLogin(user.id, 'register', req.ip, req.headers['user-agent'] || '');
 
-    req.session.userUuid = user.uuid;
-    if (req.session.cookie) {
-      req.session.cookie.maxAge = PERSISTENT_COOKIE_MS;
-    }
-
-    await new Promise((resolve, reject) => {
-      req.session.save((err) => (err ? reject(err) : resolve()));
-    });
+    await establishSession(req, user, { rememberMe: true });
 
     realtime.broadcast('sync', { event: 'register', username: user.username, uuid: user.uuid });
 
@@ -430,7 +492,7 @@ router.post('/register/resend-otp', rateLimitAuth('resend_otp', 8, 15 * 60 * 100
         : `A fresh verification OTP was prepared for ${rawEmail}.`
     };
 
-    if (mailInfo.deliveryMode !== 'smtp') {
+    if (mailInfo.deliveryMode !== 'smtp' && canReturnSandboxOtp()) {
       if (mailInfo.previewUrl) responseBody.previewUrl = mailInfo.previewUrl;
       if (mailInfo.sandboxOtp) responseBody.sandboxOtp = mailInfo.sandboxOtp;
     }
@@ -440,7 +502,7 @@ router.post('/register/resend-otp', rateLimitAuth('resend_otp', 8, 15 * 60 * 100
     console.error('[AUTH:/register/resend-otp] OTP resend error:', err);
     return res.status(502).json({
       success: false,
-      error: `Failed to resend OTP email: ${err.message}`
+      error: 'Failed to resend OTP email. Please try again later.'
     });
   }
 });
@@ -485,19 +547,7 @@ router.post('/login', rateLimitAuth('login', 20, 15 * 60 * 1000), async (req, re
     await db.updateLastLogin(user.id);
     await db.logLogin(user.id, 'login', req.ip, req.headers['user-agent'] || '');
 
-    req.session.userUuid = user.uuid;
-    if (req.session.cookie) {
-      if (rememberMe) {
-        req.session.cookie.maxAge = PERSISTENT_COOKIE_MS;
-      } else {
-        req.session.cookie.expires = false;
-        req.session.cookie.maxAge = null;
-      }
-    }
-
-    await new Promise((resolve, reject) => {
-      req.session.save((err) => (err ? reject(err) : resolve()));
-    });
+    await establishSession(req, user, { rememberMe });
 
     realtime.broadcast('sync', { event: 'login', username: user.username, uuid: user.uuid });
 
@@ -591,14 +641,14 @@ router.post('/forgot-password', rateLimitAuth('forgot_pw', 8, 15 * 60 * 1000), a
         ? `A 6-digit password reset OTP was sent to ${user.email}.`
         : `Password reset OTP prepared for ${user.email}.`
     };
-    if (mailInfo.deliveryMode !== 'smtp') {
+    if (mailInfo.deliveryMode !== 'smtp' && canReturnSandboxOtp()) {
       if (mailInfo.previewUrl) body.previewUrl = mailInfo.previewUrl;
       if (mailInfo.sandboxOtp) body.sandboxOtp = mailInfo.sandboxOtp;
     }
     return res.json(body);
   } catch (err) {
     console.error('Forgot password error:', err);
-    return res.status(502).json({ success: false, error: `Failed to send reset OTP: ${err.message}` });
+    return res.status(502).json({ success: false, error: 'Failed to send reset OTP. Please try again later.' });
   }
 });
 
@@ -624,7 +674,7 @@ async function loadPendingReset(rawLogin) {
 }
 
 // ── POST /api/auth/forgot-password/verify-otp ───────────────────────────────
-router.post('/forgot-password/verify-otp', async (req, res) => {
+router.post('/forgot-password/verify-otp', rateLimitAuth('forgot_verify_otp', 15, 15 * 60 * 1000), async (req, res) => {
   try {
     const rawLogin = String(req.body.identifier || req.body.login || '').trim().replace(/^@/, '');
     const otp = String(req.body.otp || '').trim();
@@ -718,13 +768,7 @@ router.post('/reset-password', rateLimitAuth('reset_pw', 10, 15 * 60 * 1000), as
     await db.updateLastLogin(user.id);
     await db.logLogin(user.id, 'reset_password', req.ip, req.headers['user-agent'] || '');
 
-    req.session.userUuid = user.uuid;
-    if (req.session.cookie) {
-      req.session.cookie.maxAge = PERSISTENT_COOKIE_MS;
-    }
-    await new Promise((resolve, reject) => {
-      req.session.save((err) => (err ? reject(err) : resolve()));
-    });
+    await establishSession(req, user, { rememberMe: true });
 
     const fresh = await db.findByUuid(user.uuid);
     return res.json({
@@ -762,20 +806,14 @@ router.get('/me', async (req, res) => {
 });
 
 // ── POST /api/auth/resume (Restore device login across restarts/cookies) ────
-router.post('/resume', async (req, res) => {
+router.post('/resume', rateLimitAuth('resume', 30, 15 * 60 * 1000), async (req, res) => {
   try {
     const token = String((req.body && req.body.deviceToken) || '').trim();
     const user = await verifyDeviceToken(token);
     if (!user) {
       return res.status(401).json({ success: false, error: 'Device session expired.' });
     }
-    req.session.userUuid = user.uuid;
-    if (req.session.cookie) {
-      req.session.cookie.maxAge = PERSISTENT_COOKIE_MS;
-    }
-    await new Promise((resolve, reject) => {
-      req.session.save((err) => (err ? reject(err) : resolve()));
-    });
+    await establishSession(req, user, { rememberMe: true });
     return res.json({
       success: true,
       user: db.formatUserForClient(user, true),
@@ -790,6 +828,10 @@ router.post('/resume', async (req, res) => {
 // ── POST /api/auth/logout ───────────────────────────────────────────────────
 router.post('/logout', async (req, res) => {
   try {
+    const presentedToken = String((req.body && req.body.deviceToken) || '').trim();
+    if (presentedToken) {
+      revokeDeviceToken(presentedToken);
+    }
     const uuid = req.session && req.session.userUuid;
     if (uuid) {
       const user = await db.findByUuid(uuid);
@@ -801,6 +843,7 @@ router.post('/logout', async (req, res) => {
     await new Promise((resolve, reject) => {
       req.session.destroy((err) => (err ? reject(err) : resolve()));
     });
+    res.clearCookie('spici.sid');
     res.clearCookie('connect.sid');
     return res.json({ success: true, message: 'Signed out successfully.' });
   } catch (err) {
@@ -883,7 +926,7 @@ router.put('/profile', async (req, res) => {
 });
 
 // ── PUT /api/auth/change-password ───────────────────────────────────────────
-router.put('/change-password', async (req, res) => {
+router.put('/change-password', rateLimitAuth('change_pw', 10, 15 * 60 * 1000), async (req, res) => {
   try {
     if (!req.session || !req.session.userUuid) {
       return res.status(401).json({ success: false, error: 'Please login first.' });
@@ -907,7 +950,13 @@ router.put('/change-password', async (req, res) => {
     const newHash = await bcrypt.hash(newPassword, 10);
     await db.updatePassword(user.uuid, newHash);
     await db.logLogin(user.id, 'change_password', req.ip, req.headers['user-agent'] || '');
-    return res.json({ success: true, message: 'Password updated successfully!' });
+    const fresh = await db.findByUuid(user.uuid);
+    await establishSession(req, fresh, { rememberMe: true });
+    return res.json({
+      success: true,
+      message: 'Password updated successfully!',
+      deviceToken: createDeviceToken(fresh)
+    });
   } catch (err) {
     console.error('Change password error:', err);
     return res.status(500).json({ success: false, error: 'Failed to change password.' });
@@ -924,10 +973,17 @@ router.post('/verify-email/send', rateLimitAuth('verify_email', 6, 15 * 60 * 100
     if (!user || !user.is_active) {
       return res.status(401).json({ success: false, error: 'Session expired. Please sign in again.' });
     }
+    const registeredEmail = String(user.email || '').trim().toLowerCase();
     const targetEmail = req.body && req.body.email
       ? parseSchema(emailSchema, req.body.email, res)
-      : String(user.email || '').trim().toLowerCase();
+      : registeredEmail;
     if (!targetEmail) return;
+    if (targetEmail !== registeredEmail) {
+      return res.status(400).json({
+        success: false,
+        error: 'Email must match your registered account email.'
+      });
+    }
 
     const otp = generateOtpCode();
     const otp_hash = await bcrypt.hash(otp, 8);
@@ -956,7 +1012,7 @@ router.post('/verify-email/send', rateLimitAuth('verify_email', 6, 15 * 60 * 100
         ? `A 6-digit verification OTP has been sent to ${targetEmail}.`
         : `Verification OTP prepared for ${targetEmail}.`
     };
-    if (mailInfo.deliveryMode !== 'smtp') {
+    if (mailInfo.deliveryMode !== 'smtp' && canReturnSandboxOtp()) {
       if (mailInfo.previewUrl) body.previewUrl = mailInfo.previewUrl;
       if (mailInfo.sandboxOtp) body.sandboxOtp = mailInfo.sandboxOtp;
     }
@@ -968,7 +1024,7 @@ router.post('/verify-email/send', rateLimitAuth('verify_email', 6, 15 * 60 * 100
 });
 
 // ── POST /api/auth/verify-email/confirm ─────────────────────────────────────
-router.post('/verify-email/confirm', async (req, res) => {
+router.post('/verify-email/confirm', rateLimitAuth('verify_email_confirm', 15, 15 * 60 * 1000), async (req, res) => {
   try {
     if (!req.session || !req.session.userUuid) {
       return res.status(401).json({ success: false, error: 'Please sign in first.' });
@@ -1053,6 +1109,7 @@ router.delete('/account', async (req, res) => {
     await new Promise((resolve) => {
       req.session.destroy(() => resolve());
     });
+    res.clearCookie('spici.sid');
     res.clearCookie('connect.sid');
     realtime.broadcast('sync', { event: 'account_deleted', uuid });
     return res.json({ success: true, state: await db.getFullStateSnapshot(null) });

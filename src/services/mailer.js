@@ -1,4 +1,5 @@
 const nodemailer = require('nodemailer');
+const security = require('../config/security');
 
 let cachedEtherealAccount = null;
 
@@ -18,8 +19,15 @@ function hasSmtpCredentials() {
 }
 
 function isProductionRuntime() {
-  if (String(process.env.ALLOW_SANDBOX_OTP || '').toLowerCase() === 'true') return false;
-  return Boolean(process.env.RENDER || process.env.NODE_ENV === 'production');
+  return security.isProductionRuntime();
+}
+
+function isSandboxOtpEnabled() {
+  if (security.isProductionRuntime()) return false;
+  return (
+    String(process.env.ALLOW_SANDBOX_OTP || '').toLowerCase() === 'true' ||
+    process.env.NODE_ENV === 'test'
+  );
 }
 
 function isSmtpConfigured() {
@@ -346,6 +354,7 @@ module.exports = {
   isSmtpConfigured,
   isBrevoConfigured,
   isResendConfigured,
+  isSandboxOtpEnabled,
   getModeLabel,
   sendRegistrationOtp,
   sendR2QuotaAlert

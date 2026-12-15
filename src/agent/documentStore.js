@@ -75,7 +75,7 @@ function extractTextFromDocxBuffer(buf) {
         throw new Error('Truncated word/document.xml entry in DOCX archive.');
       }
       const rawData = buf.slice(dataStart, dataEnd);
-      const xmlBuf = compression === 8 ? zlib.inflateRawSync(rawData) : rawData;
+      const xmlBuf = compression === 8 ? zlib.inflateRawSync(rawData, { maxOutputLength: 10 * 1024 * 1024 }) : rawData;
       const xml = xmlBuf.toString('utf8');
       return xml
         .replace(/<\/w:p>/g, '\n')
@@ -128,7 +128,7 @@ function extractTextFromPdfBuffer(buf) {
   while ((match = streamRe.exec(raw)) !== null) {
     const streamBytes = Buffer.from(match[1], 'latin1');
     try {
-      const inflated = zlib.inflateSync(streamBytes).toString('latin1');
+      const inflated = zlib.inflateSync(streamBytes, { maxOutputLength: 10 * 1024 * 1024 }).toString('latin1');
       collectFromChunk(inflated);
     } catch {
       collectFromChunk(match[1]);

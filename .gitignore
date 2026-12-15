@@ -18,6 +18,7 @@ desktop.ini
 *.sqlite*
 *.sql
 data/*.db*
+data/workspaces/
 spici_users.db*
 uploads/
 .cache/

@@ -1,3 +1,5 @@
+const dns = require('dns');
+const net = require('net');
 const db = require('../db/db');
 
 const CONNECTOR_CATALOG = [
@@ -8,6 +10,40 @@ const CONNECTOR_CATALOG = [
   { connectorId: 'github-api', name: 'GitHub REST / Webhook', kind: 'webhook', category: 'Developer', desc: 'Trigger repo workflows or inspect public GitHub repos' },
   { connectorId: 'google-calendar', name: 'Google Calendar Webhook', kind: 'webhook', category: 'Google Workspace', desc: 'Sync daily routines or event reminders via webhook/Apps Script' }
 ];
+
+function isBlockedIp(ip) {
+  const clean = String(ip || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!clean) return true;
+  const zoneIdx = clean.indexOf('%');
+  const bare = zoneIdx !== -1 ? clean.slice(0, zoneIdx) : clean;
+
+  if (net.isIPv4(bare)) {
+    const parts = bare.split('.').map(Number);
+    const [a, b] = parts;
+    if (a === 0) return true; // 0.0.0.0/8
+    if (a === 10) return true; // 10.0.0.0/8 (RFC1918)
+    if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 (CGNAT)
+    if (a === 127) return true; // 127.0.0.0/8 (Loopback)
+    if (a === 169 && b === 254) return true; // 169.254.0.0/16 (Link-local / IMDS)
+    if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12 (RFC1918)
+    if (a === 192 && b === 168) return true; // 192.168.0.0/16 (RFC1918)
+    if (a >= 224) return true; // Multicast & Reserved
+    return false;
+  }
+
+  if (net.isIPv6(bare)) {
+    if (bare === '::' || bare === '::1') return true;
+    if (bare.startsWith('::ffff:')) {
+      return isBlockedIp(bare.slice(7));
+    }
+    if (bare.startsWith('fc') || bare.startsWith('fd')) return true; // Unique local fc00::/7
+    if (bare.startsWith('fe8') || bare.startsWith('fe9') || bare.startsWith('fea') || bare.startsWith('feb')) return true; // Link-local fe80::/10
+    if (bare.startsWith('ff')) return true; // Multicast ff00::/8
+    return false;
+  }
+
+  return false;
+}
 
 function validateExternalUrl(urlStr) {
   const raw = String(urlStr || '').trim();
@@ -21,11 +57,44 @@ function validateExternalUrl(urlStr) {
   if (!['http:', 'https:'].includes(parsed.protocol)) {
     throw new Error('Connector URL must use http:// or https://.');
   }
-  const host = parsed.hostname.toLowerCase();
-  if (host === '169.254.169.254' || host.endsWith('.internal')) {
-    throw new Error('Blocked internal metadata host.');
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    !host ||
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    throw new Error('Blocked internal or localhost host.');
+  }
+  if (net.isIP(host) && isBlockedIp(host)) {
+    throw new Error('Blocked private or internal IP address.');
   }
   return parsed.toString();
+}
+
+async function assertSafeExternalUrl(urlStr) {
+  const validated = validateExternalUrl(urlStr);
+  if (!validated) throw new Error('Connector endpoint URL is required.');
+  const parsed = new URL(validated);
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!net.isIP(host)) {
+    let records = [];
+    try {
+      records = await dns.promises.lookup(host, { all: true });
+    } catch {
+      throw new Error('Could not resolve connector hostname.');
+    }
+    if (!records || records.length === 0) {
+      throw new Error('Could not resolve connector hostname.');
+    }
+    for (const rec of records) {
+      if (isBlockedIp(rec.address)) {
+        throw new Error('Blocked private or internal IP address.');
+      }
+    }
+  }
+  return validated;
 }
 
 function maskConnector(c) {
@@ -81,16 +150,18 @@ async function removeConnector(userId, connectorId) {
 }
 
 async function callMcpEndpoint(endpointUrl, authHeader, method, params = {}) {
+  const safeUrl = await assertSafeExternalUrl(endpointUrl);
   const headers = { 'Content-Type': 'application/json' };
   if (authHeader) {
     headers.Authorization = authHeader.startsWith('Bearer ') || authHeader.includes(' ')
       ? authHeader
       : `Bearer ${authHeader}`;
   }
-  const resp = await fetch(endpointUrl, {
+  const resp = await fetch(safeUrl, {
     method: 'POST',
     headers,
     body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method, params }),
+    redirect: 'error',
     signal: AbortSignal.timeout(12000)
   });
   const text = await resp.text();
@@ -142,10 +213,12 @@ async function invokeConnector(userId, { connectorId, toolName = '', payload = {
       ? conn.authHeader
       : `Bearer ${conn.authHeader}`;
   }
-  const resp = await fetch(conn.endpointUrl, {
+  const safeUrl = await assertSafeExternalUrl(conn.endpointUrl);
+  const resp = await fetch(safeUrl, {
     method: 'POST',
     headers,
     body: JSON.stringify(payload || {}),
+    redirect: 'error',
     signal: AbortSignal.timeout(12000)
   });
   const bodyText = await resp.text();
@@ -157,6 +230,8 @@ async function invokeConnector(userId, { connectorId, toolName = '', payload = {
 
 module.exports = {
   CONNECTOR_CATALOG,
+  validateExternalUrl,
+  assertSafeExternalUrl,
   listConnectors,
   saveConnector,
   removeConnector,
