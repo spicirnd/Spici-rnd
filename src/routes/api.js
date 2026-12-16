@@ -503,7 +503,7 @@ router.post('/ai/live-token', async (req, res) => {
     const geminiKey = String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
     if (!geminiKey) {
       console.error('Gemini Live token error: GEMINI_API_KEY is not configured.');
-      return res.status(503).json({ error: 'Spici AI is temporarily unavailable. Please try again later.' });
+      return res.status(503).json({ error: 'Maintenance Break.' });
     }
 
     const baseUrl = String(process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
