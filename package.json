@@ -9,6 +9,9 @@
     "check:syntax": "node -e \"const fs=require('fs'),path=require('path'),cp=require('child_process');const dirs=['api','src','public','tests'];function walk(d){if(!fs.existsSync(d))return[];let out=[];for(const f of fs.readdirSync(d,{withFileTypes:true})){const p=path.join(d,f.name);if(f.isDirectory())out.push(...walk(p));else if(f.name.endsWith('.js'))out.push(p);}return out;}for(const f of dirs.flatMap(walk)){const r=cp.spawnSync(process.execPath,['--check',f],{stdio:'inherit'});if(r.status!==0)process.exit(r.status||1);}\"",
     "test": "node --test tests"
   },
+  "engines": {
+    "node": "20.x"
+  },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.750.0",
     "@langchain/core": "^1.5.2",
