@@ -113,10 +113,10 @@ function normalizeConversationHistory(rawHistory = []) {
       const combined = `${cleaned[cleaned.length - 1].text}\n${text}`;
       cleaned[cleaned.length - 1] = {
         role,
-        text: combined.length > 300 ? combined.slice(0, 297) + '...' : combined
+        text: combined
       };
     } else {
-      cleaned.push({ role, text: text.length > 200 ? text.slice(0, 197) + '...' : text });
+      cleaned.push({ role, text });
     }
   }
   return cleaned;
@@ -1895,8 +1895,11 @@ async function buildSmartFallback({ queryText, history = [], systemPrompt = '', 
 function ensureFirstTurnGreeting(replyText, isFirstTurn, postContext) {
   let out = String(replyText || '').trim();
   if (!isFirstTurn || postContext || !out) return out;
-  out = out.replace(/^(?:namaste🙏?[,\s!.:-]*(?:ala\s+vun+aru\??|how are you\??)?|నమస్తే[!.,\s]*(?:మీరు ఎలా ఉన్నారు\??)?|नमस्ते[!.,\s]*(?:आप कैसे हैं\??)?)\s*/i, '').trim();
-  return out ? `Namaste🙏\n\n${out}` : 'Namaste🙏';
+  out = out
+    .replace(/^(?:namaste\s*🙏?[,\s!.:-]*(?:ala\s+vun+aru\??|how are you\??)?|నమస్తే\s*🙏?[!.,\s]*(?:మీరు ఎలా ఉన్నారు\??)?|नमस्ते\s*🙏?[!.,\s]*(?:आप कैसे हैं\??)?)\s*/i, '')
+    .replace(/^🙏+\s*/u, '')
+    .trim();
+  return out ? `Namaste 🙏\n\n${out}` : 'Namaste 🙏';
 }
 
 async function persistTurnToSession({
@@ -2857,11 +2860,51 @@ async function runSpiciAgent({
   }
 
   const imgCheck = detectImageRequest(queryText);
-  if (imgCheck.isImageRequest && !contextOut.images.length && apiKey) {
-    const genImg = await generateGeminiImage({ apiKey, prompt: queryText, title: queryText.slice(0, 64) });
-    if (genImg && genImg.url) {
-      contextOut.images.push(genImg);
-      contextOut.actionsTaken.push({ type: 'image_generated', id: genImg.id, url: genImg.url, title: genImg.title, label: `Image: ${genImg.title}` });
+  if (imgCheck.isImageRequest && !contextOut.images.length) {
+    if (process.env.FREELLMAPI_API_KEY) {
+      try {
+        const imgBaseUrl = (process.env.FREELLMAPI_BASE_URL || 'http://127.0.0.1:31415/v1').replace(/\/$/, '');
+        const imgRes = await fetch(`${imgBaseUrl}/images/generations`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${process.env.FREELLMAPI_API_KEY}`
+          },
+          body: JSON.stringify({
+            model: 'auto',
+            prompt: queryText,
+            n: 1,
+            size: '1024x1024'
+          }),
+          signal: AbortSignal.timeout(60000)
+        });
+        if (imgRes.ok) {
+          const imgData = await imgRes.json();
+          const first = imgData?.data?.[0];
+          const imgUrl = first?.url || (first?.b64_json ? `data:image/png;base64,${first.b64_json}` : '');
+          if (imgUrl) {
+            const genImg = { id: `img-${Date.now()}`, url: imgUrl, title: queryText.slice(0, 64) };
+            contextOut.images.push(genImg);
+            contextOut.actionsTaken.push({ type: 'image_generated', id: genImg.id, url: genImg.url, title: genImg.title, label: `Image: ${genImg.title}` });
+            replyText = ensureFirstTurnGreeting(`Created your image: **${genImg.title}**.`, isFirstTurn, postContext);
+          } else {
+            usedFallback = false;
+            replyText = 'Image generation failed or no image provider is enabled in FreeLLMAPI Keys.';
+          }
+        } else {
+          usedFallback = false;
+          replyText = 'Image generation failed or no image provider is enabled in FreeLLMAPI Keys.';
+        }
+      } catch {
+        usedFallback = false;
+        replyText = 'Image generation failed or no image provider is enabled in FreeLLMAPI Keys.';
+      }
+    } else if (apiKey) {
+      const genImg = await generateGeminiImage({ apiKey, prompt: queryText, title: queryText.slice(0, 64) });
+      if (genImg && genImg.url) {
+        contextOut.images.push(genImg);
+        contextOut.actionsTaken.push({ type: 'image_generated', id: genImg.id, url: genImg.url, title: genImg.title, label: `Image: ${genImg.title}` });
+      }
     }
   }
 
