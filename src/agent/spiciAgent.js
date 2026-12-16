@@ -28,6 +28,17 @@ const intentRouter = require('./intentRouter');
 const evidenceEngine = require('./evidenceEngine');
 const documentStore = require('./documentStore');
 const { getSpiciLibraryContext } = require('./spiciLibrary');
+const { searchLiveScience, formatScienceContext } = require('./scienceResearch');
+
+function loadPersonalProfile() {
+  try {
+    const profilePath = path.resolve(__dirname, '..', '..', 'data', 'spici_personal_profile.json');
+    if (!fs.existsSync(profilePath)) return null;
+    return JSON.parse(fs.readFileSync(profilePath, 'utf8'));
+  } catch {
+    return null;
+  }
+}
 
 const MODEL_CATALOG = [
   { id: 'lite', label: 'Flash Lite', badge: 'Fast' },
@@ -2360,6 +2371,18 @@ async function runSpiciAgent({
     modelUsed: Annotation({
       reducer: (_, y) => y,
       default: () => ''
+    }),
+    ancientContext: Annotation({
+      reducer: (_, y) => y,
+      default: () => ''
+    }),
+    scienceContext: Annotation({
+      reducer: (_, y) => y,
+      default: () => ''
+    }),
+    validationNotes: Annotation({
+      reducer: (_, y) => y,
+      default: () => ''
     })
   });
 
@@ -2535,16 +2558,117 @@ async function runSpiciAgent({
     return END;
   };
 
+  const ancientResearchNode = async () => {
+    const libCtx = getSpiciLibraryContext(queryText);
+    return {
+      ancientContext: libCtx || 'No matching ancient verses found in local SPICI Library.',
+      steps: [{ node: 'ancient_research', status: 'done' }]
+    };
+  };
+
+  const scienceResearchNode = async () => {
+    const libCtx = getSpiciLibraryContext(queryText);
+    const livePapers = await searchLiveScience(queryText, 3);
+    const liveFormatted = formatScienceContext(livePapers);
+    const combined = [
+      libCtx ? `Local SPICI Science Notes:\n${libCtx}` : '',
+      `Live Scientific Literature (OpenAlex & arXiv):\n${liveFormatted}`
+    ].filter(Boolean).join('\n\n');
+    return {
+      scienceContext: combined,
+      steps: [{ node: 'science_research', status: 'done' }]
+    };
+  };
+
+  const evidenceValidatorNode = async (graphState) => {
+    const validationNotes = [
+      'Evidence Validation Checklist:',
+      '- Distinguish genuine conceptual parallels from surface word similarity.',
+      '- Label scientific evidence strength clearly: peer-reviewed vs. preprint vs. theoretical/unproven.',
+      '- State key differences and unproven gaps explicitly.',
+      '- Never claim an ancient verse proves a modern scientific theory.',
+      '- Never invent unstated personal opinions; if asked for a personal opinion not in profile, state that clearly.',
+      `Ancient Context Available: ${graphState.ancientContext ? 'Yes' : 'No'}`,
+      `Science Context Available: ${graphState.scienceContext ? 'Yes' : 'No'}`
+    ].join('\n');
+    return {
+      validationNotes,
+      verificationDone: true,
+      steps: [{ node: 'evidence_validator', status: 'done' }]
+    };
+  };
+
+  const personalSynthesizerNode = async (graphState) => {
+    const profile = loadPersonalProfile();
+    const profileBlock = profile
+      ? `Personal Profile (${profile.owner || 'Vanam Shiva Kumar'}):\n- Thinking Pattern: ${(profile.thinking_pattern || []).join('; ')}\n- Tone: ${profile.communication_style?.tone || 'calm, beginner-friendly yet rigorous'}\n- Guardrails: ${(profile.guardrails || []).join('; ')}`
+      : 'Guardrails: Never claim an ancient verse proves a modern scientific theory. Never invent unstated personal opinions. Label proven science vs. theory vs. philosophical interpretation.';
+
+    const synthPrompt = [
+      buildSystemPrompt({
+        user,
+        memories,
+        styleRule,
+        lang,
+        media,
+        postContext,
+        isFirstTurn,
+        activeBot,
+        activeSkill,
+        activeConnectors,
+        teamMode,
+        voiceMode
+      }),
+      profileBlock,
+      'You MUST structure your response with these 4 exact markdown headings:',
+      '## Ancient Insight',
+      '## Modern Science',
+      '## Critical Validation',
+      '## References',
+      'Cite exact verse numbers/editions and paper years/URLs from the retrieved context below. Follow all guardrails strictly.',
+      `\n[Ancient Research]\n${graphState.ancientContext || 'None'}`,
+      `\n[Science Research]\n${graphState.scienceContext || 'None'}`,
+      `\n[Evidence Validator]\n${graphState.validationNotes || 'None'}`
+    ].join('\n\n');
+
+    const recentHist = normalizeConversationHistory(baseHistory).slice(-2);
+    const msgList = [
+      new SystemMessage(synthPrompt),
+      ...recentHist.map((h) => (h.role === 'user' ? new HumanMessage(h.text) : new AIMessage(h.text))),
+      new HumanMessage(queryText)
+    ];
+
+    let lastErr = null;
+    for (const modelName of modelOrder) {
+      try {
+        const llm = new ChatGoogleGenerativeAI({
+          apiKey,
+          model: modelName,
+          temperature: 0.3
+        });
+        const aiMsg = await llm.invoke(msgList);
+        return {
+          messages: [aiMsg],
+          modelUsed: modelName,
+          steps: [{ node: 'personal_synthesizer', status: 'done' }]
+        };
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw lastErr || new Error('All models failed in personal_synthesizer.');
+  };
+
   const graph = new StateGraph(AgentState)
-    .addNode('router', routerNode)
-    .addNode('agent', agentNode)
-    .addNode('tools', toolsNode)
-    .addNode('critic', criticNode)
-    .addEdge(START, 'router')
-    .addEdge('router', 'agent')
-    .addConditionalEdges('agent', shouldAfterAgent, { tools: 'tools', critic: 'critic', [END]: END })
-    .addEdge('tools', 'agent')
-    .addConditionalEdges('critic', shouldAfterCritic, { agent: 'agent', [END]: END })
+    .addNode('ancient_research', ancientResearchNode)
+    .addNode('science_research', scienceResearchNode)
+    .addNode('evidence_validator', evidenceValidatorNode)
+    .addNode('personal_synthesizer', personalSynthesizerNode)
+    .addEdge(START, 'ancient_research')
+    .addEdge('ancient_research', 'science_research')
+    .addEdge('science_research', 'evidence_validator')
+    .addEdge('evidence_validator', 'personal_synthesizer')
+    .addEdge('personal_synthesizer', END)
     .compile();
 
   let finalState;
