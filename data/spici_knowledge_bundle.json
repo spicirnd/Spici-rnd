@@ -1,0 +1,117 @@
+{
+  "exported_at": "2026-12-16T03:33:16.023Z",
+  "counts": {
+    "ancient": 3,
+    "science": 3,
+    "links": 3
+  },
+  "ancient": [
+    {
+      "id": "YS-1-2",
+      "book": "Patanjali Yoga Sutras",
+      "chapter": 1,
+      "verse": 2,
+      "sanskrit": "योगश्चित्तवृत्तिनिरोधः",
+      "telugu": "మనస్సు యొక్క చంచల వృత్తులను నిరోధించడమే యోగం.",
+      "english": "Yoga is calming the restless fluctuations of the mind.",
+      "topics": [
+        "calm_mind",
+        "focus"
+      ],
+      "license": "Public Domain"
+    },
+    {
+      "id": "YS-1-34",
+      "book": "Patanjali Yoga Sutras",
+      "chapter": 1,
+      "verse": 34,
+      "sanskrit": "प्रच्छर्दनविधारणाभ्यां वा प्राणस्य",
+      "telugu": "శ్వాసను నెమ్మదిగా బయటకు వదలడం మరియు నియంత్రించడం ద్వారా మనస్సు ప్రశాంతమవుతుంది.",
+      "english": "Calmness of mind is also attained by gentle exhalation and regulation of the breath.",
+      "topics": [
+        "pranayama",
+        "slow_breathing",
+        "calm_mind"
+      ],
+      "license": "Public Domain"
+    },
+    {
+      "id": "YS-2-49",
+      "book": "Patanjali Yoga Sutras",
+      "chapter": 2,
+      "verse": 49,
+      "sanskrit": "तस्मिन्सति श्वासप्रश्वासयोर्गतिविच्छेदः प्राणायामः",
+      "telugu": "స్థిరమైన ఆసనంలో కూర్చున్న తర్వాత, ఉచ్ఛ్వాస నిశ్వాసల గతిని నియంత్రించడమే ప్రాణాయామం.",
+      "english": "Pranayama is the deliberate regulation of the flow of inhalation and exhalation once steady posture is established.",
+      "topics": [
+        "pranayama",
+        "breath_regulation"
+      ],
+      "license": "Public Domain"
+    }
+  ],
+  "science": [
+    {
+      "id": "SCI-001",
+      "title": "How Breath-Control Can Change Your Life: A Systematic Review on Psycho-Physiological Correlates of Slow Breathing",
+      "year": 2018,
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC6137615/",
+      "finding": "Review of slow breathing (10 breaths per minute or slower) found links to higher heart rate variability (HRV), increased EEG alpha brainwave power, and improved relaxation or lower anxiety across multiple studies.",
+      "proof_level": "Moderate-High (Systematic Review)",
+      "topics": [
+        "slow_breathing",
+        "hrv",
+        "calm_mind"
+      ],
+      "license": "Open Access (PMC)"
+    },
+    {
+      "id": "SCI-002",
+      "title": "Effects of Slow Breathing Exercises on Cardiac Autonomic Functions in Anxiety Disorder Patients",
+      "year": 2024,
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11559497/",
+      "finding": "Eight weeks of slow pranayama and savasana significantly improved cardiac vagal tone (HRV and baroreflex sensitivity) and lowered sympathetic stress reactivity compared with controls.",
+      "proof_level": "High (Controlled Trial)",
+      "topics": [
+        "pranayama",
+        "slow_breathing",
+        "stress_reduction"
+      ],
+      "license": "Open Access (PMC)"
+    },
+    {
+      "id": "SCI-003",
+      "title": "Effectiveness of pranayama for mental disorders: a systematic review",
+      "year": 2025,
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12392162/",
+      "finding": "Review of 7 clinical trials found small-to-medium short-term symptom improvements from pranayama versus passive controls, noted slow breathing is safer than fast breathing techniques, and found no significant effect on depression.",
+      "proof_level": "Moderate (Systematic Review of RCTs)",
+      "topics": [
+        "pranayama",
+        "mental_health",
+        "safety"
+      ],
+      "license": "Open Access (PMC)"
+    }
+  ],
+  "links": [
+    {
+      "ancient_id": "YS-1-34",
+      "science_id": "SCI-001",
+      "relationship": "Supported Mechanism",
+      "note": "Slowing and regulating exhalation aligns with higher HRV, alpha brainwave activity, and relaxation."
+    },
+    {
+      "ancient_id": "YS-2-49",
+      "science_id": "SCI-002",
+      "relationship": "Supported Clinical Effect",
+      "note": "Structured slow pranayama over 8 weeks improved vagal tone and lowered stress reactivity."
+    },
+    {
+      "ancient_id": "YS-2-49",
+      "science_id": "SCI-003",
+      "relationship": "Nuanced Evidence",
+      "note": "Short-term stress/anxiety benefits are supported for slow breathing, while fast breathing carries higher side-effect risks and depression benefits are not established."
+    }
+  ]
+}

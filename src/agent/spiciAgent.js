@@ -27,6 +27,7 @@ const providerConfig = require('./providerConfig');
 const intentRouter = require('./intentRouter');
 const evidenceEngine = require('./evidenceEngine');
 const documentStore = require('./documentStore');
+const { getSpiciLibraryContext } = require('./spiciLibrary');
 
 const MODEL_CATALOG = [
   { id: 'lite', label: 'Flash Lite', badge: 'Fast' },
@@ -2364,6 +2365,10 @@ async function runSpiciAgent({
 
   const routerNode = async () => {
     const recentHist = normalizeConversationHistory(baseHistory).slice(-2);
+    const spiciLibContext = getSpiciLibraryContext(queryText);
+    const spiciLibBlock = spiciLibContext
+      ? `${spiciLibContext}\n\nWhen answering Spirituality & Science questions, ground your reply in these verified SPICI Library records, cite exact [ID]s and URLs, and clearly separate supported science from unproven claims.`
+      : '';
     const sysPrompt = [
       buildSystemPrompt({
         user,
@@ -2379,7 +2384,8 @@ async function runSpiciAgent({
         teamMode,
         voiceMode
       }),
-      extraModulesBlock
+      extraModulesBlock,
+      spiciLibBlock
     ].filter(Boolean).join('\n\n');
     const initialMsgs = [new SystemMessage(sysPrompt)];
     for (const h of recentHist) {
