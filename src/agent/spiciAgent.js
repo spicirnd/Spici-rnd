@@ -2668,7 +2668,7 @@ async function runSpiciAgent({
       body: JSON.stringify({
         model: modelName,
         messages,
-        max_tokens: 1500,
+        max_tokens: 2500,
         temperature: 0.3
       }),
       signal: AbortSignal.timeout(60000)
@@ -2681,7 +2681,9 @@ async function runSpiciAgent({
     }
 
     const data = await res.json();
-    let content = String(data?.choices?.[0]?.message?.content || '').trim();
+    let content = String(data?.choices?.[0]?.message?.content || '')
+      .replace(/<think>[\s\S]*?<\/think>/gi, '')
+      .trim();
     if (!content) {
       throw new Error('FreeLLMAPI returned empty response.');
     }
