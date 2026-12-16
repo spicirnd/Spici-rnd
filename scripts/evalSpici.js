@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Evaluation script for Spici AI 4-node LangGraph workflow.
  * Usage: node scripts/evalSpici.js
  */
@@ -79,3 +79,4 @@ async function main() {
 }
 
 main();
+

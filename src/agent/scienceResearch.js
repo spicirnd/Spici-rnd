@@ -3,6 +3,36 @@
  * Uses native Node 20 fetch (zero external packages) with a 15-minute in-memory Map cache.
  */
 
+const STRIP_TERMS = [
+  'yoga sutras',
+  'nasadiya',
+  'sukta',
+  'rigveda',
+  'vedas',
+  'upanishads',
+  'patanjali',
+  'sankhya',
+  'gita',
+  'what',
+  'does',
+  'say',
+  'before',
+  'compare',
+  'versus'
+];
+
+function cleanScienceQuery(rawQuery) {
+  const raw = String(rawQuery || '').trim();
+  if (!raw) return '';
+  let cleaned = raw;
+  for (const term of STRIP_TERMS) {
+    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    cleaned = cleaned.replace(new RegExp(`\\b${escaped}\\b`, 'gi'), ' ');
+  }
+  cleaned = cleaned.replace(/[?!.,;:]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return cleaned || raw;
+}
+
 const CACHE_TTL_MS = 15 * 60 * 1000;
 const scienceCache = new Map();
 
@@ -47,14 +77,13 @@ async function fetchOpenAlex(query, limit) {
             .filter(Boolean)
             .join(', ')
         : '';
-      const isJournal = w.type === 'journal' || w.type === 'article' || w.primary_location?.source?.type === 'journal';
-      const peerReviewed = w.type === 'journal' || isJournal;
+      const peerReviewed = w.primary_location?.source?.type === 'journal';
       return {
         title: String(w.title || 'Untitled').trim(),
         authors: authors || 'Unknown',
         year: w.publication_year || null,
         source: w.primary_location?.source?.display_name || 'OpenAlex',
-        peer_reviewed: Boolean(peerReviewed),
+        peer_reviewed: peerReviewed,
         evidence_tag: peerReviewed ? 'peer-reviewed' : 'scholarly-work',
         cited_by_count: Number(w.cited_by_count || 0),
         url: w.doi ? `https://doi.org/${String(w.doi).replace(/^https?:\/\/doi\.org\//i, '')}` : (w.id || ''),
@@ -105,7 +134,7 @@ async function fetchArxiv(query) {
 }
 
 async function searchLiveScience(query, limit = 3) {
-  const cleanQuery = String(query || '').trim();
+  const cleanQuery = cleanScienceQuery(query);
   if (!cleanQuery) return [];
 
   const cacheKey = `${cleanQuery.toLowerCase()}::${limit}`;
@@ -139,6 +168,7 @@ function formatScienceContext(papers) {
 }
 
 module.exports = {
+  cleanScienceQuery,
   searchLiveScience,
   formatScienceContext
 };

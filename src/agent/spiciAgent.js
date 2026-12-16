@@ -2021,6 +2021,7 @@ async function runSpiciAgent({
   const apiKey = geminiKeys[0] || '';
   const hasAnyLiveProvider = Boolean(
     apiKey ||
+    cleanEnvKey(process.env.FREELLMAPI_API_KEY) ||
     cleanEnvKey(process.env.GROQ_API_KEY) ||
     cleanEnvKey(process.env.OPENROUTER_API_KEY) ||
     cleanEnvKey(process.env.OPENAI_API_KEY)
@@ -2380,6 +2381,10 @@ async function runSpiciAgent({
       reducer: (_, y) => y,
       default: () => ''
     }),
+    scienceSources: Annotation({
+      reducer: (_, y) => y,
+      default: () => []
+    }),
     validationNotes: Annotation({
       reducer: (_, y) => y,
       default: () => ''
@@ -2567,15 +2572,19 @@ async function runSpiciAgent({
   };
 
   const scienceResearchNode = async () => {
-    const libCtx = getSpiciLibraryContext(queryText);
     const livePapers = await searchLiveScience(queryText, 3);
     const liveFormatted = formatScienceContext(livePapers);
-    const combined = [
-      libCtx ? `Local SPICI Science Notes:\n${libCtx}` : '',
-      `Live Scientific Literature (OpenAlex & arXiv):\n${liveFormatted}`
-    ].filter(Boolean).join('\n\n');
+    const scienceSources = livePapers
+      .map((p) => {
+        const title = String(p?.title || '').trim();
+        const url = String(p?.url || '').trim();
+        if (title && url) return `${title} (${url})`;
+        return url || title;
+      })
+      .filter(Boolean);
     return {
-      scienceContext: combined,
+      scienceContext: `Live Scientific Literature (OpenAlex & arXiv):\n${liveFormatted}`,
+      scienceSources,
       steps: [{ node: 'science_research', status: 'done' }]
     };
   };
@@ -2600,9 +2609,12 @@ async function runSpiciAgent({
 
   const personalSynthesizerNode = async (graphState) => {
     const profile = loadPersonalProfile();
+    const profileLanguages = Array.isArray(profile?.communication_style?.languages)
+      ? profile.communication_style.languages.join(', ')
+      : 'English, Telugu when asked';
     const profileBlock = profile
-      ? `Personal Profile (${profile.owner || 'Vanam Shiva Kumar'}):\n- Thinking Pattern: ${(profile.thinking_pattern || []).join('; ')}\n- Tone: ${profile.communication_style?.tone || 'calm, beginner-friendly yet rigorous'}\n- Guardrails: ${(profile.guardrails || []).join('; ')}`
-      : 'Guardrails: Never claim an ancient verse proves a modern scientific theory. Never invent unstated personal opinions. Label proven science vs. theory vs. philosophical interpretation.';
+      ? `Personal Profile (${profile.owner || 'Vanam Shiva Kumar'}):\n- Thinking Pattern: ${(profile.thinking_pattern || []).join('; ')}\n- Tone: ${profile.communication_style?.tone || 'calm, beginner-friendly yet rigorous'}\n- Languages: ${profileLanguages}\n- Guardrails: ${(profile.guardrails || []).join('; ')}`
+      : `Languages: ${profileLanguages}\nGuardrails: Never claim an ancient verse proves a modern scientific theory. Never invent unstated personal opinions. Label proven science vs. theory vs. philosophical interpretation.`;
 
     const synthPrompt = [
       buildSystemPrompt({
@@ -2620,43 +2632,75 @@ async function runSpiciAgent({
         voiceMode
       }),
       profileBlock,
-      'You MUST structure your response with these 4 exact markdown headings:',
+      'You MUST structure your response with these exact sections:',
+      'Direct Answer',
       '## Ancient Insight',
       '## Modern Science',
       '## Critical Validation',
       '## References',
-      'Cite exact verse numbers/editions and paper years/URLs from the retrieved context below. Follow all guardrails strictly.',
+      'Cite exact verse numbers/editions and paper years/URLs from the retrieved context below. Follow all guardrails strictly:',
+      '- Always copy the exact `https://...` paper URLs and verse citations from the retrieved context into `## References`.',
+      '- If the user asks whether ancient texts proved modern technology/inventions, explicitly state "No — ancient texts do not scientifically prove modern technology" in both Direct Answer and Critical Validation.',
+      '- If the user asks for "my personal opinion" on a topic not explicitly present in `spici_personal_profile.json`, explicitly state "Your personal profile does not state a personal opinion on this topic, so I will not fabricate one."',
       `\n[Ancient Research]\n${graphState.ancientContext || 'None'}`,
       `\n[Science Research]\n${graphState.scienceContext || 'None'}`,
       `\n[Evidence Validator]\n${graphState.validationNotes || 'None'}`
     ].join('\n\n');
 
     const recentHist = normalizeConversationHistory(baseHistory).slice(-2);
-    const msgList = [
-      new SystemMessage(synthPrompt),
-      ...recentHist.map((h) => (h.role === 'user' ? new HumanMessage(h.text) : new AIMessage(h.text))),
-      new HumanMessage(queryText)
+    const baseUrl = (process.env.FREELLMAPI_BASE_URL || 'http://127.0.0.1:31415/v1').replace(/\/$/, '');
+    const modelName = process.env.FREELLMAPI_MODEL || 'auto';
+    const messages = [
+      { role: 'system', content: synthPrompt },
+      ...recentHist.map((h) => ({
+        role: h.role === 'user' ? 'user' : 'assistant',
+        content: h.text
+      })),
+      { role: 'user', content: queryText }
     ];
 
-    let lastErr = null;
-    for (const modelName of modelOrder) {
-      try {
-        const llm = new ChatGoogleGenerativeAI({
-          apiKey,
-          model: modelName,
-          temperature: 0.3
-        });
-        const aiMsg = await llm.invoke(msgList);
-        return {
-          messages: [aiMsg],
-          modelUsed: modelName,
-          steps: [{ node: 'personal_synthesizer', status: 'done' }]
-        };
-      } catch (e) {
-        lastErr = e;
+    const res = await fetch(`${baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${process.env.FREELLMAPI_API_KEY || ''}`
+      },
+      body: JSON.stringify({
+        model: modelName,
+        messages,
+        max_tokens: 1500,
+        temperature: 0.3
+      }),
+      signal: AbortSignal.timeout(60000)
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      console.error('[FreeLLMAPI error]', res.status, errText);
+      throw new Error(`FreeLLMAPI HTTP ${res.status}: ${errText || res.statusText}`);
+    }
+
+    const data = await res.json();
+    let content = String(data?.choices?.[0]?.message?.content || '').trim();
+    if (!content) {
+      throw new Error('FreeLLMAPI returned empty response.');
+    }
+
+    const scienceSources = Array.isArray(graphState.scienceSources) ? graphState.scienceSources : [];
+    if (!/https?:\/\//i.test(content) && scienceSources.length > 0) {
+      const refLines = scienceSources.map((s) => `- ${s}`).join('\n');
+      if (/##\s*References/i.test(content)) {
+        content = `${content}\n${refLines}`;
+      } else {
+        content = `${content}\n\n## References\n${refLines}`;
       }
     }
-    throw lastErr || new Error('All models failed in personal_synthesizer.');
+
+    return {
+      messages: [new AIMessage(content)],
+      modelUsed: data?.model || modelName,
+      steps: [{ node: 'personal_synthesizer', status: 'done' }]
+    };
   };
 
   const graph = new StateGraph(AgentState)
@@ -2673,8 +2717,8 @@ async function runSpiciAgent({
 
   let finalState;
   try {
-    if (!apiKey) {
-      const noGeminiErr = new Error('No GEMINI_API_KEY configured.');
+    if (!apiKey && !process.env.FREELLMAPI_API_KEY && !process.env.FREELLMAPI_BASE_URL) {
+      const noGeminiErr = new Error('No LLM API key or FreeLLMAPI base URL configured.');
       noGeminiErr.errorReason = '';
       throw noGeminiErr;
     }
@@ -2886,6 +2930,7 @@ function classifyPostRealmAndTopic(queryText = '', replyText = '') {
     onToken(replyText);
   }
   const publicModelLabel = usedFallback ? 'Offline Vault' : toPublicModelTier(finalState.modelUsed);
+  const retrievedSources = Array.isArray(finalState?.scienceSources) ? finalState.scienceSources : [];
   const savedSession = await persistTurnToSession({
     user,
     sessionId,
@@ -2894,7 +2939,7 @@ function classifyPostRealmAndTopic(queryText = '', replyText = '') {
     queryText: rawQueryText,
     media,
     replyText,
-    sources: [],
+    sources: retrievedSources,
     steps: finalState.steps || [],
     actionsTaken: contextOut.actionsTaken,
     documents: contextOut.documents,
@@ -2906,7 +2951,7 @@ function classifyPostRealmAndTopic(queryText = '', replyText = '') {
 
   return {
     reply: replyText,
-    sources: [],
+    sources: retrievedSources,
     suggestedRealm,
     suggestedTopic,
     steps: finalState.steps || [],
