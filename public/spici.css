@@ -51,10 +51,17 @@
 
     * { box-sizing: border-box; }
     html {
+      width: 100%;
+      min-height: 100vh;
+      min-height: 100dvh;
       scroll-behavior: smooth;
       overflow-x: hidden;
+      box-sizing: border-box;
     }
     body {
+      width: 100%;
+      min-height: 100vh;
+      min-height: 100dvh;
       font-family: var(--font-main);
       font-size: 16px;
       line-height: 1.6;
@@ -1451,7 +1458,61 @@
       color: #0F172A !important;
     }
 
+    /* Root App Shell Viewport Filling */
+    #app-shell {
+      width: 100%;
+      min-height: 100vh;
+      min-height: 100dvh;
+      box-sizing: border-box;
+      overflow-x: hidden;
+    }
+
     @media (max-width: 767px) {
+      .spici-fluid-shell,
+      #app-shell {
+        max-width: 100% !important;
+        width: 100% !important;
+        padding-left: 6px !important;
+        padding-right: 6px !important;
+        padding-top: env(safe-area-inset-top) !important;
+        padding-bottom: calc(env(safe-area-inset-bottom) + 74px) !important;
+      }
+
+      #app-view-bot {
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      #app-view-bot .grok-shell {
+        margin: 0 !important;
+        border-radius: 0 !important;
+        border-left: 0 !important;
+        border-right: 0 !important;
+        height: 100vh !important;
+        height: 100dvh !important;
+        min-height: 100dvh !important;
+        display: flex;
+        flex-direction: column;
+      }
+
+      #app-view-messages {
+        margin: 0 !important;
+        padding: 0 !important;
+        height: calc(100vh - 68px - env(safe-area-inset-bottom)) !important;
+        height: calc(100dvh - 68px - env(safe-area-inset-bottom)) !important;
+        min-height: calc(100dvh - 68px - env(safe-area-inset-bottom)) !important;
+        display: flex;
+        flex-direction: column;
+      }
+      #app-view-messages .messages-shell {
+        margin: 0 !important;
+        border-radius: 0 !important;
+        border-left: 0 !important;
+        border-right: 0 !important;
+        flex: 1 1 auto;
+        height: 100% !important;
+        min-height: 0 !important;
+      }
+
       .spici-profile-stats {
         gap: 6px;
       }
@@ -1464,6 +1525,38 @@
       }
       .spici-profile-qa-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (min-width: 768px) {
+      #app-shell,
+      .spici-fluid-shell {
+        max-width: 100% !important;
+        width: 100% !important;
+      }
+      #app-view-feed,
+      #app-view-search {
+        width: 100%;
+        max-width: clamp(640px, 72vw, 1120px);
+        margin-left: auto;
+        margin-right: auto;
+      }
+      #app-view-messages,
+      #app-view-messages .messages-shell {
+        width: 100%;
+        height: 100vh;
+        height: 100dvh;
+        min-height: 100dvh;
+      }
+      #app-view-bot .grok-shell {
+        width: 100%;
+        height: 100vh;
+        height: 100dvh;
+        min-height: 100dvh;
+      }
+      .spici-profile-qa-grid {
+        grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)) !important;
+        gap: 16px !important;
       }
     }
 

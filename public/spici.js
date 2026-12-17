@@ -3566,28 +3566,34 @@
                 ? profileFeedSeq.length ? `
                     <div class="spici-profile-qa-grid grid grid-cols-2 md:grid-cols-3 gap-2 md:gap-1.5">
                       ${profileFeedSeq.map(({ post: p, repostedByUsername }) => `
-                        <div class="group relative aspect-square overflow-hidden rounded-xl border ${p.pinned && !repostedByUsername ? 'border-amber-400/60' : 'border-white/10'} bg-[#080D1C]">
-                          <button type="button" data-open-profile-post="${esc(p.id)}" data-profile-uid="${esc(profileUser.id)}" data-profile-list="posts" class="block h-full w-full text-left">
+                        <div class="group flex flex-col overflow-hidden rounded-xl border ${p.pinned && !repostedByUsername ? 'border-amber-400/60' : 'border-white/10'} bg-[#080D1C]">
+                          ${(repostedByUsername || (p.pinned && !repostedByUsername)) ? `
+                            <div class="flex items-center justify-between gap-1.5 px-2.5 pt-2 pb-1">
+                              ${repostedByUsername ? `<span class="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/90 px-1.5 py-0.5 text-[9px] font-bold text-slate-950"><i data-lucide="repeat-2" class="h-2.5 w-2.5"></i>Repost</span>` : '<span></span>'}
+                              ${p.pinned && !repostedByUsername ? `
+                                <span class="inline-flex items-center gap-0.5 rounded-full bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-300" title="Pinned">
+                                  <svg viewBox="0 0 24 24" class="h-2.5 w-2.5 fill-current" aria-hidden="true"><path d="M16 3a1 1 0 0 1 .7.29l4 4a1 1 0 0 1-.45 1.67l-3.47.87-3.44 3.44.52 3.12a1 1 0 0 1-.29.88l-.7.71a1 1 0 0 1-1.42 0L8.5 15.03l-4.24 4.24a1 1 0 0 1-1.42-1.42L7.08 13.6l-2.95-2.95a1 1 0 0 1 0-1.42l.71-.7a1 1 0 0 1 .88-.29l3.12.52 3.44-3.44.87-3.47A1 1 0 0 1 14 1.15l.08-.02A1 1 0 0 1 16 3Z"/></svg>
+                                  <span>Pinned</span>
+                                </span>
+                              ` : ''}
+                            </div>
+                          ` : ''}
+                          <button type="button" data-open-profile-post="${esc(p.id)}" data-profile-uid="${esc(profileUser.id)}" data-profile-list="posts" class="flex flex-1 flex-col justify-between w-full text-left">
                             ${p.image
                               ? (isVideoMediaUrl(p.image)
-                                  ? `<video src="${esc(p.image)}" muted playsinline preload="metadata" class="h-full w-full bg-black object-cover"></video>`
-                                  : `<img src="${esc(p.image)}" alt="Q&amp;A" class="h-full w-full object-cover transition group-hover:scale-105" />`)
+                                  ? `<video src="${esc(p.image)}" muted playsinline preload="metadata" class="aspect-video w-full bg-black object-cover"></video>`
+                                  : `<img src="${esc(p.image)}" alt="Q&amp;A" class="aspect-video w-full object-cover transition group-hover:scale-105" />`)
                               : (() => {
                                   const { title, snippet } = extractPostTitleAndSnippet(p.text);
-                                  return `<div class="flex h-full w-full flex-col justify-start gap-1 p-2.5 pb-6 overflow-hidden">
-                                    ${title ? `<p class="spici-qa-card-title text-[11px] leading-snug">${esc(title)}</p>` : ''}
-                                    ${snippet ? `<p class="spici-qa-card-snippet text-[10px] leading-snug">${esc(snippet)}</p>` : ''}
+                                  return `<div class="flex w-full flex-col justify-start gap-1 p-2.5 overflow-hidden">
+                                    ${title ? `<p class="spici-qa-card-title text-[12px] leading-snug">${esc(title)}</p>` : ''}
+                                    ${snippet ? `<p class="spici-qa-card-snippet text-[11px] leading-snug">${esc(snippet)}</p>` : ''}
                                   </div>`;
                                 })()}
-                            <span class="absolute bottom-1.5 left-1.5 rounded-full bg-black/75 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">${esc(p.category)} • ${esc(formatRelativeTime(p, ''))}</span>
+                            <div class="px-2.5 pb-2 pt-1">
+                              <span class="inline-block rounded-full bg-black/65 px-2 py-0.5 text-[9px] font-bold text-amber-300">${esc(p.category)} • ${esc(formatRelativeTime(p, ''))}</span>
+                            </div>
                           </button>
-                          ${repostedByUsername ? `<span class="pointer-events-none absolute left-1.5 top-1.5 inline-flex items-center gap-0.5 rounded-full bg-emerald-500/90 px-1.5 py-0.5 text-[9px] font-bold text-slate-950"><i data-lucide="repeat-2" class="h-2.5 w-2.5"></i>Repost</span>` : ''}
-                          ${p.pinned && !repostedByUsername ? `
-                            <span class="pointer-events-none absolute right-1.5 top-1.5 z-10 inline-flex items-center gap-0.5 rounded-full bg-black/60 px-1.5 py-0.5 text-[9px] font-bold text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)]" title="Pinned">
-                              <svg viewBox="0 0 24 24" class="h-3 w-3 fill-current" aria-hidden="true"><path d="M16 3a1 1 0 0 1 .7.29l4 4a1 1 0 0 1-.45 1.67l-3.47.87-3.44 3.44.52 3.12a1 1 0 0 1-.29.88l-.7.71a1 1 0 0 1-1.42 0L8.5 15.03l-4.24 4.24a1 1 0 0 1-1.42-1.42L7.08 13.6l-2.95-2.95a1 1 0 0 1 0-1.42l.71-.7a1 1 0 0 1 .88-.29l3.12.52 3.44-3.44.87-3.47A1 1 0 0 1 14 1.15l.08-.02A1 1 0 0 1 16 3Z"/></svg>
-                              <span>Pinned</span>
-                            </span>
-                          ` : ''}
                         </div>
                       `).join('')}
                     </div>
