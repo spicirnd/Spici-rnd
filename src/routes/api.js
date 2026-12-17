@@ -770,10 +770,29 @@ router.get('/state', async (req, res) => {
   try {
     const userUuid = (req.session && req.session.userUuid) || null;
     const user = userUuid ? await db.findByUuid(userUuid) : null;
+    const sanitizeAvatar = (u) => {
+      if (!u || typeof u !== 'object') return u;
+      const uid = u.id || u.uuid;
+      if (!uid) return u;
+      const avatarUrlPath = `/api/users/${encodeURIComponent(uid)}/avatar`;
+      let next = u;
+      if (typeof u.avatarUrl === 'string' && u.avatarUrl.startsWith('data:image/')) {
+        next = { ...next, avatarUrl: avatarUrlPath };
+      }
+      if (typeof u.avatar === 'string' && u.avatar.startsWith('data:image/')) {
+        next = { ...next, avatar: avatarUrlPath };
+      }
+      return next;
+    };
+    const snapshot = await db.getFullStateSnapshot(user ? user.uuid : null);
+    if (snapshot && Array.isArray(snapshot.users)) {
+      snapshot.users = snapshot.users.map(sanitizeAvatar);
+    }
+    const clientUser = user ? sanitizeAvatar(db.formatUserForClient(user, true)) : null;
     return res.json({
       success: true,
-      currentUser: user ? db.formatUserForClient(user, true) : null,
-      state: await db.getFullStateSnapshot(user ? user.uuid : null)
+      currentUser: clientUser,
+      state: snapshot
     });
   } catch (err) {
     console.error('State snapshot error:', err);

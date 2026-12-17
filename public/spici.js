@@ -1375,6 +1375,19 @@
         return `${titleHtml}${bodyHtml}${tagsHtml}`;
       }
 
+      function extractPostTitleAndSnippet(text) {
+        const rawLines = String(text || '').replace(/\r\n/g, '\n').split('\n').map((l) => l.trim()).filter(Boolean);
+        if (rawLines.length > 1) {
+          const lastTokens = rawLines[rawLines.length - 1].split(/\s+/).filter(Boolean);
+          if (lastTokens.length && lastTokens.every((tok) => /^#[a-z0-9_-]{2,40}$/i.test(tok))) {
+            rawLines.pop();
+          }
+        }
+        const title = rawLines[0] || '';
+        const snippet = rawLines.length > 1 ? rawLines.slice(1).join(' ') : '';
+        return { title, snippet };
+      }
+
       function copyTextSafe(text) {
         if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
@@ -1441,10 +1454,13 @@
 
       function renderAvatarHTML(u, sizeClass = 'h-9 w-9 text-xs', extraClass = '') {
         const user = u || { name: 'Member', avatarColor: 'from-amber-400 to-cyan-400' };
+        const initials = esc(getInitials(user.name));
+        const colorCls = esc(user.avatarColor || 'from-amber-400 to-cyan-400');
+        const fallbackSpan = `<span class="flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${colorCls} font-bold text-white ${sizeClass} ${extraClass}">${initials}</span>`;
         if (user.avatarUrl) {
-          return `<img src="${esc(user.avatarUrl)}" alt="${esc(user.name)}" class="shrink-0 rounded-full object-cover ${sizeClass} ${extraClass}" />`;
+          return `<img src="${esc(user.avatarUrl)}" alt="${esc(user.name)}" class="shrink-0 rounded-full object-cover ${sizeClass} ${extraClass}" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex';" /><span style="display:none" class="shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${colorCls} font-bold text-white ${sizeClass} ${extraClass}">${initials}</span>`;
         }
-        return `<span class="flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${esc(user.avatarColor || 'from-amber-400 to-cyan-400')} font-bold text-white ${sizeClass} ${extraClass}">${esc(getInitials(user.name))}</span>`;
+        return fallbackSpan;
       }
 
       const VERIFIED_BADGE_SVG = '<svg class="inline-block shrink-0 align-middle" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-label="Verified" role="img"><title>Verified</title><defs><clipPath id="spici-vb-l"><rect x="0" y="0" width="12" height="24"/></clipPath><clipPath id="spici-vb-r"><rect x="12" y="0" width="12" height="24"/></clipPath></defs><path d="M12 1.8 C13.5 1.8 14.5 3.1 15.8 3.6 C17.1 4.1 18.7 3.7 19.7 4.7 C20.7 5.7 20.3 7.3 20.8 8.6 C21.3 9.9 22.6 10.9 22.6 12 C22.6 13.1 21.3 14.1 20.8 15.4 C20.3 16.7 20.7 18.3 19.7 19.3 C18.7 20.3 17.1 19.9 15.8 20.4 C14.5 20.9 13.5 22.2 12 22.2 C10.5 22.2 9.5 20.9 8.2 20.4 C6.9 19.9 5.3 20.3 4.3 19.3 C3.3 18.3 3.7 16.7 3.2 15.4 C2.7 14.1 1.4 13.1 1.4 12 C1.4 10.9 2.7 9.9 3.2 8.6 C3.7 7.3 3.3 5.7 4.3 4.7 C5.3 3.7 6.9 4.1 8.2 3.6 C9.5 3.1 10.5 1.8 12 1.8 Z" fill="#57C7F8" clip-path="url(#spici-vb-l)"/><path d="M12 1.8 C13.5 1.8 14.5 3.1 15.8 3.6 C17.1 4.1 18.7 3.7 19.7 4.7 C20.7 5.7 20.3 7.3 20.8 8.6 C21.3 9.9 22.6 10.9 22.6 12 C22.6 13.1 21.3 14.1 20.8 15.4 C20.3 16.7 20.7 18.3 19.7 19.3 C18.7 20.3 17.1 19.9 15.8 20.4 C14.5 20.9 13.5 22.2 12 22.2 C10.5 22.2 9.5 20.9 8.2 20.4 C6.9 19.9 5.3 20.3 4.3 19.3 C3.3 18.3 3.7 16.7 3.2 15.4 C2.7 14.1 1.4 13.1 1.4 12 C1.4 10.9 2.7 9.9 3.2 8.6 C3.7 7.3 3.3 5.7 4.3 4.7 C5.3 3.7 6.9 4.1 8.2 3.6 C9.5 3.1 10.5 1.8 12 1.8 Z" fill="#3E92FF" clip-path="url(#spici-vb-r)"/><path d="M8.5 12.4l2.3 2.3 4.8-5.1" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -2431,15 +2447,22 @@
             </div>
 
             <div class="px-4 pb-3 space-y-2">
-              <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
-                ${post.pinned ? `<span class="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2 py-0.5 font-bold text-amber-300"><i data-lucide="pin" class="h-2.5 w-2.5"></i>Pinned</span>` : ''}
-                <span class="rounded-full px-2.5 py-0.5 font-bold ${badgeTone}">${esc(post.category)}</span>
-                <span class="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-slate-300">${esc(post.mood)}</span>
-                ${post.sourceUrl ? `<a href="${esc(post.sourceUrl)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-400/10 px-2.5 py-0.5 font-bold text-emerald-300 hover:underline">🔗 Source Attached</a>` : ''}
-                ${post.plainSummary ? `<button type="button" data-toggle-summary="${esc(post.id)}" class="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-2 py-0.5 font-semibold text-cyan-300">Plain-English Summary</button>` : ''}
-              </div>
-              <div class="spici-post-content">${formatPostContentNotepad(post.text, post)}</div>
-              ${post.plainSummary ? `<div id="summary-box-${esc(post.id)}" class="hidden rounded-xl border border-cyan-400/25 bg-cyan-400/10 p-2.5 text-xs text-slate-200"><strong class="text-cyan-300">Plain-English:</strong> ${esc(post.plainSummary)}</div>` : ''}
+              ${(() => {
+                const summaryText = String(post.plainSummary || '').trim();
+                const postFirstLine = (String(post.text || '').split(/\r?\n/).find((l) => l.trim().length > 0) || '').trim();
+                const showPlainSummary = Boolean(summaryText && summaryText !== postFirstLine);
+                return `
+                  <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+                    ${post.pinned ? `<span class="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2 py-0.5 font-bold text-amber-300"><i data-lucide="pin" class="h-2.5 w-2.5"></i>Pinned</span>` : ''}
+                    <span class="rounded-full px-2.5 py-0.5 font-bold ${badgeTone}">${esc(post.category)}</span>
+                    <span class="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-slate-300">${esc(post.mood)}</span>
+                    ${post.sourceUrl ? `<a href="${esc(post.sourceUrl)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-400/10 px-2.5 py-0.5 font-bold text-emerald-300 hover:underline">🔗 Source Attached</a>` : ''}
+                    ${showPlainSummary ? `<button type="button" data-toggle-summary="${esc(post.id)}" class="spici-chip-sm spici-summary-pill rounded-full border border-cyan-400/30 bg-cyan-400/10 font-semibold text-cyan-300">Plain-English Summary</button>` : ''}
+                  </div>
+                  <div class="spici-post-content">${formatPostContentNotepad(post.text, post)}</div>
+                  ${showPlainSummary ? `<div id="summary-box-${esc(post.id)}" class="hidden rounded-xl border border-cyan-400/25 bg-cyan-400/10 p-2.5 text-xs text-slate-200"><strong class="text-cyan-300">Plain-English:</strong> ${esc(post.plainSummary)}</div>` : ''}
+                `;
+              })()}
             </div>
 
             ${post.image
@@ -2925,23 +2948,30 @@
             `;
           }
           const totalLikes = item.reactions && Array.isArray(item.reactions.resonates) ? item.reactions.resonates.length : 0;
+          const totalComments = Array.isArray(item.comments)
+            ? item.comments.reduce((acc, c) => acc + 1 + (Array.isArray(c && c.replies) ? c.replies.length : 0), 0)
+            : 0;
+          const { title, snippet } = extractPostTitleAndSnippet(item.text);
+          const catText = String(item.category || 'Spirituality');
+          const catTone = catText.toLowerCase().includes('spirit')
+            ? 'bg-amber-400/15 text-amber-300'
+            : 'bg-cyan-400/15 text-cyan-300';
           return `
-            <button type="button" data-open-post="${esc(item.id)}" class="surface group flex flex-col overflow-hidden rounded-2xl text-left transition hover:border-cyan-300/50">
-              <div class="relative aspect-[4/5] w-full overflow-hidden">
-                ${item.image
-                  ? (isVideoMediaUrl(item.image)
-                      ? `<video src="${esc(item.image)}" muted playsinline preload="metadata" class="h-full w-full bg-black object-cover transition duration-300 group-hover:scale-105"></video>`
-                      : `<img src="${esc(item.image)}" loading="lazy" alt="Post visual" class="h-full w-full object-cover transition duration-300 group-hover:scale-105" />`)
-                  : `<div class="flex h-full w-full items-center justify-center bg-[#080D1C] p-3 text-center text-[11px] leading-relaxed italic text-slate-200">"${esc((item.text || '').slice(0, 110))}${(item.text || '').length > 110 ? '…' : ''}"</div>`}
-                <span class="spici-media-badge absolute right-2 top-2 rounded-full px-2 py-0.5 text-[10px] font-bold backdrop-blur">Post</span>
-              </div>
-              <div class="p-2.5 space-y-1">
-                <div class="flex items-center justify-between gap-1 text-[10px]">
-                  <span class="truncate font-bold text-cyan-300">${esc(item.category || 'Spirituality')}${relTime ? ` • ${esc(relTime)}` : ''}</span>
-                  <span class="shrink-0 text-slate-400">♥ ${totalLikes}</span>
+            <button type="button" data-open-post="${esc(item.id)}" class="spici-qa-card group">
+              <div class="space-y-2 min-w-0">
+                <div class="flex items-center justify-between gap-2 text-[11px]">
+                  <span class="rounded-full px-2.5 py-0.5 font-semibold ${catTone}">${esc(catText)}</span>
+                  ${relTime ? `<span class="shrink-0 text-slate-400">${esc(relTime)}</span>` : ''}
                 </div>
-                <p class="truncate text-xs text-slate-200">${esc(item.text || '')}</p>
-                <p class="truncate text-[10px] text-slate-400">@${esc(author.username)}</p>
+                ${title ? `<h3 class="spici-qa-card-title">${esc(title)}</h3>` : ''}
+                ${snippet ? `<p class="spici-qa-card-snippet">${esc(snippet)}</p>` : ''}
+              </div>
+              <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/60 dark:border-white/[0.06] text-[11px] text-slate-400">
+                <span class="truncate font-medium">@${esc(author.username)}</span>
+                <span class="flex items-center gap-3 shrink-0">
+                  <span>♥ ${totalLikes}</span>
+                  <span>💬 ${totalComments}</span>
+                </span>
               </div>
             </button>
           `;
@@ -3363,14 +3393,14 @@
       function renderDashboard() {
         const box = document.getElementById('dashboard-content');
         const me = getCurrentUser();
-        if (!me) {
+        const viewed = state.viewingProfileId ? getUserById(state.viewingProfileId) : null;
+        if (state.viewingProfileId && !viewed) state.viewingProfileId = null;
+        if (!me && !viewed) {
           box.innerHTML = `<div class="surface rounded-3xl p-8 text-center space-y-3"><h2 class="font-display text-xl font-bold text-white">Your Profile</h2><p class="text-xs text-slate-400">Log in to view your posts, followers, reels, and saved insights.</p><button type="button" data-web-page="signin" class="rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-5 py-2 text-xs font-bold text-slate-950">Login / Register</button></div>`;
           return;
         }
-        const viewed = state.viewingProfileId ? getUserById(state.viewingProfileId) : null;
-        if (state.viewingProfileId && !viewed) state.viewingProfileId = null;
         const profileUser = viewed || me;
-        const isOwnProfile = profileUser.id === me.id;
+        const isOwnProfile = Boolean(me && profileUser.id === me.id);
         if (!isOwnProfile && (state.dashboardTab === 'drafts' || state.dashboardTab === 'saved' || state.dashboardTab === 'archived')) {
           state.dashboardTab = 'posts';
         }
@@ -3397,8 +3427,8 @@
         );
         const myDrafts = isOwnProfile ? state.drafts.filter((d) => d.authorId === me.id) : [];
         const pendingFollowBacks = isOwnProfile ? me.followers.filter((fid) => !me.following.includes(fid)) : [];
-        const followStatus = isOwnProfile ? 'self' : getFollowStatus(profileUser.id);
-        const mutualFollowers = !isOwnProfile ? profileUser.followers.filter((fid) => me.following.includes(fid)) : [];
+        const followStatus = isOwnProfile ? 'self' : (me ? getFollowStatus(profileUser.id) : 'follow');
+        const mutualFollowers = (!isOwnProfile && me) ? profileUser.followers.filter((fid) => me.following.includes(fid)) : [];
         const spiritPostsCount = profilePosts.filter((p) => String(p.category).toLowerCase().includes('spirit')).length;
         const spiritReelsCount = profileReels.filter((r) => String(r.realm).toLowerCase().includes('spirit')).length;
         const spiritCount = spiritPostsCount + spiritReelsCount;
@@ -3542,7 +3572,13 @@
                               ? (isVideoMediaUrl(p.image)
                                   ? `<video src="${esc(p.image)}" muted playsinline preload="metadata" class="h-full w-full bg-black object-cover"></video>`
                                   : `<img src="${esc(p.image)}" alt="Q&amp;A" class="h-full w-full object-cover transition group-hover:scale-105" />`)
-                              : `<div class="flex h-full w-full items-center justify-center p-2.5 text-[11px] leading-snug text-slate-200 line-clamp-4">${esc(p.text)}</div>`}
+                              : (() => {
+                                  const { title, snippet } = extractPostTitleAndSnippet(p.text);
+                                  return `<div class="flex h-full w-full flex-col justify-start gap-1 p-2.5 pb-6 overflow-hidden">
+                                    ${title ? `<p class="spici-qa-card-title text-[11px] leading-snug">${esc(title)}</p>` : ''}
+                                    ${snippet ? `<p class="spici-qa-card-snippet text-[10px] leading-snug">${esc(snippet)}</p>` : ''}
+                                  </div>`;
+                                })()}
                             <span class="absolute bottom-1.5 left-1.5 rounded-full bg-black/75 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">${esc(p.category)} • ${esc(formatRelativeTime(p, ''))}</span>
                           </button>
                           ${repostedByUsername ? `<span class="pointer-events-none absolute left-1.5 top-1.5 inline-flex items-center gap-0.5 rounded-full bg-emerald-500/90 px-1.5 py-0.5 text-[9px] font-bold text-slate-950"><i data-lucide="repeat-2" class="h-2.5 w-2.5"></i>Repost</span>` : ''}
@@ -5774,7 +5810,7 @@
               <button type="button" id="bot-upload-media-btn" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900" title="Attach image or video">
                 <i data-lucide="plus" class="h-4 w-4"></i>
               </button>
-              <input id="bot-prompt-input" type="text" autocomplete="off" aria-autocomplete="none" autocorrect="off" value="${esc(botPromptDraft)}" placeholder="Ask, research Spirituality &amp; Science, or build anything..." class="min-w-0 flex-1 bg-transparent px-1.5 py-1.5 text-base text-slate-900 placeholder-slate-400 focus:outline-none" />
+              <input id="bot-prompt-input" type="text" autocomplete="off" aria-autocomplete="none" autocorrect="off" value="${esc(botPromptDraft)}" placeholder="Ask Spici AI anything..." class="min-w-0 flex-1 bg-transparent px-1.5 py-1.5 text-base text-slate-900 placeholder-slate-400 focus:outline-none" />
               <button type="button" id="bot-voice-btn" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-slate-700 transition hover:bg-slate-200 hover:text-slate-900" title="${isBotListening ? 'Pause &amp; Send' : 'Voice Dictation'}" aria-label="${isBotListening ? 'Pause and send voice dictation' : 'Voice Dictation'}">
                 <i data-lucide="${isBotListening ? 'pause' : 'mic'}" class="h-4 w-4"></i>
               </button>
@@ -5823,6 +5859,16 @@
                   ${activeProj ? `<span class="mb-3 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-[11px] font-semibold text-sky-700">Project: ${esc(activeProj.name)}</span>` : ''}
                   <h2 class="mb-1.5 text-center text-3xl sm:text-4xl font-bold tracking-tight"><span class="dual-text">${state.botTempMode ? 'Incognito Chat' : 'Namaste'}</span></h2>
                   <p class="text-center text-sm font-medium text-slate-500">${state.botTempMode ? 'Chats are temporary and stay private to this session.' : 'You name it, we have it.'}</p>
+                  ${!state.botTempMode ? `
+                    <div class="spici-agent-starter-chips">
+                      ${[
+                        'Meditation & Default Mode Network',
+                        'Observer effect: Physics vs. Advaita',
+                        'Gita & Stoicism for handling stress',
+                        'Can AI ever be conscious?'
+                      ].map((prompt) => `<button type="button" data-bot-starter="${esc(prompt)}" class="spici-chip-sm spici-agent-starter-chip">${esc(prompt)}</button>`).join('')}
+                    </div>
+                  ` : ''}
                 </div>
         ` : `
                 <div id="bot-messages-list" class="max-w-3xl mx-auto w-full flex-1 space-y-4 overflow-y-auto px-4 py-4 min-h-0">
@@ -6587,17 +6633,12 @@
         const u = getUserById(userId);
         if (!u) return;
         const me = getCurrentUser();
-        if (!me) {
-          showToast('Log in to view member profiles.');
-          switchMode('website', 'signin');
-          return;
-        }
         closeModal('notifications-modal');
         closeModal('post-modal');
         closeModal('member-profile-modal');
         closeModal('follow-list-modal');
         closeModal('reel-comments-modal');
-        state.viewingProfileId = (u.id === me.id) ? null : u.id;
+        state.viewingProfileId = (me && u.id === me.id) ? null : u.id;
         state.mode = 'app';
         state.appViewState = 'workspace';
         state.appTab = 'dashboard';
@@ -7600,6 +7641,22 @@
 
         const openBlogBtn = t.closest('[data-open-blog]');
         if (openBlogBtn) { openBlogModal(openBlogBtn.dataset.openBlog); return; }
+
+        const botStarterBtn = t.closest('[data-bot-starter]');
+        if (botStarterBtn) {
+          const starterText = botStarterBtn.dataset.botStarter || '';
+          const inp = document.getElementById('bot-prompt-input');
+          const form = document.getElementById('bot-chat-form');
+          if (inp && starterText) {
+            botPromptDraft = starterText;
+            inp.value = starterText;
+            if (form) {
+              if (typeof form.requestSubmit === 'function') form.requestSubmit();
+              else form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+            }
+          }
+          return;
+        }
 
         const openMemberBtn = t.closest('[data-open-member]');
         if (openMemberBtn) { closeAllAppModals(); openMemberProfile(openMemberBtn.dataset.openMember); return; }

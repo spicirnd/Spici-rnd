@@ -824,7 +824,17 @@
       opacity: 0.45 !important;
     }
 
-    /* Grok / Gemini-style Bottom Snackbar Toast */
+    /* Grok / Gemini-style Snackbar Toast */
+    #toast-container {
+      bottom: 84px;
+      top: auto;
+    }
+    @media (min-width: 768px) {
+      #toast-container {
+        top: 18px;
+        bottom: auto;
+      }
+    }
     @keyframes spiciToastSlideUp {
       from { opacity: 0; transform: translateY(10px) scale(0.98); }
       to { opacity: 1; transform: translateY(0) scale(1); }
@@ -1093,10 +1103,30 @@
 
       #app-view-feed .surface,
       #app-view-ask .surface,
-      #page-signin .surface,
-      .spici-install-banner {
+      #page-signin .surface {
         border-radius: 14px !important;
         padding: 16px !important;
+      }
+
+      .spici-install-banner {
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        gap: 8px !important;
+        border-radius: 14px !important;
+        padding: 8px 12px !important;
+      }
+
+      .spici-install-banner .spici-install-sub {
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+      }
+
+      .spici-install-banner .spici-install-trigger {
+        min-height: 32px !important;
+        padding: 4px 12px !important;
+        font-size: 11px !important;
       }
 
       #app-view-feed input,
@@ -1295,6 +1325,98 @@
       background: var(--surface) !important;
       box-shadow: none !important;
       transition: box-shadow 0.25s ease, border-color 0.25s ease;
+    }
+
+    /* Compact Plain-English Summary Pill */
+    .spici-summary-pill {
+      font-size: 0.72rem !important;
+      padding: 3px 10px !important;
+      min-height: auto !important;
+      line-height: 1.25 !important;
+    }
+
+    /* Editorial Search Q&A Cards & Profile Text Cards */
+    .spici-search-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+    @media (min-width: 768px) {
+      .spici-search-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+      }
+    }
+
+    .spici-qa-card {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 16px;
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      text-align: left;
+      transition: border-color 0.2s ease, transform 0.15s ease;
+      word-break: normal;
+      overflow-wrap: break-word;
+    }
+    .spici-qa-card:hover {
+      border-color: rgba(34, 211, 238, 0.5);
+    }
+
+    .spici-qa-card-title {
+      font-weight: 700;
+      font-size: 0.9375rem;
+      line-height: 1.38;
+      color: #0A0A0A;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    html.dark .spici-qa-card-title {
+      color: #FFFFFF;
+    }
+
+    .spici-qa-card-snippet {
+      font-weight: 400;
+      font-style: normal;
+      font-size: 0.8125rem;
+      line-height: 1.48;
+      color: var(--text-secondary);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    /* Agent Starter Prompt Chips */
+    .spici-agent-starter-chips {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 16px;
+      max-width: 540px;
+    }
+    .spici-agent-starter-chip {
+      font-size: 0.78rem;
+      line-height: 1.3;
+      padding: 7px 13px;
+      min-height: auto !important;
+      border-radius: 9999px;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: rgba(248, 250, 252, 0.92);
+      color: #0f172a;
+      font-weight: 500;
+      transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.12s ease;
+    }
+    .spici-agent-starter-chip:hover {
+      border-color: #0284c7;
+      background: #e0f2fe;
+      transform: translateY(-1px);
     }
 
     .spici-seq-highlight {
