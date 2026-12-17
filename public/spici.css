@@ -1132,7 +1132,7 @@
       font-size: 1.1rem;
       font-weight: 700;
       line-height: 1.35;
-      margin: 0 0 7px 0;
+      margin: 0 0 6px 0;
       color: #FFFFFF;
       letter-spacing: -0.015em;
     }
@@ -1162,7 +1162,7 @@
     }
 
     .spici-post-tag-btn {
-      font-size: 0.8rem;
+      font-size: 0.85rem;
       font-weight: 500;
       line-height: 1.4;
       color: var(--muted);

@@ -17,10 +17,12 @@ const FEED_POSTS = [
     mood: 'Curious',
     topic: 'Consciousness',
     text: `Welcome to SPICI!
+
 A community where spirituality meets science.
 Explore consciousness, neuroscience, meditation, philosophy and big questions about life.
 We're here for curious minds, honest discussions and meaningful learning.
 What's one question you've always wanted to explore?
+
 #SPICI #ScienceAndSpirituality #Consciousness`
   },
   {
@@ -29,8 +31,10 @@ What's one question you've always wanted to explore?
     mood: 'Calm',
     topic: 'Mindful Tech',
     text: `Less scrolling. More meaningful conversations.
+
 SPICI's main feed focuses on today's live posts. When a new day begins, the feed refreshes while previous reflections remain archived on your profile.
 What meaningful thing did you learn today?
+
 #MindfulTechnology #SPICICommunity`
   },
   {
@@ -39,9 +43,11 @@ What meaningful thing did you learn today?
     mood: 'Curious',
     topic: 'Research',
     text: `Can ancient philosophy and modern science help us understand the same questions?
+
 Ask @spici about meditation, consciousness, neuroscience or philosophical ideas.
 Explore different perspectives, examine evidence and discover what remains unanswered.
 What should we investigate first?
+
 #SPICIAI #Research #CriticalThinking`
   },
   {
@@ -50,9 +56,11 @@ What should we investigate first?
     mood: 'Reflective',
     topic: 'Critical Thinking',
     text: `Two things matter at SPICI:
+
 Stay curious. Stay intellectually honest.
 Share ideas, question assumptions, respect different perspectives and distinguish scientific evidence from philosophical beliefs.
 You don't need to be an expert to participate.
+
 #SPICI #Community #CriticalThinking`
   },
   {
@@ -61,9 +69,11 @@ You don't need to be an expert to participate.
     mood: 'Calm',
     topic: 'Neuroscience',
     text: `Did you know slow breathing can influence your heart rate?
+
 Breathing slowly, with a slightly longer exhale, can affect heart-rate variability through respiratory and autonomic nervous system mechanisms.
 Try breathing in for 4 seconds and out for 6 seconds, comfortably, for five cycles.
 How do you feel afterward?
+
 #Breathwork #Neuroscience #Wellbeing`
   },
   {
@@ -72,9 +82,11 @@ How do you feel afterward?
     mood: 'Inspired',
     topic: 'Neuroplasticity',
     text: `Your brain adapts through experience.
+
 This ability is called neuroplasticity.
 Repeated practice can strengthen certain neural pathways, helping you develop skills, attention and habits over time.
 What positive habit are you building this month?
+
 #Neuroplasticity #BrainScience #Learning`
   },
   {
@@ -83,9 +95,11 @@ What positive habit are you building this month?
     mood: 'Calm',
     topic: 'Sleep Science',
     text: `Sleep does more than rest your body.
+
 Research links sleep to memory consolidation, learning and brain maintenance.
 A good night's sleep can support clearer thinking and better emotional regulation.
 Do you notice a difference in your thinking after quality sleep?
+
 #SleepScience #BrainHealth #Cognition`
   },
   {
@@ -94,10 +108,12 @@ Do you notice a difference in your thinking after quality sleep?
     mood: 'Focused',
     topic: 'Focus',
     text: `Think multitasking makes you productive?
+
 Frequent task-switching can increase cognitive load and reduce efficiency.
 Try focusing on one task for 25 minutes without checking notifications.
 Small changes can improve your attention.
 What's your biggest distraction?
+
 #DeepWork #Psychology #Focus`
   },
   {
@@ -106,9 +122,11 @@ What's your biggest distraction?
     mood: 'Wonder',
     topic: 'Psychology',
     text: `Ever looked at the night sky and felt incredibly small?
+
 Psychologists study this feeling as awe.
 Research suggests awe can influence how people perceive themselves, time and their connection to the world.
 When was the last time something made you feel genuine wonder?
+
 #Psychology #Awe #HumanExperience`
   },
   {
@@ -117,11 +135,13 @@ When was the last time something made you feel genuine wonder?
     mood: 'Reflective',
     topic: 'Mindfulness',
     text: `Before making your next judgment, pause.
+
 Ask yourself:
 "What evidence supports this thought?"
 Try this with a news headline, an assumption about someone or even a thought about yourself.
 Awareness begins with questioning our assumptions.
 What did you discover?
+
 #DailyExperiment #SelfAwareness #Mindfulness`
   },
   {
@@ -130,10 +150,12 @@ What did you discover?
     mood: 'Inspired',
     topic: 'Consciousness',
     text: `We're bringing curious minds together!
+
 Introducing SPICI Open Conversation: Science, Spirituality and Consciousness.
 An open community discussion about big questions, modern research and ancient ideas.
 No complicated lectures. Just curiosity and meaningful conversations.
 Comment IN if you'd like to participate.
+
 #SPICILive #Community #Consciousness`
   }
 ];
@@ -149,6 +171,7 @@ const QA_POSTS = [
 Neuroscience research has explored how mindfulness practice relates to attention, emotional regulation and activity in the Default Mode Network (DMN).
 The DMN is associated with self-referential thinking and mind-wandering.
 Have you noticed changes in your attention after practicing meditation?
+
 #Neuroscience #Meditation #DMN`
   },
   {
@@ -162,6 +185,7 @@ In quantum physics, measurement involves physical interactions with a quantum sy
 In Indian philosophy, the observer is explored through ideas of awareness and consciousness.
 Two fascinating subjects, but are they actually connected?
 What do you think?
+
 #QuantumPhysics #Philosophy #Consciousness`
   },
   {
@@ -174,6 +198,7 @@ What do you think?
 Modern psychology studies related human experiences through attention, rumination and emotional regulation.
 The concepts come from different frameworks, but both invite us to understand the mind.
 Which ancient idea deserves more scientific exploration?
+
 #Yoga #CognitiveScience #AncientWisdom`
   },
   {
@@ -186,6 +211,7 @@ Which ancient idea deserves more scientific exploration?
 Stoicism emphasizes distinguishing what we control from what we cannot.
 Both offer practical perspectives on dealing with uncertainty and pressure.
 Which philosophy helps you handle difficult situations?
+
 #BhagavadGita #Stoicism #Psychology`
   },
   {
@@ -199,6 +225,7 @@ But does intelligent behavior mean subjective experience?
 Philosophers call this part of the problem the Hard Problem of Consciousness.
 Can machines ever genuinely experience something, or will they only simulate intelligence?
 Let's discuss.
+
 #AI #Consciousness #PhilosophyOfMind`
   },
   {
@@ -211,6 +238,7 @@ Let's discuss.
 It could be Carl Sagan's Cosmos, Viktor Frankl's Man's Search for Meaning, the Upanishads or a neuroscience book.
 Which book changed your thinking, and why?
 Share your recommendation.
+
 #Books #Learning #SPICI`
   },
   {
@@ -224,6 +252,7 @@ Spiritual traditions explore meaning, experience and questions about existence.
 Sometimes their discussions overlap, but their methods and standards of evidence differ.
 Can they complement each other without confusing their boundaries?
 What is your perspective?
+
 #Science #Spirituality #OpenDiscussion`
   },
   {
@@ -241,6 +270,7 @@ Common challenges include:
 - Difficulty building a routine.
 What is your biggest challenge?
 Let's learn from each other's experiences.
+
 #Meditation #MentalWellbeing #Community`
   },
   {
@@ -256,6 +286,7 @@ Which feature would you find most valuable?
 2. AI research answers with reliable citations.
 3. Topic-based study circles for students and researchers.
 Share your choice and tell us why.
+
 #BuildInPublic #SPICI #FoundingMembers`
   }
 ];
