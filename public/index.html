@@ -419,29 +419,33 @@
 
     <!-- ACTIVE SOCIAL WORKSPACE -->
     <div id="app-workspace" class="space-y-4">
-      <div id="app-workspace-grid" class="grid grid-cols-1 gap-5 lg:grid-cols-[220px_minmax(0,1fr)_260px] xl:grid-cols-[240px_minmax(0,1fr)_280px] items-start">
+      <div id="app-workspace-grid" class="grid grid-cols-1 md:grid-cols-[72px_minmax(0,1fr)] lg:grid-cols-[72px_minmax(0,1fr)_320px] xl:grid-cols-[240px_minmax(0,1fr)_320px] items-start">
         <!-- Left Sidebar -->
-        <aside id="app-left-rail" class="hidden lg:block min-w-0">
-          <div class="lg:h-screen lg:sticky lg:top-0 lg:rounded-none lg:border-y-0 lg:border-l-0 lg:flex lg:flex-col lg:justify-between lg:px-3 lg:py-5 space-y-4">
-            <div class="surface rounded-3xl lg:rounded-none lg:border-0 lg:bg-transparent lg:shadow-none p-3 lg:p-0 space-y-1">
-              <button type="button" data-app-tab="feed" class="app-nav-btn flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-400 transition hover:bg-white/5 hover:text-white"><i data-lucide="home" class="h-4 w-4"></i> <span>Home</span></button>
-              <button type="button" data-app-tab="search" class="app-nav-btn flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-400 transition hover:bg-white/5 hover:text-white"><i data-lucide="search" class="h-4 w-4"></i> <span>Search</span></button>
-              <button type="button" data-app-tab="bot" class="app-nav-btn flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-400 transition hover:bg-white/5 hover:text-white"><span class="flex items-center gap-2.5"><svg viewBox="0 0 64 64" class="h-5 w-5 shrink-0 rounded-md border border-slate-300 bg-white" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#ffffff"/><text x="10" y="45" font-family="Georgia, serif" font-weight="800" font-size="35" fill="#0f172a">S</text><line x1="33" y1="50" x2="49" y2="14" stroke="#0284c7" stroke-width="5" stroke-linecap="round"/><circle cx="52" cy="46" r="4.2" fill="#d97706"/></svg> <span>Agent</span></span></button>
-              <button type="button" data-app-tab="messages" class="app-nav-btn flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-400 transition hover:bg-white/5 hover:text-white"><span class="flex items-center gap-3"><i data-lucide="mail" class="h-4 w-4"></i> <span>Messages</span></span><span class="messages-unread-badge hidden rounded-full bg-cyan-400 px-1.5 py-0.5 text-[10px] font-extrabold text-slate-950">0</span></button>
-              <button type="button" data-app-tab="notifications" class="app-nav-btn flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-400 transition hover:bg-white/5 hover:text-white"><span class="flex items-center gap-3"><i data-lucide="bell" class="h-4 w-4"></i> <span>Notifications</span></span><span class="notif-unread-dot hidden h-2 w-2 rounded-full bg-amber-500"></span></button>
-              <button type="button" data-app-tab="dashboard" class="app-nav-btn flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-400 transition hover:bg-white/5 hover:text-white"><i data-lucide="user" class="h-4 w-4"></i> <span>Profile</span></button>
+        <aside id="app-left-rail" class="hidden md:block min-w-0">
+          <div class="md:h-[100dvh] md:sticky md:top-0 md:flex md:flex-col md:justify-between md:px-2 xl:px-4 md:py-4 space-y-4">
+            <div class="space-y-1.5">
+              <button type="button" data-app-tab="feed" class="app-nav-btn flex w-full items-center justify-center xl:justify-start gap-3.5 rounded-full px-3 py-2.5 text-[15px] font-semibold text-[#0F1419] transition hover:bg-[#EFF3F4]"><i data-lucide="home" class="h-6 w-6 shrink-0"></i> <span class="hidden xl:inline">Home</span></button>
+              <button type="button" data-app-tab="search" class="app-nav-btn flex w-full items-center justify-center xl:justify-start gap-3.5 rounded-full px-3 py-2.5 text-[15px] font-semibold text-[#0F1419] transition hover:bg-[#EFF3F4]"><i data-lucide="search" class="h-6 w-6 shrink-0"></i> <span class="hidden xl:inline">Search</span></button>
+              <button type="button" data-app-tab="bot" class="app-nav-btn flex w-full items-center justify-center xl:justify-start gap-3.5 rounded-full px-3 py-2.5 text-[15px] font-semibold text-[#0F1419] transition hover:bg-[#EFF3F4]"><svg viewBox="0 0 64 64" class="h-6 w-6 shrink-0 rounded-md border border-[#EFF3F4] bg-white" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#ffffff"/><text x="10" y="45" font-family="Georgia, serif" font-weight="800" font-size="35" fill="#0F1419">S</text><line x1="33" y1="50" x2="49" y2="14" stroke="#1D9BF0" stroke-width="5" stroke-linecap="round"/><circle cx="52" cy="46" r="4.2" fill="#0F1419"/></svg> <span class="hidden xl:inline">Spici AI</span></button>
+              <button type="button" data-app-tab="notifications" class="app-nav-btn relative flex w-full items-center justify-center xl:justify-start gap-3.5 rounded-full px-3 py-2.5 text-[15px] font-semibold text-[#0F1419] transition hover:bg-[#EFF3F4]"><i data-lucide="bell" class="h-6 w-6 shrink-0"></i> <span class="hidden xl:inline">Notifications</span><span class="notif-unread-dot hidden h-2 w-2 rounded-full bg-[#1D9BF0]"></span></button>
+              <button type="button" data-app-tab="messages" class="app-nav-btn relative flex w-full items-center justify-center xl:justify-start gap-3.5 rounded-full px-3 py-2.5 text-[15px] font-semibold text-[#0F1419] transition hover:bg-[#EFF3F4]"><i data-lucide="mail" class="h-6 w-6 shrink-0"></i> <span class="hidden xl:inline">Messages</span><span class="messages-unread-badge hidden rounded-full bg-[#1D9BF0] px-1.5 py-0.5 text-[10px] font-bold text-white">0</span></button>
+              <button type="button" data-app-tab="dashboard" class="app-nav-btn flex w-full items-center justify-center xl:justify-start gap-3.5 rounded-full px-3 py-2.5 text-[15px] font-semibold text-[#0F1419] transition hover:bg-[#EFF3F4]"><i data-lucide="user" class="h-6 w-6 shrink-0"></i> <span class="hidden xl:inline">Profile</span></button>
               <!-- Founder Moderation Panel Tab -->
-              <button type="button" id="sidebar-admin-tab-btn" data-app-tab="admin" class="hidden app-nav-btn flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold text-amber-300 transition hover:bg-amber-400/10">
-                <span class="flex items-center gap-3"><i data-lucide="shield-check" class="h-4 w-4"></i> <span>Founder Admin</span></span>
-                <span id="admin-reports-badge" class="rounded-full bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-bold text-rose-300">0</span>
+              <button type="button" id="sidebar-admin-tab-btn" data-app-tab="admin" class="hidden app-nav-btn flex w-full items-center justify-center xl:justify-start gap-3.5 rounded-full px-3 py-2.5 text-[15px] font-semibold text-amber-600 transition hover:bg-amber-50">
+                <i data-lucide="shield-check" class="h-6 w-6 shrink-0"></i> <span class="hidden xl:inline">Admin</span>
+                <span id="admin-reports-badge" class="rounded-full bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-600">0</span>
+              </button>
+              <button type="button" data-open-create-menu="true" class="mt-3 flex w-full items-center justify-center gap-2 rounded-full bg-[#1D9BF0] py-3 text-[15px] font-bold text-white shadow-sm transition hover:bg-[#1A8CD8]">
+                <i data-lucide="plus" class="h-5 w-5"></i>
+                <span class="hidden xl:inline">Post</span>
               </button>
             </div>
-            <div id="sidebar-account-card" class="surface rounded-3xl p-4"></div>
+            <div id="sidebar-account-card" class="hidden xl:block rounded-2xl p-3"></div>
           </div>
         </aside>
 
         <!-- Center Column -->
-        <section id="app-center-section" class="min-w-0 space-y-4 lg:px-6 lg:py-5">
+        <section id="app-center-section" class="min-w-0 w-full">
 
           <!-- APP VIEW 1: FEED -->
           <div id="app-view-feed" class="app-view fade-in space-y-4">
@@ -478,63 +482,42 @@
               </div>
               <button type="button" data-web-page="signin" class="rounded-full bg-slate-900 dark:bg-white px-4 py-1.5 text-xs font-bold text-white dark:text-slate-950 shadow-sm hover:opacity-90 transition">Sign In</button>
             </div>
-            <!-- Logged-in Only Home Quick Bar (Spici Avatar Logo + Create + Notifications + Messages) -->
-            <div id="feed-auth-quick-actions" class="hidden flex items-center justify-between gap-2 px-1">
-              <button type="button" id="feed-spici-icon-btn" class="group flex items-center gap-2 min-w-0 cursor-pointer rounded-full pr-2 py-0.5 transition hover:bg-white/5 focus:outline-none" title="Install Spici App" aria-label="Spici App — Install App">
-                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white shadow-sm transition group-hover:scale-105 group-hover:border-cyan-400">
-                  <svg viewBox="0 0 64 64" class="h-7 w-7" role="img" aria-label="Spici Avatar Logo">
-                    <defs>
-                      <linearGradient id="spiciHomeAvatarGrad" x1="0" y1="1" x2="1" y2="0">
-                        <stop offset="0%" stop-color="#d97706"/>
-                        <stop offset="52%" stop-color="#0284c7"/>
-                        <stop offset="100%" stop-color="#7c3aed"/>
-                      </linearGradient>
-                    </defs>
-                    <circle cx="32" cy="32" r="30" fill="#ffffff"/>
-                    <text x="10" y="45" font-family="Georgia, serif" font-weight="800" font-size="35" fill="#0f172a">S</text>
-                    <line x1="33" y1="50" x2="49" y2="14" stroke="url(#spiciHomeAvatarGrad)" stroke-width="4.8" stroke-linecap="round"/>
-                    <circle cx="52" cy="46" r="4.2" fill="#0f172a"/>
-                  </svg>
-                </div>
-                <span class="hidden sm:inline font-sans text-xs font-extrabold tracking-widest text-white group-hover:text-cyan-300 transition">SPICI</span>
+            <!-- Logged-in Only Home Quick Bar (Compact 48px X-Style Mobile Header) -->
+            <div id="feed-auth-quick-actions" class="hidden sticky top-0 z-30 flex h-12 items-center justify-between bg-white/95 px-4 backdrop-blur-md md:hidden">
+              <button type="button" data-app-tab="dashboard" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#EFF3F4] text-xs font-bold text-[#0F1419]" aria-label="Profile">
+                <i data-lucide="user" class="h-4 w-4"></i>
               </button>
-              <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                <button type="button" id="feed-open-create-menu-btn" data-open-create-menu="true" title="Create Q&amp;A or Go Live" class="inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-3 text-xs font-bold text-slate-950 transition hover:brightness-110">
-                  <i data-lucide="plus" class="h-4 w-4"></i>
-                  <span>Create</span>
-                </button>
-                <button type="button" id="open-notifications-btn" data-app-tab="notifications" title="Notifications" aria-label="Notifications" class="lg:hidden relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#e5e7eb] bg-white text-[#111827] transition hover:border-amber-400/60">
-                  <i data-lucide="bell" class="h-4 w-4"></i>
-                  <span id="notif-unread-badge" class="notif-unread-dot hidden absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-white"></span>
-                </button>
-              </div>
+              <button type="button" id="feed-spici-icon-btn" class="flex items-center justify-center" title="Spici" aria-label="Spici">
+                <svg viewBox="0 0 64 64" class="h-7 w-7" role="img" aria-label="Spici Logo">
+                  <text x="10" y="45" font-family="Georgia, serif" font-weight="800" font-size="35" fill="#0F1419">s</text>
+                  <line x1="33" y1="50" x2="49" y2="14" stroke="#1D9BF0" stroke-width="5" stroke-linecap="round"/>
+                  <circle cx="52" cy="46" r="4.2" fill="#0F1419"/>
+                </svg>
+              </button>
+              <div class="w-8 shrink-0"></div>
             </div>
 
             <!-- X-style For You / Following Split Tabs: Spirituality (Left) | Science (Right) -->
-            <div class="space-y-2.5">
-              <div class="grid grid-cols-2 border-b border-white/10">
-                <button type="button" data-switch-realm="Spirituality" class="realm-pill relative flex items-center justify-center py-3 text-sm font-bold transition">
+            <div>
+              <div class="grid grid-cols-2 border-b border-[#EFF3F4]">
+                <button type="button" data-switch-realm="Spirituality" class="realm-pill relative flex h-[44px] items-center justify-center text-[15px] font-bold transition">
                   <span>Spirituality</span>
-                  <span class="realm-underline hidden absolute bottom-0 h-1 w-20 rounded-full bg-amber-400"></span>
+                  <span class="realm-underline hidden absolute bottom-0 h-[3px] w-16 rounded-full bg-[#1D9BF0]"></span>
                 </button>
-                <button type="button" data-switch-realm="Science" class="realm-pill relative flex items-center justify-center py-3 text-sm font-bold transition">
+                <button type="button" data-switch-realm="Science" class="realm-pill relative flex h-[44px] items-center justify-center text-[15px] font-bold transition">
                   <span>Science</span>
-                  <span class="realm-underline hidden absolute bottom-0 h-1 w-20 rounded-full bg-cyan-400"></span>
+                  <span class="realm-underline hidden absolute bottom-0 h-[3px] w-16 rounded-full bg-[#1D9BF0]"></span>
                 </button>
               </div>
-              <div id="feed-status-row" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: nowrap; font-size: 12px; padding: 4px 2px;" class="text-slate-600">
-                <span id="feed-live-date-title" class="font-semibold text-amber-700 whitespace-nowrap shrink-0">Live • --</span>
-                <span class="flex items-center gap-1.5 whitespace-nowrap shrink-0 text-[11px] font-medium text-slate-500">
-                  <span class="inline-flex items-center gap-1 text-emerald-600 font-semibold"><span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span><span id="feed-presence-count">1</span> online</span>
-                  <span>·</span>
-                  <span id="feed-reset-countdown">⏳ --h --m</span>
-                  <span>·</span>
-                  <span id="feed-post-count">0 today</span>
-                </span>
+              <div id="feed-status-row" class="no-scrollbar flex items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-[#EFF3F4] px-3 py-2 text-[13px] text-[#536471]">
+                <span id="feed-live-date-title" class="shrink-0 font-semibold text-[#0F1419]">Live • --</span>
+                <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#EFF3F4] px-2.5 py-0.5 text-[12px] font-medium text-[#0F1419]"><span class="h-1.5 w-1.5 rounded-full bg-[#16A34A]"></span><span id="feed-presence-count">1</span> online</span>
+                <span id="feed-reset-countdown" class="shrink-0 rounded-full bg-[#EFF3F4] px-2.5 py-0.5 text-[12px] font-medium text-[#536471]">⏳ --h --m</span>
+                <span id="feed-post-count" class="shrink-0 rounded-full bg-[#EFF3F4] px-2.5 py-0.5 text-[12px] font-medium text-[#536471]">0 today</span>
               </div>
             </div>
 
-            <div id="feed-posts-list" class="space-y-4"></div>
+            <div id="feed-posts-list" class="divide-y divide-[#EFF3F4]"></div>
 
             <!-- Calm End-of-Feed Marker -->
             <div class="surface-subtle rounded-3xl p-5 text-center space-y-1">
@@ -632,14 +615,19 @@
     </div>
   </div>
 
-  <!-- Mobile Bottom App Bar (Home, Search, Spici center, Messages, Profile) -->
-  <nav id="mobile-app-bar" class="hidden fixed bottom-0 left-0 right-0 z-50 border-t border-white/10 bg-[#05070E]/95 backdrop-blur-xl lg:hidden" aria-label="Spici App Navigation">
-    <div class="grid w-full grid-cols-5 px-1 py-1.5">
-      <button type="button" data-app-tab="feed" class="app-nav-btn flex flex-col items-center gap-0.5 rounded-lg py-1 text-[10px] font-semibold text-slate-400"><i data-lucide="home" class="h-4 w-4"></i><span>Home</span></button>
-      <button type="button" data-app-tab="search" class="app-nav-btn flex flex-col items-center gap-0.5 rounded-lg py-1 text-[10px] font-semibold text-slate-400"><i data-lucide="search" class="h-4 w-4"></i><span>Search</span></button>
-      <button type="button" data-app-tab="bot" class="app-nav-btn flex flex-col items-center gap-0.5 rounded-lg py-1 text-[10px] font-bold text-cyan-300"><svg viewBox="0 0 64 64" class="h-4 w-4 rounded border border-slate-300 bg-white" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#ffffff"/><text x="10" y="45" font-family="Georgia, serif" font-weight="800" font-size="35" fill="#0f172a">S</text><line x1="33" y1="50" x2="49" y2="14" stroke="#0284c7" stroke-width="5" stroke-linecap="round"/><circle cx="52" cy="46" r="4.2" fill="#d97706"/></svg><span>Agent</span></button>
-      <button type="button" data-app-tab="messages" class="app-nav-btn relative flex flex-col items-center gap-0.5 rounded-lg py-1 text-[10px] font-semibold text-slate-400"><i data-lucide="mail" class="h-4 w-4"></i><span>Messages</span><span class="messages-unread-badge hidden absolute right-3 top-0.5 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-cyan-400 px-1 text-[8px] font-extrabold text-slate-950">0</span></button>
-      <button type="button" data-app-tab="dashboard" class="app-nav-btn flex flex-col items-center gap-0.5 rounded-lg py-1 text-[10px] font-semibold text-slate-400"><i data-lucide="user" class="h-4 w-4"></i><span>Profile</span></button>
+  <!-- Mobile Floating "+" Create Button (FAB) -->
+  <button type="button" id="mobile-create-fab" data-open-create-menu="true" aria-label="Create Post" class="spici-mobile-fab md:hidden fixed right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-[#1D9BF0] text-white shadow-lg transition active:scale-95">
+    <i data-lucide="plus" class="h-7 w-7"></i>
+  </button>
+
+  <!-- Mobile Bottom App Bar (Icon-Only: Home, Search, Spici AI, Notifications, Messages) -->
+  <nav id="mobile-app-bar" class="hidden fixed bottom-0 left-0 right-0 z-50 border-t border-[#EFF3F4] bg-white md:hidden" aria-label="Spici App Navigation">
+    <div class="grid h-[52px] w-full grid-cols-5 items-center">
+      <button type="button" data-app-tab="feed" aria-label="Home" class="app-nav-btn flex h-full items-center justify-center text-[#536471]"><i data-lucide="home" class="h-6 w-6"></i></button>
+      <button type="button" data-app-tab="search" aria-label="Search" class="app-nav-btn flex h-full items-center justify-center text-[#536471]"><i data-lucide="search" class="h-6 w-6"></i></button>
+      <button type="button" data-app-tab="bot" aria-label="Spici AI" class="app-nav-btn flex h-full items-center justify-center text-[#536471]"><svg viewBox="0 0 64 64" class="h-6 w-6 rounded-md border border-[#EFF3F4] bg-white" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#ffffff"/><text x="10" y="45" font-family="Georgia, serif" font-weight="800" font-size="35" fill="#0F1419">s</text><line x1="33" y1="50" x2="49" y2="14" stroke="#1D9BF0" stroke-width="5" stroke-linecap="round"/><circle cx="52" cy="46" r="4.2" fill="#0F1419"/></svg></button>
+      <button type="button" data-app-tab="notifications" aria-label="Notifications" class="app-nav-btn relative flex h-full items-center justify-center text-[#536471]"><i data-lucide="bell" class="h-6 w-6"></i><span class="notif-unread-dot hidden absolute right-4 top-2.5 h-2 w-2 rounded-full bg-[#1D9BF0]"></span></button>
+      <button type="button" data-app-tab="messages" aria-label="Messages" class="app-nav-btn relative flex h-full items-center justify-center text-[#536471]"><i data-lucide="mail" class="h-6 w-6"></i><span class="messages-unread-badge hidden absolute right-3 top-2 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#1D9BF0] px-1 text-[10px] font-bold text-white">0</span></button>
     </div>
   </nav>
 

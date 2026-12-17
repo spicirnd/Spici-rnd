@@ -2407,28 +2407,28 @@
         const totalCommentCount = (post.comments || []).reduce((acc, c) => acc + 1 + (Array.isArray(c && c.replies) ? c.replies.length : 0), 0);
 
         return `
-          <article class="surface relative rounded-3xl overflow-hidden" data-post-id="${esc(post.id)}" data-view-post-id="${esc(post.id)}">
-            ${post.pinned ? `<span class="pointer-events-none absolute right-3 top-3 z-10 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-bold text-white shadow-md backdrop-blur-sm" title="Pinned"><svg viewBox="0 0 24 24" class="h-3 w-3 fill-current" aria-hidden="true"><path d="M16 3a1 1 0 0 1 .7.29l4 4a1 1 0 0 1-.45 1.67l-3.47.87-3.44 3.44.52 3.12a1 1 0 0 1-.29.88l-.7.71a1 1 0 0 1-1.42 0L8.5 15.03l-4.24 4.24a1 1 0 0 1-1.42-1.42L7.08 13.6l-2.95-2.95a1 1 0 0 1 0-1.42l.71-.7a1 1 0 0 1 .88-.29l3.12.52 3.44-3.44.87-3.47A1 1 0 0 1 14 1.15l.08-.02A1 1 0 0 1 16 3Z"/></svg><span>Pinned</span></span>` : ''}
-            ${options.repostedByUsername ? `
-              <div class="flex items-center gap-1.5 border-b border-white/[0.06] bg-emerald-400/5 px-4 py-1.5 text-[11px] font-semibold text-emerald-300">
-                <i data-lucide="repeat-2" class="h-3.5 w-3.5"></i>
-                <span>Reposted by @${esc(options.repostedByUsername)}</span>
-              </div>
-            ` : ''}
-            <div class="flex items-center justify-between gap-2 p-4 pb-2.5">
-              <button type="button" data-open-member="${esc(author.id)}" class="flex min-w-0 items-center gap-2.5 text-left">
-                ${renderAvatarHTML(author, 'h-9 w-9 text-xs')}
-                <div class="min-w-0">
-                  <p class="flex items-center gap-1 text-xs font-bold text-white hover:text-amber-300"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(author.name)}</span> ${renderUserBadgeHTML(author, true)}</p>
-                  <p class="truncate text-[11px] text-slate-400">@${esc(author.username)} • ${esc(timelineLabel)} ${post.edited ? '<span class="italic text-slate-500">(edited)</span>' : ''}</p>
+          <article class="spici-x-post-row relative" data-post-id="${esc(post.id)}" data-view-post-id="${esc(post.id)}">
+            <button type="button" data-open-member="${esc(author.id)}" class="shrink-0 self-start">
+              ${renderAvatarHTML(author, 'h-10 w-10 text-xs')}
+            </button>
+            <div class="min-w-0 flex-1">
+              ${options.repostedByUsername ? `
+                <div class="mb-1 flex items-center gap-1.5 text-[12px] font-semibold text-[#536471]">
+                  <i data-lucide="repeat-2" class="h-3.5 w-3.5"></i>
+                  <span>Reposted by @${esc(options.repostedByUsername)}</span>
                 </div>
-              </button>
-              <div class="flex items-center gap-1.5">
-                ${renderFollowButton(author.id, true)}
-                ${isOwn
-                  ? `<details class="relative">
-                       <summary class="cursor-pointer list-none rounded-lg p-1.5 text-slate-400 hover:bg-white/5 hover:text-white" title="Post Options" aria-label="Post Options"><i data-lucide="more-horizontal" class="h-4 w-4"></i></summary>
-                       <div class="absolute right-0 mt-1 w-44 rounded-2xl border border-white/15 bg-[#060913] p-1.5 shadow-2xl z-20 space-y-1 text-xs">
+              ` : ''}
+              <div class="flex items-center justify-between gap-2">
+                <button type="button" data-open-member="${esc(author.id)}" class="flex min-w-0 items-center gap-1 text-left">
+                  <span class="truncate text-[15px] font-bold text-[#0F1419]">${esc(author.name)}</span>
+                  ${renderUserBadgeHTML(author, true)}
+                  <span class="truncate text-[14px] text-[#536471]">@${esc(author.username)} · ${esc(timelineLabel)}</span>
+                </button>
+                <div class="flex shrink-0 items-center gap-1">
+                  ${isOwn
+                    ? `<details class="relative">
+                         <summary class="cursor-pointer list-none rounded-full p-1 text-[#536471] hover:bg-[#EFF3F4] hover:text-[#0F1419]" title="Post Options" aria-label="Post Options"><i data-lucide="more-vertical" class="h-4 w-4"></i></summary>
+                         <div class="absolute right-0 mt-1 w-44 rounded-2xl border border-[#EFF3F4] bg-white p-1.5 shadow-xl z-20 space-y-1 text-xs">
                          <button type="button" data-pin-post="${esc(post.id)}" class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-amber-300 hover:bg-white/5"><i data-lucide="${post.pinned ? 'pin-off' : 'pin'}" class="h-3.5 w-3.5"></i><span>${post.pinned ? 'Unpin Q&amp;A' : 'Pin Q&amp;A'}</span></button>
                          <button type="button" data-edit-post="${esc(post.id)}" class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-cyan-300 hover:bg-white/5"><i data-lucide="pencil" class="h-3.5 w-3.5"></i><span>Edit Q&amp;A</span></button>
                          <button type="button" data-archive-post="${esc(post.id)}" class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-amber-300 hover:bg-white/5"><i data-lucide="${post.archived ? 'archive-restore' : 'archive'}" class="h-3.5 w-3.5"></i><span>${post.archived ? 'Unarchive Q&amp;A' : 'Archive Q&amp;A'}</span></button>
@@ -2522,6 +2522,7 @@
                 <input type="text" autocomplete="off" aria-autocomplete="none" placeholder="${replyTarget ? `Reply to @${esc(replyTarget.username)}...` : 'Add a comment...'}" class="min-w-0 flex-1 rounded-full border border-white/10 bg-[#05070E] px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
                 <button type="submit" class="shrink-0 rounded-full bg-white/10 px-3.5 py-1 text-[11px] font-bold text-white hover:bg-cyan-400 hover:text-slate-950">${replyTarget ? 'Reply' : 'Post'}</button>
               </form>
+            </div>
             </div>
           </article>
         `;

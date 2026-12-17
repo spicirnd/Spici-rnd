@@ -1560,6 +1560,102 @@
       }
     }
 
+    /* ========================================================================
+       X (Twitter) Full-Bleed White Canvas & High-Density UI
+       ======================================================================== */
+    html,
+    body,
+    #app-shell,
+    .canvas-bg {
+      background: #FFFFFF !important;
+      background-image: none !important;
+      color: #0F1419;
+    }
+
+    #mobile-app-bar {
+      height: calc(52px + env(safe-area-inset-bottom));
+      padding-bottom: env(safe-area-inset-bottom);
+      background: #FFFFFF !important;
+      border-top: 1px solid #EFF3F4 !important;
+    }
+    #mobile-app-bar .app-nav-btn {
+      background: transparent !important;
+      border-radius: 0 !important;
+      min-height: 52px !important;
+    }
+    #mobile-app-bar .app-nav-btn.text-amber-300,
+    #mobile-app-bar .app-nav-btn.text-cyan-300,
+    #mobile-app-bar .app-nav-btn[aria-current="page"] {
+      color: #0F1419 !important;
+    }
+    #mobile-app-bar .app-nav-btn[aria-current="page"] svg {
+      stroke-width: 2.5px;
+    }
+
+    .spici-mobile-fab {
+      bottom: calc(68px + env(safe-area-inset-bottom));
+      box-shadow: 0 4px 14px rgba(29, 155, 240, 0.35);
+    }
+
+    /* X-Style 2-Column Post Row */
+    .spici-x-post-row {
+      display: flex;
+      gap: 10px;
+      padding: 12px 16px;
+      border-bottom: 1px solid #EFF3F4;
+      background: #FFFFFF;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      border-left: 0 !important;
+      border-right: 0 !important;
+      border-top: 0 !important;
+    }
+    .spici-x-post-row .spici-post-title {
+      font-size: 15px !important;
+      font-weight: 700 !important;
+      line-height: 1.35 !important;
+      color: #0F1419 !important;
+      margin: 2px 0 4px 0 !important;
+    }
+    .spici-x-post-row .spici-post-body {
+      font-size: 15px !important;
+      line-height: 1.38 !important;
+      color: #0F1419 !important;
+    }
+    .spici-x-post-row .spici-post-tag-btn {
+      color: #1D9BF0 !important;
+    }
+    .spici-x-post-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      max-width: 420px;
+      margin-top: 8px;
+    }
+    .spici-x-post-actions button,
+    .spici-x-post-actions > span {
+      min-height: auto !important;
+      padding: 2px 4px !important;
+      font-size: 13px !important;
+      color: #536471;
+    }
+
+    @media (min-width: 768px) {
+      #app-center-section {
+        max-width: 680px;
+        min-height: 100dvh;
+        margin: 0 auto;
+        border-left: 1px solid #EFF3F4;
+        border-right: 1px solid #EFF3F4;
+        background: #FFFFFF;
+      }
+      #app-view-feed,
+      #app-view-search {
+        max-width: 100% !important;
+        margin: 0 !important;
+      }
+    }
+
     .spici-seq-highlight {
       border-color: var(--accent) !important;
       box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.2) !important;
