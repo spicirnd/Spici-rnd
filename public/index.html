@@ -47,7 +47,7 @@
       }
     };
   </script>
-  <link rel="stylesheet" href="/spici.css?v=fix17" />
+  <link rel="stylesheet" href="/spici.css?v=fix19" />
 </head>
 <body id="app-body" data-page="home" class="canvas-bg min-h-screen text-slate-900 antialiased selection:bg-amber-200/40 selection:text-slate-900">
   <header id="site-main-header" class="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-xl">
@@ -123,11 +123,6 @@
         </div>
 
         <div class="surface rounded-2xl p-6">
-          <div class="mb-3 flex items-center justify-between">
-            <button type="button" data-app-tab="feed" class="inline-flex items-center gap-1 rounded-full border border-slate-200 dark:border-white/15 px-3 py-1 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition">
-              <span>&larr; Back to Feed</span>
-            </button>
-          </div>
           <div id="signin-active-card" class="hidden space-y-4 text-center py-4">
             <div id="signin-active-avatar" class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-[#F5B041] to-[#22D3EE] text-xl font-bold text-slate-950"></div>
             <div>
@@ -467,27 +462,6 @@
           <!-- APP VIEW 1: FEED -->
           <div id="app-view-feed" class="app-view fade-in">
 
-            <!-- Guest Home Quick Bar (Shown when not logged in) -->
-            <div id="feed-guest-quick-bar" class="hidden flex items-center justify-between gap-2 px-1">
-              <div class="flex items-center gap-2 min-w-0">
-                <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-black shadow-sm">
-                  <svg viewBox="0 0 64 64" class="h-6 w-6" role="img" aria-label="Spici Logo">
-                    <defs>
-                      <linearGradient id="spiciGuestLogoGrad" x1="0" y1="1" x2="1" y2="0">
-                        <stop offset="0%" stop-color="#F5B041"/>
-                        <stop offset="52%" stop-color="#22D3EE"/>
-                        <stop offset="100%" stop-color="#A78BFA"/>
-                      </linearGradient>
-                    </defs>
-                    <text x="10" y="45" font-family="Georgia, serif" font-weight="800" font-size="35" fill="#ffffff">S</text>
-                    <line x1="33" y1="50" x2="49" y2="14" stroke="url(#spiciGuestLogoGrad)" stroke-width="4.8" stroke-linecap="round"/>
-                    <circle cx="52" cy="46" r="4.2" fill="#F5B041"/>
-                  </svg>
-                </div>
-                <span class="font-sans text-xs font-extrabold tracking-widest text-slate-900 dark:text-white">SPICI</span>
-              </div>
-              <button type="button" data-web-page="signin" class="rounded-full bg-slate-900 dark:bg-white px-4 py-1.5 text-xs font-bold text-white dark:text-slate-950 shadow-sm hover:opacity-90 transition">Sign In</button>
-            </div>
             <!-- Logged-in Only Home Quick Bar (Compact 48px X-Style Mobile Header) -->
             <div id="feed-auth-quick-actions" class="hidden sticky top-0 z-30 flex h-12 items-center justify-between bg-white px-4 md:hidden">
               <button type="button" id="mobile-header-avatar" data-app-tab="dashboard" class="spici-chip-sm flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full p-0 text-xs font-bold text-[#0F1419]" aria-label="Profile">
@@ -926,26 +900,6 @@
     </div>
   </div>
 
-  <!-- Profile + Create Menu Modal -->
-  <div id="create-menu-modal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-    <div class="surface w-full max-w-sm rounded-3xl p-5 space-y-3">
-      <div class="flex items-center justify-between">
-        <h3 class="font-display text-base font-bold text-white">Create on Spici</h3>
-        <button type="button" data-close-modal="create-menu-modal" class="rounded-lg p-1 text-slate-400 hover:text-white"><i data-lucide="x" class="h-4 w-4"></i></button>
-      </div>
-      <div class="space-y-2">
-        <button type="button" data-create-action="post" class="flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-[#05070E] px-4 py-3 text-left transition hover:border-amber-400/50">
-          <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-400/15 text-amber-300"><i data-lucide="square-pen" class="h-4 w-4"></i></span>
-          <div><p class="text-xs font-bold text-white">Q&amp;A</p><p class="text-[11px] text-slate-400">Reflection or Science insight with hashtags</p></div>
-        </button>
-        <button type="button" data-create-action="live" class="flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-[#05070E] px-4 py-3 text-left transition hover:border-rose-400/50">
-          <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-500/15 text-rose-300"><i data-lucide="radio" class="h-4 w-4"></i></span>
-          <div><p class="text-xs font-bold text-white">Go Live</p><p class="text-[11px] text-slate-400">Start a calm live Meditation or Science room</p></div>
-        </button>
-      </div>
-    </div>
-  </div>
-
   <!-- X-Style Create New Q&A Composer Modal -->
   <div id="create-post-modal" class="hidden fixed inset-0 z-50 flex items-stretch sm:items-center justify-center bg-black/80 p-0 sm:p-4 backdrop-blur-sm">
     <div id="create-post-card" class="flex flex-col w-full h-[100dvh] sm:h-auto sm:max-h-[88dvh] sm:max-w-[600px] sm:rounded-2xl sm:border overflow-hidden shadow-2xl">
@@ -1020,28 +974,6 @@
     </div>
   </div>
 
-  <!-- Go Live Modal -->
-  <div id="go-live-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-    <form id="go-live-form" class="surface w-full max-w-md rounded-3xl p-5 space-y-3">
-      <div class="flex items-center justify-between">
-        <div class="flex items-center gap-2">
-          <span class="h-2.5 w-2.5 rounded-full bg-rose-500 animate-pulse"></span>
-          <h3 class="font-display text-base font-bold text-white">Go Live on Spici</h3>
-        </div>
-        <button type="button" data-close-modal="go-live-modal" class="rounded-lg p-1 text-slate-400 hover:text-white"><i data-lucide="x" class="h-4 w-4"></i></button>
-      </div>
-      <select id="live-realm-input" class="w-full rounded-xl border border-white/10 bg-[#05070E] px-2.5 py-2 text-xs text-slate-200 focus:outline-none">
-        <option value="Spirituality">Spirituality Live Room</option>
-        <option value="Science">Science Live Seminar</option>
-      </select>
-      <input id="live-topic-input" type="text" required placeholder="Session topic (e.g. Evening Breathwork & Quantum Notes)..." class="w-full rounded-xl border border-white/10 bg-[#05070E] px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-rose-400 focus:outline-none" />
-      <div class="flex justify-end gap-2">
-        <button type="button" data-close-modal="go-live-modal" class="rounded-full border border-white/15 px-3.5 py-1.5 text-xs text-slate-300">Cancel</button>
-        <button type="submit" class="rounded-full bg-rose-500 px-4 py-1.5 text-xs font-bold text-white">Start Live Session</button>
-      </div>
-    </form>
-  </div>
-
   <!-- Profile Sequential Posts Feed Modal -->
   <div id="profile-feed-modal" class="hidden fixed inset-0 z-50 spici-seq-reader" role="dialog" aria-modal="true" aria-labelledby="profile-feed-modal-title">
     <div class="spici-seq-header">
@@ -1109,6 +1041,6 @@
   <div id="toast-container" class="pointer-events-none fixed inset-x-0 z-[9999] flex flex-col items-center gap-2 px-4"></div>
 
   <script src="/spici-live-voice.js?v=fix10"></script>
-  <script src="/spici.js?v=fix17"></script>
+  <script src="/spici.js?v=fix19"></script>
 </body>
 </html>

@@ -372,6 +372,7 @@
           }
         ],
         notifications: [],
+        openCommentPostIds: [],
         dms: {},
         aiConfig: {
           botName: 'Spici AI',
@@ -827,8 +828,7 @@
       function getOpenModalId() {
         const ids = [
           'profile-feed-modal', 'profile-settings-modal', 'reel-comments-modal', 'follow-list-modal', 'edit-reel-modal', 'reel-create-modal',
-          'post-modal', 'edit-post-modal', 'create-post-modal', 'create-menu-modal',
-          'go-live-modal',
+          'post-modal', 'edit-post-modal', 'create-post-modal',
           'notifications-modal', 'dms-modal', 'edit-profile-modal',
           'policy-modal', 'delete-account-modal', 'member-profile-modal', 'blog-modal', 'install-app-modal'
         ];
@@ -841,8 +841,7 @@
       function closeAllAppModals() {
         [
           'profile-feed-modal', 'profile-settings-modal', 'reel-comments-modal', 'follow-list-modal', 'edit-reel-modal', 'reel-create-modal',
-          'post-modal', 'edit-post-modal', 'create-post-modal', 'create-menu-modal',
-          'go-live-modal',
+          'post-modal', 'edit-post-modal', 'create-post-modal',
           'notifications-modal', 'dms-modal', 'edit-profile-modal',
           'policy-modal', 'delete-account-modal', 'member-profile-modal', 'blog-modal', 'install-app-modal'
         ].forEach((id) => closeModal(id));
@@ -1164,7 +1163,7 @@
             state.mode = 'app';
             state.appViewState = 'workspace';
             state.appTab = 'feed';
-          } else if (resolvedHash === '#signin' || (!data.currentUser && state.mode === 'website' && state.webPage === 'signin')) {
+          } else if (resolvedHash === '#signin' || (!data.currentUser && ((state.mode === 'website' && state.webPage === 'signin') || (isSpiciInstalled() && !loadDeviceAuth())))) {
             if (data.currentUser) {
               state.mode = 'app';
               state.appViewState = 'workspace';
@@ -1730,11 +1729,9 @@
           headerUserBtn.classList.toggle('hidden', state.mode === 'website' && state.webPage === 'signin');
         }
 
-        // Unread notifications badge & logged-in/guest Home quick actions
+        // Unread notifications badge & logged-in Home quick actions
         const quickAuthBar = document.getElementById('feed-auth-quick-actions');
         if (quickAuthBar) quickAuthBar.classList.toggle('hidden', !me);
-        const guestQuickBar = document.getElementById('feed-guest-quick-bar');
-        if (guestQuickBar) guestQuickBar.classList.toggle('hidden', Boolean(me));
         const myNotifs = me ? state.notifications.filter((n) => n.userId === me.id && !n.read) : [];
         let dailyUnseen = false;
         try {
@@ -1756,10 +1753,9 @@
 
         const body = document.getElementById('app-body');
         if (body) {
-          body.classList.remove('canvas-bg', 'realm-spirit-bg', 'realm-science-bg');
+          body.classList.remove('canvas-bg', 'realm-spirit-bg', 'realm-science-bg', 'spici-bot-mobile-lock');
           const isBotTabActive = state.mode === 'app' && state.appViewState === 'workspace' && state.appTab === 'bot';
           const isReelsTabActive = state.mode === 'app' && state.appViewState === 'workspace' && state.appTab === 'reels';
-          body.classList.toggle('spici-bot-mobile-lock', isBotTabActive);
           body.classList.toggle('spici-reels-fullscreen', isReelsTabActive);
           if (isBotTabActive && typeof syncAgentVisualViewport === 'function') syncAgentVisualViewport();
           if (state.mode === 'app' && state.appViewState === 'workspace' && state.activeRealm === 'Spirituality') {
@@ -1796,6 +1792,7 @@
         const webShell = document.getElementById('website-shell');
         const appShell = document.getElementById('app-shell');
         const mobileBar = document.getElementById('mobile-app-bar');
+        const mobileCreateFab = document.getElementById('mobile-create-fab');
         const workspace = document.getElementById('app-workspace');
         if (!webShell || !appShell) return;
 
@@ -1806,6 +1803,7 @@
           webShell.classList.remove('hidden');
           appShell.classList.add('hidden');
           if (mobileBar) mobileBar.classList.add('hidden');
+          if (mobileCreateFab) mobileCreateFab.classList.add('hidden');
           document.querySelectorAll('.web-page').forEach((p) => p.classList.add('hidden'));
           const activePage = document.getElementById(`page-${state.webPage}`);
           if (activePage) activePage.classList.remove('hidden');
@@ -1817,21 +1815,22 @@
             if (state.activeRealm !== 'Science') state.activeRealm = 'Spirituality';
             if (state.appTab === 'explore') { state.appTab = 'search'; state.searchTab = 'explore'; }
             if (state.appTab === 'reels') { state.appTab = 'feed'; }
+            if (mobileCreateFab) mobileCreateFab.classList.toggle('hidden', state.appTab !== 'feed');
             document.querySelectorAll('.app-view').forEach((v) => v.classList.add('hidden'));
             const activeView = document.getElementById(`app-view-${state.appTab}`);
             if (activeView) activeView.classList.remove('hidden');
 
-            const isFullCanvasTab = state.appTab === 'bot';
+            const isBotTab = state.appTab === 'bot';
             const isMessagesTab = state.appTab === 'messages';
-            const hideMobileBar = isFullCanvasTab || (isMessagesTab && state.messagesMobileChatOpen);
+            const hideMobileBar = isMessagesTab && state.messagesMobileChatOpen;
             if (mobileBar) mobileBar.classList.toggle('hidden', hideMobileBar);
-            appShell.classList.toggle('spici-desktop-fullcanvas', isFullCanvasTab);
+            appShell.classList.remove('spici-desktop-fullcanvas');
             appShell.classList.toggle('pb-24', !hideMobileBar);
             appShell.classList.toggle('pb-3', hideMobileBar);
             const centerSec = document.getElementById('app-center-section');
             if (centerSec) {
-              centerSec.classList.toggle('lg:px-6', !(isFullCanvasTab || isMessagesTab));
-              centerSec.classList.toggle('lg:py-5', !(isFullCanvasTab || isMessagesTab));
+              centerSec.classList.toggle('lg:px-6', !(isBotTab || isMessagesTab));
+              centerSec.classList.toggle('lg:py-5', !(isBotTab || isMessagesTab));
             }
             if (state.appTab !== 'reels') {
               const activeReelVid = document.getElementById('active-reel-video');
@@ -1843,14 +1842,12 @@
             const leftRail = document.getElementById('app-left-rail');
             const rightRail = document.getElementById('app-right-rail');
             if (wsGrid) {
-              wsGrid.className = isFullCanvasTab
-                ? 'grid grid-cols-1 items-start'
-                : isMessagesTab
-                  ? 'grid grid-cols-1 md:grid-cols-[72px_minmax(0,1fr)] xl:grid-cols-[240px_minmax(0,1fr)] items-start'
-                  : 'grid grid-cols-1 md:grid-cols-[72px_minmax(0,1fr)] lg:grid-cols-[72px_minmax(0,1fr)_320px] xl:grid-cols-[240px_minmax(0,1fr)_320px] items-start';
+              wsGrid.className = (isBotTab || isMessagesTab)
+                ? 'grid grid-cols-1 md:grid-cols-[72px_minmax(0,1fr)] xl:grid-cols-[240px_minmax(0,1fr)] items-start'
+                : 'grid grid-cols-1 md:grid-cols-[72px_minmax(0,1fr)] lg:grid-cols-[72px_minmax(0,1fr)_320px] xl:grid-cols-[240px_minmax(0,1fr)_320px] items-start';
             }
-            if (leftRail) leftRail.classList.toggle('md:hidden', isFullCanvasTab);
-            if (rightRail) rightRail.classList.toggle('lg:hidden', isFullCanvasTab || isMessagesTab);
+            if (leftRail) leftRail.classList.remove('md:hidden');
+            if (rightRail) rightRail.classList.toggle('lg:hidden', isBotTab || isMessagesTab);
 
             document.querySelectorAll('.app-nav-btn').forEach((btn) => {
               const active = btn.dataset.appTab === state.appTab;
@@ -2432,13 +2429,13 @@
                   <span>Reposted by @${esc(options.repostedByUsername)}</span>
                 </div>
               ` : ''}
-              <div class="flex items-center justify-between gap-2">
-                <button type="button" data-open-member="${esc(author.id)}" class="flex min-w-0 items-center gap-1 text-left">
+              <div class="flex flex-nowrap items-center justify-between gap-2 min-w-0">
+                <button type="button" data-open-member="${esc(author.id)}" class="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-left">
                   <span class="truncate text-[15px] font-bold text-[#0F1419]">${esc(author.name)}</span>
                   ${renderUserBadgeHTML(author, true)}
                   <span class="truncate text-[14px] text-[#536471]">@${esc(author.username)} · ${esc(timelineLabel)}</span>
                 </button>
-                <div class="flex shrink-0 items-center gap-1">
+                <div class="flex shrink-0 ml-auto items-center gap-1">
                   ${isOwn
                     ? `<details class="relative">
                          <summary class="cursor-pointer list-none rounded-full p-1 text-[#536471] hover:bg-[#EFF3F4] hover:text-[#0F1419]" title="Post Options" aria-label="Post Options"><i data-lucide="more-vertical" class="h-4 w-4"></i></summary>
@@ -2460,7 +2457,7 @@
               </div>
             </div>
 
-            <div class="px-4 pb-3 space-y-2">
+            <div class="pt-1 pb-2 space-y-2">
               ${(() => {
                 const summaryText = String(post.plainSummary || '').trim();
                 const postFirstLine = (String(post.text || '').split(/\r?\n/).find((l) => l.trim().length > 0) || '').trim();
@@ -2532,10 +2529,12 @@
                   <button type="button" data-cancel-reply="post:${esc(post.id)}" class="font-bold text-slate-300 hover:text-white" aria-label="Cancel reply">&times;</button>
                 </div>
               ` : ''}
-              <form class="comment-form flex gap-2" data-comment-post="${esc(post.id)}" autocomplete="off">
-                <input type="text" autocomplete="off" aria-autocomplete="none" placeholder="${replyTarget ? `Reply to @${esc(replyTarget.username)}...` : 'Add a comment...'}" class="min-w-0 flex-1 rounded-full border border-white/10 bg-[#05070E] px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
-                <button type="submit" disabled class="comment-submit-btn shrink-0 rounded-full bg-white/10 px-3.5 py-1 text-[11px] font-bold text-slate-400 opacity-50 cursor-not-allowed transition enabled:text-white enabled:opacity-100 enabled:cursor-pointer enabled:hover:bg-cyan-400 enabled:hover:text-slate-950">${replyTarget ? 'Reply' : 'Post'}</button>
-              </form>
+              <div class="comment-form-wrap ${(Array.isArray(state.openCommentPostIds) && state.openCommentPostIds.includes(post.id)) || replyTarget ? '' : 'hidden'}">
+                <form class="comment-form flex gap-2" data-comment-post="${esc(post.id)}" autocomplete="off">
+                  <input type="text" autocomplete="off" aria-autocomplete="none" placeholder="${replyTarget ? `Reply to @${esc(replyTarget.username)}...` : 'Add a comment...'}" class="min-w-0 flex-1 rounded-full border border-white/10 bg-[#05070E] px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
+                  <button type="submit" disabled class="comment-submit-btn shrink-0 rounded-full bg-white/10 px-3.5 py-1 text-[11px] font-bold text-slate-400 opacity-50 cursor-not-allowed transition enabled:text-white enabled:opacity-100 enabled:cursor-pointer enabled:hover:bg-cyan-400 enabled:hover:text-slate-950">${replyTarget ? 'Reply' : 'Post'}</button>
+                </form>
+              </div>
             </div>
             </div>
           </article>
@@ -5830,18 +5829,12 @@
                 <button type="button" id="bot-clear-media-btn" class="text-[11px] font-bold text-rose-600 hover:underline">Remove</button>
               </div>
             ` : ''}
-            <div class="flex flex-wrap items-center gap-1.5 px-1">
-              <button type="button" id="bot-composer-upgrade-btn" class="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-[11px] font-semibold text-amber-800 transition hover:bg-amber-100">
-                <i data-lucide="sparkles" class="h-3 w-3 text-amber-600"></i>
-                <span>Upgrade Plan</span>
-              </button>
-            </div>
         `;
 
         const composerHTML = `
           <div class="w-full space-y-2">
             <div id="bot-composer-extras" class="space-y-2">${composerExtrasHTML}</div>
-            <form id="bot-chat-form" autocomplete="off" class="grok-pill-composer flex items-center gap-1.5 rounded-full px-3 py-1.5 sm:px-3.5 sm:py-2">
+            <form id="bot-chat-form" autocomplete="off" class="grok-pill-composer flex flex-nowrap items-center gap-1.5 rounded-full px-3 py-1.5 sm:px-3.5 sm:py-2">
               <input id="bot-media-input" type="file" accept="image/*,video/*" class="hidden" />
               <button type="button" id="bot-upload-media-btn" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900" title="Attach image or video">
                 <i data-lucide="plus" class="h-4 w-4"></i>
@@ -5895,16 +5888,6 @@
                   ${activeProj ? `<span class="mb-3 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-[11px] font-semibold text-sky-700">Project: ${esc(activeProj.name)}</span>` : ''}
                   <h2 class="mb-1.5 text-center text-3xl sm:text-4xl font-bold tracking-tight"><span class="dual-text">${state.botTempMode ? 'Incognito Chat' : 'Namaste'}</span></h2>
                   <p class="text-center text-sm font-medium text-slate-500">${state.botTempMode ? 'Chats are temporary and stay private to this session.' : 'You name it, we have it.'}</p>
-                  ${!state.botTempMode ? `
-                    <div class="spici-agent-starter-chips">
-                      ${[
-                        'Meditation & Default Mode Network',
-                        'Observer effect: Physics vs. Advaita',
-                        'Gita & Stoicism for stress',
-                        'Can AI ever be conscious?'
-                      ].map((prompt) => `<button type="button" data-bot-starter="${esc(prompt)}" class="spici-chip-sm spici-agent-starter-chip">${esc(prompt)}</button>`).join('')}
-                    </div>
-                  ` : ''}
                 </div>
         ` : `
                 <div id="bot-messages-list" class="max-w-3xl mx-auto w-full flex-1 space-y-4 overflow-y-auto px-4 py-4 min-h-0">
@@ -6196,15 +6179,16 @@
                   <button type="button" id="bot-mobile-sidebar-btn" class="${sidebarCollapsed ? 'inline-flex' : 'inline-flex md:hidden'} h-8 w-8 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100" title="Open sidebar">
                     <i data-lucide="panel-left" class="h-4 w-4"></i>
                   </button>
-                  <button type="button" data-app-tab="feed" class="inline-flex items-center gap-1 rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-900">
-                    <i data-lucide="arrow-left" class="h-3 w-3"></i><span>Feed</span>
-                  </button>
                 </div>
                 <div class="pointer-events-none absolute left-1/2 -translate-x-1/2 flex items-center gap-2 select-none">
                   <span class="h-7 w-7 shrink-0 overflow-hidden rounded-lg border border-slate-200 shadow-xs">${SPICI_BOT_LOGO_SVG}</span>
                   <span class="text-sm sm:text-base font-extrabold tracking-tight text-slate-900">Spici <span class="text-sky-600">AI</span></span>
                 </div>
-                <div class="flex items-center gap-2 shrink-0 z-10">
+                <div class="flex items-center gap-1.5 shrink-0 z-10">
+                  <button type="button" id="bot-composer-upgrade-btn" class="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 transition hover:bg-amber-100" title="Upgrade Plan">
+                    <i data-lucide="sparkles" class="h-3 w-3 text-amber-600"></i>
+                    <span class="hidden sm:inline">Upgrade</span>
+                  </button>
                   <button type="button" id="bot-temp-toggle-btn" class="${!isFresh || (botPromptDraft || '').trim().length > 0 || pendingBotMedia ? 'hidden' : 'inline-flex'} items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${state.botTempMode ? 'border-slate-900 bg-slate-900 text-white shadow-sm' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'}" title="Private / Incognito Chat" aria-label="Incognito Chat">
                     <svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <path d="M3 11h18"/>
@@ -7834,10 +7818,19 @@
         const focusPostCommentBtn = t.closest('[data-focus-post-comment]');
         if (focusPostCommentBtn) {
           const pid = focusPostCommentBtn.dataset.focusPostComment;
+          if (!Array.isArray(state.openCommentPostIds)) state.openCommentPostIds = [];
+          const idx = state.openCommentPostIds.indexOf(pid);
+          const opening = idx === -1;
+          if (opening) state.openCommentPostIds.push(pid);
+          else state.openCommentPostIds.splice(idx, 1);
           const form = document.querySelector(`.comment-form[data-comment-post="${CSS.escape(pid)}"]`);
+          const wrap = form ? form.closest('.comment-form-wrap') : null;
+          if (wrap) wrap.classList.toggle('hidden', !opening);
           const inp = form ? form.querySelector('input') : null;
-          if (inp) { inp.focus(); inp.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
-          else openPostModal(pid);
+          if (opening) {
+            if (inp) { inp.focus(); inp.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+            else openPostModal(pid);
+          }
           return;
         }
 
@@ -8529,19 +8522,7 @@
         }
         if (t.closest('#open-create-menu-btn') || t.closest('[data-open-create-menu]')) {
           if (!requireAuth('create content')) return;
-          document.getElementById('create-menu-modal').classList.remove('hidden');
-          pushNavHistory();
-          if (window.lucide) window.lucide.createIcons();
-          return;
-        }
-        const createActionBtn = t.closest('[data-create-action]');
-        if (createActionBtn) {
-          if (!requireAuth('create content')) return;
-          const act = createActionBtn.dataset.createAction;
-          closeModal('create-menu-modal');
-          if (act === 'post') openCreatePostModal();
-          else if (act === 'reel') document.getElementById('reel-create-modal').classList.remove('hidden');
-          else if (act === 'live') document.getElementById('go-live-modal').classList.remove('hidden');
+          openCreatePostModal();
           pushNavHistory();
           if (window.lucide) window.lucide.createIcons();
           return;
@@ -12134,27 +12115,6 @@
         if (window.lucide) window.lucide.createIcons();
       });
 
-      on('go-live-form', 'submit', async (e) => {
-        e.preventDefault();
-        const me = requireAuth('go live'); if (!me) return;
-        const realm = document.getElementById('live-realm-input').value;
-        const topic = document.getElementById('live-topic-input').value.trim();
-        if (!topic) return;
-        try {
-          const data = await spiciApi('/api/posts', {
-            method: 'POST',
-            body: {
-              category: realm,
-              mood: 'Inspired',
-              text: `🔴 LIVE NOW (${realm}): ${topic} — Join in and share your quiet reflections! #live #${realm.toLowerCase()}`
-            }
-          });
-          applyServerSnapshot(data.state);
-          e.target.reset(); closeModal('go-live-modal');
-          state.appTab = 'feed';
-          saveState(); showToast('Live session started and shared to Home!'); renderAll();
-        } catch (err) { showToast(err.message || 'Could not start live session.', 'error'); }
-      });
       on('open-create-reel-btn', 'click', () => {
         if (!requireAuth('create a reel')) return;
         const modal = document.getElementById('reel-create-modal');
@@ -12287,7 +12247,8 @@
       }
       feedLoadingSkeleton = !state.posts.length;
 
-      if (initialHash === '#signin' && !getCurrentUser()) {
+      const isInstalledPwaGuest = isSpiciInstalled() && !getCurrentUser() && !loadDeviceAuth();
+      if ((initialHash === '#signin' && !getCurrentUser()) || isInstalledPwaGuest) {
         state.mode = 'website';
         state.webPage = 'signin';
       } else {
