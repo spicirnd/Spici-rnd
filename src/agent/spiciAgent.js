@@ -1284,7 +1284,95 @@ function buildPersonalIntelligenceBlock(userPrefs) {
   ].join('\n');
 }
 
-function buildSystemPrompt({ user, memories, userPrefs = null, styleRule, lang, media, postContext, isFirstTurn = true, activeBot = null, activeSkill = null, activeConnectors = [], teamMode = false, voiceMode = false }) {
+function isCasualBanterComment(commentText = '') {
+  const cleaned = String(commentText || '')
+    .replace(/@spici\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned || cleaned.length > 90) return false;
+
+  // Never treat factual, scientific, philosophical, or claim-checking comments as banter
+  const factualOrClaimRe = /\b(confirm(?:ed)?|true|false|fake|real|fact|verify|verified|source|sources|proof|prove|evidence|study|studies|research|paper|science|scientific|neuroscience|physics|quantum|biology|psychology|vedas?|vedic|upanishad|gita|bhagavad|dharma|yoga|pranayama|meditation|why|how|what|when|where|who|which|explain|compare|analyze|analyse|meaning|legit|myth|is\s+it|does\s+it|can\s+it|did\s+it)\b/i;
+  if (factualOrClaimRe.test(cleaned)) return false;
+  if (/\?/.test(cleaned) && cleaned.split(/\s+/).filter(Boolean).length > 3) return false;
+
+  const greetingRe = /^(?:hi+|hello+|hey+|yo+|sup+|namaste|gm|gn|good\s*(?:morning|afternoon|evening|night)|hola|what'?s\s*up)(?:[\s!.,🙏🔥✨😂🤣❤️👍]+)?$/i;
+  const reactionRe = /^(?:thanks?|thank\s*you|thx|ty|nice|cool|awesome|great|amazing|love\s*(?:this|it|u|you)|based|fire|lit|w|gg|agreed|facts|same|true\s*that|haha+|hehe+|lol+|lmao+|rofl+|bruh|bro|dude|jk|just\s*kidding)(?:[\s!.,🙏🔥✨😂🤣❤️👍💯]+)?$/i;
+  const playfulBotRe = /^(?:(?:haha+|hehe+|lol+|lmao+|bro|bruh|dude|yo|hey)\s+.*|(?:good|bad|smart|funny|wild)\s+bot|wake\s+up|touch\s+grass|you'?re\s+(?:funny|hilarious|wild|crazy)|need\s+(?:chai|coffee|tea)|chai\s+break)$/i;
+  const emojiOnlyRe = /^[\p{Emoji}\p{Emoji_Component}\s!.,~]+$/u;
+
+  return greetingRe.test(cleaned) || reactionRe.test(cleaned) || playfulBotRe.test(cleaned) || (cleaned.length <= 32 && emojiOnlyRe.test(cleaned));
+}
+
+function getCommentReplyGeminiConfig(modelName = '', { isBanter = false } = {}) {
+  const name = String(modelName || '').toLowerCase();
+  const usesLowThinking = /3\.8-flash/i.test(name) || /-pro(?:-|$)/i.test(name);
+  return {
+    temperature: isBanter ? 0.6 : 0.3,
+    maxOutputTokens: usesLowThinking ? 512 : 256,
+    thinkingConfig: {
+      thinkingLevel: usesLowThinking ? 'low' : 'minimal'
+    }
+  };
+}
+
+function buildCommentReplyPromptInstructions({ isBanter = false } = {}) {
+  if (isBanter) {
+    return [
+      'COMMENT REPLY MODE — BANTER / HUMOR (MANDATORY):',
+      '- Match the user\'s playful energy in 1-2 witty sentences with at most ONE emoji.',
+      '- Start directly; ZERO greetings like "Namaste" and ZERO filler ("Sure!", "Great question!").',
+      '- Plain text only: no Markdown headers, no bullet lists, no bolding.'
+    ].join('\n');
+  }
+  return [
+    'COMMENT REPLY MODE — GROK-STYLE HIGH-DENSITY OUTPUT (MANDATORY):',
+    '- Answer first: Start immediately with the direct verdict ("Yes.", "No.", or the core fact). NEVER open with greetings ("Namaste") or filler ("Sure!", "Absolutely!", "Great question!", "Of course!", "Here\'s what you need to know", "It\'s worth noting").',
+    '- Strict default structure: 1 tight plain-text paragraph, max 3 sentences, 40-80 words, under ~450 characters whenever practical.',
+    '  * Sentence 1: Direct verdict + core fact/date/entity.',
+    '  * Sentence 2: Specific numbers, scale, or primary verified source (use parentheses for compact extra detail).',
+    '  * Sentence 3: Latest status, caveat, or nuance (only if needed).',
+    '- Formatting: Plain text ONLY — NO Markdown headers (##), NO bullet lists, NO bolding (**), NO emojis. Use natural shorthand (Jan, Nov, 100k, US) to maximize facts per character.',
+    '- Ancient + Modern Science synthesis: Use the validated findings from Ancient Research, Science Research, and Evidence Validator below, and compress the conclusion into the same 1-3 punchy plain-text sentences instead of outputting 4 separate Markdown sections.',
+    '- Preserve all grounding & no-fabrication rules: never invent citations or unstated personal opinions, and never claim an ancient verse proves a modern scientific theory.'
+  ].join('\n');
+}
+
+function postProcessCommentReply(text = '', { isBanter = false } = {}) {
+  let out = String(text || '')
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .trim();
+  if (!out) return '';
+
+  // Strip accidental greetings or filler openings
+  out = out
+    .replace(/^(?:namaste(?:\s*🙏)?[!.,:\s-]*)/i, '')
+    .replace(/^(?:(?:sure|absolutely|certainly|of course|great question|good question|interesting question|here(?:'s| is) what you need to know|it(?:'s| is) worth noting(?: that)?)[!.,:\s-]+)+/i, '')
+    .trim();
+
+  if (!isBanter) {
+    out = out
+      .replace(/^#{1,6}\s+[^\n]*\n+/gm, '')
+      .replace(/^\s*[-*•]\s+/gm, '')
+      .replace(/\*\*(.*?)\*\*/g, '$1')
+      .replace(/__(.*?)__/g, '$1')
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
+      .replace(/\s*\n+\s*/g, ' ')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  } else {
+    out = out
+      .replace(/^#{1,6}\s+[^\n]*\n+/gm, '')
+      .replace(/^\s*[-*•]\s+/gm, '')
+      .replace(/\*\*(.*?)\*\*/g, '$1')
+      .replace(/\s*\n+\s*/g, ' ')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  }
+  return out;
+}
+
+function buildSystemPrompt({ user, memories, userPrefs = null, styleRule, lang, media, postContext, isFirstTurn = true, activeBot = null, activeSkill = null, activeConnectors = [], teamMode = false, voiceMode = false, mode = 'full_agent', isBanter = false }) {
   const memBlock = memories && memories.length
     ? memories.map((m) => `- [${m.category}] ${m.key}: ${m.value}`).join('\n')
     : 'None saved yet.';
@@ -1332,6 +1420,7 @@ function buildSystemPrompt({ user, memories, userPrefs = null, styleRule, lang, 
 
   return [
     SPICI_AI_SYSTEM_PROMPT,
+    mode === 'comment_reply' ? buildCommentReplyPromptInstructions({ isBanter }) : '',
     voiceMode ? 'Voice Mode Active (`voiceMode: true`): 2-3 natural spoken sentences, plain text only, zero markdown.' : '',
     userBlock,
     personalIntelBlock,
@@ -1438,7 +1527,7 @@ async function invokeWithTimeout(runnable, messages, timeoutMs = 25000, modelNam
   }
 }
 
-async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, onProgress, onToken, maxOutputTokens = 550 }) {
+async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, onProgress, onToken, maxOutputTokens = 550, mode = 'full_agent', isBanter = false }) {
   let lastErr = null;
   for (let i = 0; i < modelOrder.length; i++) {
     const modelName = modelOrder[i];
@@ -1447,14 +1536,19 @@ async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, 
         onProgress({ type: 'thinking', label: 'Thinking — working on it...' });
       }
       const isProModel = /-pro(?:-|$)/i.test(modelName) || /3\.8-flash/i.test(modelName);
+      const commentCfg = mode === 'comment_reply'
+        ? getCommentReplyGeminiConfig(modelName, { isBanter })
+        : null;
       const llmConfig = {
         model: modelName,
         apiKey,
-        temperature: isProModel ? 0.3 : 0.4,
-        maxOutputTokens,
+        temperature: commentCfg ? commentCfg.temperature : (isProModel ? 0.3 : 0.4),
+        maxOutputTokens: commentCfg ? commentCfg.maxOutputTokens : maxOutputTokens,
         maxRetries: 0
       };
-      if (!isProModel) {
+      if (commentCfg) {
+        llmConfig.thinkingConfig = commentCfg.thinkingConfig;
+      } else if (!isProModel) {
         llmConfig.thinkingConfig = { thinkingBudget: 0 };
       }
       if (GEMINI_BASE_URL) {
@@ -1527,7 +1621,7 @@ async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, 
   throw lastErr || new Error('All Gemini models failed.');
 }
 
-async function invokeOpenAICompatFallback({ queryText, history = [], systemPrompt = '', maxTokens = 550 }) {
+async function invokeOpenAICompatFallback({ queryText, history = [], systemPrompt = '', maxTokens = 550, mode = 'full_agent', isBanter = false }) {
   const groqKey = cleanEnvKey(process.env.GROQ_API_KEY);
   const openrouterKey = cleanEnvKey(process.env.OPENROUTER_API_KEY);
   const openaiKey = cleanEnvKey(process.env.OPENAI_API_KEY);
@@ -1572,6 +1666,8 @@ async function invokeOpenAICompatFallback({ queryText, history = [], systemPromp
     return msgs;
   };
 
+  const effectiveMaxTokens = mode === 'comment_reply' ? 160 : maxTokens;
+  const effectiveTemp = mode === 'comment_reply' ? (isBanter ? 0.6 : 0.3) : 0.35;
   let lastCompatReason = '';
   for (const prov of candidates) {
     try {
@@ -1583,7 +1679,7 @@ async function invokeOpenAICompatFallback({ queryText, history = [], systemPromp
           'Authorization': `Bearer ${prov.key}`,
           'User-Agent': 'SpiciRnD/1.0'
         },
-        body: JSON.stringify({ model: prov.model, messages, temperature: 0.35, max_tokens: maxTokens }),
+        body: JSON.stringify({ model: prov.model, messages, temperature: effectiveTemp, max_tokens: effectiveMaxTokens }),
         signal: AbortSignal.timeout(18000)
       });
       if (!resp.ok && (resp.status === 400 || resp.status === 413)) {
@@ -1597,7 +1693,7 @@ async function invokeOpenAICompatFallback({ queryText, history = [], systemPromp
             'Authorization': `Bearer ${prov.key}`,
             'User-Agent': 'SpiciRnD/1.0'
           },
-          body: JSON.stringify({ model: prov.model, messages: compactMsgs, temperature: 0.35, max_tokens: maxTokens }),
+          body: JSON.stringify({ model: prov.model, messages: compactMsgs, temperature: effectiveTemp, max_tokens: effectiveMaxTokens }),
           signal: AbortSignal.timeout(18000)
         });
       }
@@ -1625,7 +1721,7 @@ async function invokeOpenAICompatFallback({ queryText, history = [], systemPromp
   return lastCompatReason ? { text: '', provider: '', errorReason: lastCompatReason } : null;
 }
 
-async function invokeGeminiDirectFallback({ apiKey, queryText, history = [], systemPrompt = '', media = null, modelOrder = null, maxOutputTokens = 550 }) {
+async function invokeGeminiDirectFallback({ apiKey, queryText, history = [], systemPrompt = '', media = null, modelOrder = null, maxOutputTokens = 550, mode = 'full_agent', isBanter = false }) {
   const key = String(apiKey || '').trim();
   if (!key) return { text: '', modelUsed: '', isLocationBlocked: false };
 
@@ -1654,8 +1750,17 @@ async function invokeGeminiDirectFallback({ apiKey, queryText, history = [], sys
     const isProModel = /-pro(?:-|$)/i.test(modelName) || /3\.8-flash/i.test(modelName);
     try {
       const endpoint = `${baseRoot}/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(key)}`;
-      const generationConfig = { temperature: isProModel ? 0.3 : 0.4, maxOutputTokens };
-      if (!isProModel) {
+      const commentCfg = mode === 'comment_reply'
+        ? getCommentReplyGeminiConfig(modelName, { isBanter })
+        : null;
+      const generationConfig = commentCfg
+        ? {
+            temperature: commentCfg.temperature,
+            maxOutputTokens: commentCfg.maxOutputTokens,
+            thinkingConfig: commentCfg.thinkingConfig
+          }
+        : { temperature: isProModel ? 0.3 : 0.4, maxOutputTokens };
+      if (!commentCfg && !isProModel) {
         generationConfig.thinkingConfig = { thinkingBudget: 0 };
       }
       const body = {
@@ -1702,7 +1807,7 @@ async function invokeGeminiDirectFallback({ apiKey, queryText, history = [], sys
   return { text: '', modelUsed: '', isLocationBlocked: locationBlocked, errorReason };
 }
 
-async function invokeGeminiWithGoogleSearch({ queryText, history = [], systemPrompt = '', maxTokens = 800, apiKey = '' }) {
+async function invokeGeminiWithGoogleSearch({ queryText, history = [], systemPrompt = '', maxTokens = 800, apiKey = '', mode = 'full_agent', isBanter = false }) {
   const keys = getGeminiCandidateKeys(apiKey);
   if (!keys.length) return null;
   const baseRoot = (GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
@@ -1722,14 +1827,23 @@ async function invokeGeminiWithGoogleSearch({ queryText, history = [], systemPro
     for (const modelName of ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite']) {
       try {
         const endpoint = `${baseRoot}/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(key)}`;
+        const commentCfg = mode === 'comment_reply'
+          ? getCommentReplyGeminiConfig(modelName, { isBanter })
+          : null;
         const body = {
           contents,
           tools: [{ google_search: {} }],
-          generationConfig: {
-            temperature: 0.35,
-            maxOutputTokens: maxTokens,
-            thinkingConfig: { thinkingBudget: 0 }
-          }
+          generationConfig: commentCfg
+            ? {
+                temperature: commentCfg.temperature,
+                maxOutputTokens: commentCfg.maxOutputTokens,
+                thinkingConfig: commentCfg.thinkingConfig
+              }
+            : {
+                temperature: 0.35,
+                maxOutputTokens: maxTokens,
+                thinkingConfig: { thinkingBudget: 0 }
+              }
         };
         if (systemPrompt) {
           body.systemInstruction = { parts: [{ text: systemPrompt }] };
@@ -1759,12 +1873,12 @@ async function invokeGeminiWithGoogleSearch({ queryText, history = [], systemPro
   return null;
 }
 
-async function buildSmartFallback({ queryText, history = [], systemPrompt = '', postContext = null, isLocationBlocked = false, errorReason = '', lang = 'en-IN', apiKey = '', backupGeminiKeys = [], media = null, modelOrder = null, maxTokens = 550 }) {
+async function buildSmartFallback({ queryText, history = [], systemPrompt = '', postContext = null, isLocationBlocked = false, errorReason = '', lang = 'en-IN', apiKey = '', backupGeminiKeys = [], media = null, modelOrder = null, maxTokens = 550, mode = 'full_agent', isBanter = false }) {
   let geoBlocked = Boolean(isLocationBlocked);
   let reason = errorReason || (geoBlocked ? 'geo_blocked' : '');
   const skipDirect = geoBlocked || reason === 'credits_depleted' || reason === 'invalid_key';
   if (apiKey && !skipDirect) {
-    const directGemini = await invokeGeminiDirectFallback({ apiKey, queryText, history, systemPrompt, media, modelOrder, maxOutputTokens: maxTokens });
+    const directGemini = await invokeGeminiDirectFallback({ apiKey, queryText, history, systemPrompt, media, modelOrder, maxOutputTokens: maxTokens, mode, isBanter });
     if (directGemini.isLocationBlocked) geoBlocked = true;
     if (directGemini.errorReason) reason = directGemini.errorReason;
     if (directGemini.text) {
@@ -1773,14 +1887,14 @@ async function buildSmartFallback({ queryText, history = [], systemPrompt = '', 
   }
   if (!geoBlocked && Array.isArray(backupGeminiKeys) && backupGeminiKeys.length) {
     for (const bk of backupGeminiKeys) {
-      const directBackup = await invokeGeminiDirectFallback({ apiKey: bk, queryText, history, systemPrompt, media, modelOrder, maxOutputTokens: maxTokens });
+      const directBackup = await invokeGeminiDirectFallback({ apiKey: bk, queryText, history, systemPrompt, media, modelOrder, maxOutputTokens: maxTokens, mode, isBanter });
       if (directBackup.text) {
         return { text: directBackup.text, sources: [], usedDirectAi: true, modelUsed: 'Spici AI' };
       }
     }
   }
 
-  const compat = await invokeOpenAICompatFallback({ queryText, history, systemPrompt, maxTokens });
+  const compat = await invokeOpenAICompatFallback({ queryText, history, systemPrompt, maxTokens, mode, isBanter });
   if (compat && compat.text) {
     return { text: compat.text, sources: [], usedCompatAi: true, modelUsed: 'Spici AI' };
   }
@@ -1986,10 +2100,15 @@ async function runSpiciAgent({
   allowDelegation = true,
   preferredLang = '',
   voiceMode = false,
+  mode = 'full_agent',
+  commentText = '',
   onProgress = null,
   onToken = null
 }) {
+  const resolvedMode = mode === 'comment_reply' ? 'comment_reply' : 'full_agent';
+  const isCommentReply = resolvedMode === 'comment_reply';
   const rawQueryText = String(message || '').trim();
+  const isBanterComment = isCommentReply && isCasualBanterComment(commentText || rawQueryText);
   const isPulseRequest = /^\/pulse\b/i.test(rawQueryText);
   let queryText = rawQueryText;
   if (isPulseRequest) {
@@ -2116,13 +2235,15 @@ async function runSpiciAgent({
   ];
 
   const wantsLiveWebSearch = Boolean(
-    modules.useWebSearch || (
-      !media &&
-      !teamMode &&
-      !activeSkill &&
-      !detectImageRequest(queryText).isImageRequest &&
-      !detectDocumentRequest(queryText).isDocRequest &&
-      needsLiveWebSearch(queryText)
+    !isCommentReply && (
+      modules.useWebSearch || (
+        !media &&
+        !teamMode &&
+        !activeSkill &&
+        !detectImageRequest(queryText).isImageRequest &&
+        !detectDocumentRequest(queryText).isDocRequest &&
+        needsLiveWebSearch(queryText)
+      )
     )
   );
   if (wantsLiveWebSearch) {
@@ -2231,6 +2352,7 @@ async function runSpiciAgent({
 
   const groqKey = cleanEnvKey(process.env.GROQ_API_KEY);
   const canRouteGroqFirst = Boolean(
+    !isCommentReply &&
     groqKey &&
     !wantsLiveWebSearch &&
     !media &&
@@ -2619,38 +2741,52 @@ async function runSpiciAgent({
       ? `Personal Profile (${profile.owner || 'Vanam Shiva Kumar'}):\n- Thinking Pattern: ${(profile.thinking_pattern || []).join('; ')}\n- Tone: ${profile.communication_style?.tone || 'calm, beginner-friendly yet rigorous'}\n- Languages: ${profileLanguages}\n- Guardrails: ${(profile.guardrails || []).join('; ')}`
       : `Languages: ${profileLanguages}\nGuardrails: Never claim an ancient verse proves a modern scientific theory. Never invent unstated personal opinions. Label proven science vs. theory vs. philosophical interpretation.`;
 
-    const synthPrompt = [
-      buildSystemPrompt({
-        user,
-        memories,
-        styleRule,
-        lang,
-        media,
-        postContext,
-        isFirstTurn,
-        activeBot,
-        activeSkill,
-        activeConnectors,
-        teamMode,
-        voiceMode
-      }),
-      profileBlock,
-      'You MUST structure your response with these exact sections:',
-      'Direct Answer',
-      '## Ancient Insight',
-      '## Modern Science',
-      '## Critical Validation',
-      '## References',
-      'Cite exact verse numbers/editions and paper years/URLs from the retrieved context below. Follow all guardrails strictly:',
-      '- Always copy the exact `https://...` paper URLs and verse citations from the retrieved context into `## References`.',
-      '- If the user asks whether ancient texts proved modern technology/inventions, explicitly state "No — ancient texts do not scientifically prove modern technology" in both Direct Answer and Critical Validation.',
-      '- If the user asks for "my personal opinion" on a topic not explicitly present in `spici_personal_profile.json`, explicitly state "Your personal profile does not state a personal opinion on this topic, so I will not fabricate one."',
-      `\n[Ancient Research]\n${graphState.ancientContext || 'None'}`,
-      `\n[Science Research]\n${graphState.scienceContext || 'None'}`,
-      `\n[Evidence Validator]\n${graphState.validationNotes || 'None'}`
-    ].join('\n\n');
+    const baseSysPrompt = buildSystemPrompt({
+      user,
+      memories,
+      styleRule,
+      lang,
+      media,
+      postContext,
+      isFirstTurn,
+      activeBot,
+      activeSkill,
+      activeConnectors,
+      teamMode,
+      voiceMode,
+      mode: resolvedMode,
+      isBanter: isBanterComment
+    });
+
+    const synthPrompt = isCommentReply
+      ? [
+          baseSysPrompt,
+          profileBlock,
+          buildCommentReplyPromptInstructions({ isBanter: isBanterComment }),
+          isBanterComment ? '' : `\n[Ancient Research]\n${graphState.ancientContext || 'None'}`,
+          isBanterComment ? '' : `\n[Science Research]\n${graphState.scienceContext || 'None'}`,
+          isBanterComment ? '' : `\n[Evidence Validator]\n${graphState.validationNotes || 'None'}`
+        ].filter(Boolean).join('\n\n')
+      : [
+          baseSysPrompt,
+          profileBlock,
+          'You MUST structure your response with these exact sections:',
+          'Direct Answer',
+          '## Ancient Insight',
+          '## Modern Science',
+          '## Critical Validation',
+          '## References',
+          'Cite exact verse numbers/editions and paper years/URLs from the retrieved context below. Follow all guardrails strictly:',
+          '- Always copy the exact `https://...` paper URLs and verse citations from the retrieved context into `## References`.',
+          '- If the user asks whether ancient texts proved modern technology/inventions, explicitly state "No — ancient texts do not scientifically prove modern technology" in both Direct Answer and Critical Validation.',
+          '- If the user asks for "my personal opinion" on a topic not explicitly present in `spici_personal_profile.json`, explicitly state "Your personal profile does not state a personal opinion on this topic, so I will not fabricate one."',
+          `\n[Ancient Research]\n${graphState.ancientContext || 'None'}`,
+          `\n[Science Research]\n${graphState.scienceContext || 'None'}`,
+          `\n[Evidence Validator]\n${graphState.validationNotes || 'None'}`
+        ].join('\n\n');
 
     const recentHist = normalizeConversationHistory(baseHistory).slice(-2);
+    const hasFreeLlmConfigured = Boolean(cleanEnvKey(process.env.FREELLMAPI_API_KEY) || cleanEnvKey(process.env.FREELLMAPI_BASE_URL));
     const baseUrl = (process.env.FREELLMAPI_BASE_URL || 'http://127.0.0.1:31415/v1').replace(/\/$/, '');
     const modelName = process.env.FREELLMAPI_MODEL || 'auto';
     const messages = [
@@ -2662,58 +2798,114 @@ async function runSpiciAgent({
       { role: 'user', content: queryText }
     ];
 
-    const res = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${process.env.FREELLMAPI_API_KEY || ''}`
-      },
-      body: JSON.stringify({
-        model: modelName,
-        messages,
-        max_tokens: 2500,
-        temperature: 0.3
-      }),
-      signal: AbortSignal.timeout(60000)
-    });
+    let content = '';
+    let resolvedModelUsed = modelName;
 
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      console.error('[FreeLLMAPI error]', res.status, errText);
-      throw new Error(`FreeLLMAPI HTTP ${res.status}: ${errText || res.statusText}`);
+    if (!isCommentReply || hasFreeLlmConfigured) {
+      try {
+        const res = await fetch(`${baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${process.env.FREELLMAPI_API_KEY || ''}`
+          },
+          body: JSON.stringify({
+            model: modelName,
+            messages,
+            max_tokens: isCommentReply ? 160 : 2500,
+            temperature: isCommentReply ? (isBanterComment ? 0.6 : 0.3) : 0.3
+          }),
+          signal: AbortSignal.timeout(60000)
+        });
+
+        if (!res.ok) {
+          const errText = await res.text().catch(() => '');
+          console.error('[FreeLLMAPI error]', res.status, errText);
+          throw new Error(`FreeLLMAPI HTTP ${res.status}: ${errText || res.statusText}`);
+        }
+
+        const data = await res.json();
+        content = String(data?.choices?.[0]?.message?.content || '')
+          .replace(/<think>[\s\S]*?<\/think>/gi, '')
+          .trim();
+        resolvedModelUsed = data?.model || modelName;
+      } catch (freeErr) {
+        if (!isCommentReply) throw freeErr;
+        console.warn('[SpiciAgent] comment_reply FreeLLMAPI failed, falling back to Gemini/OpenAI-compat:', freeErr.message);
+      }
     }
 
-    const data = await res.json();
-    let content = String(data?.choices?.[0]?.message?.content || '')
-      .replace(/<think>[\s\S]*?<\/think>/gi, '')
-      .trim();
+    if (isCommentReply && !content) {
+      for (const gk of geminiKeys) {
+        const gemHit = await invokeGeminiDirectFallback({
+          apiKey: gk,
+          queryText,
+          history: recentHist,
+          systemPrompt: synthPrompt,
+          media,
+          modelOrder,
+          mode: 'comment_reply',
+          isBanter: isBanterComment
+        });
+        if (gemHit && gemHit.text) {
+          content = gemHit.text;
+          resolvedModelUsed = gemHit.modelUsed || 'gemini-comment-reply';
+          break;
+        }
+      }
+    }
+
+    if (isCommentReply && !content) {
+      const compatHit = await invokeOpenAICompatFallback({
+        queryText,
+        history: recentHist,
+        systemPrompt: synthPrompt,
+        maxTokens: 160,
+        mode: 'comment_reply',
+        isBanter: isBanterComment
+      });
+      if (compatHit && compatHit.text) {
+        content = compatHit.text;
+        resolvedModelUsed = compatHit.model || compatHit.provider || 'compat-comment-reply';
+      }
+    }
+
     if (!content) {
       throw new Error('FreeLLMAPI returned empty response.');
     }
 
-    const scienceSources = Array.isArray(graphState.scienceSources) ? graphState.scienceSources : [];
-    if (!/https?:\/\//i.test(content) && scienceSources.length > 0) {
-      const refLines = scienceSources.map((s) => `- ${s}`).join('\n');
-      if (/##\s*References/i.test(content)) {
-        content = `${content}\n${refLines}`;
-      } else {
-        content = `${content}\n\n## References\n${refLines}`;
+    if (isCommentReply) {
+      content = postProcessCommentReply(content, { isBanter: isBanterComment });
+    } else {
+      const scienceSources = Array.isArray(graphState.scienceSources) ? graphState.scienceSources : [];
+      if (!/https?:\/\//i.test(content) && scienceSources.length > 0) {
+        const refLines = scienceSources.map((s) => `- ${s}`).join('\n');
+        if (/##\s*References/i.test(content)) {
+          content = `${content}\n${refLines}`;
+        } else {
+          content = `${content}\n\n## References\n${refLines}`;
+        }
       }
     }
 
     return {
       messages: [new AIMessage(content)],
-      modelUsed: data?.model || modelName,
+      modelUsed: resolvedModelUsed,
       steps: [{ node: 'personal_synthesizer', status: 'done' }]
     };
   };
+
+  const entryRouter = () => (isBanterComment ? 'personal_synthesizer' : 'ancient_research');
 
   const graph = new StateGraph(AgentState)
     .addNode('ancient_research', ancientResearchNode)
     .addNode('science_research', scienceResearchNode)
     .addNode('evidence_validator', evidenceValidatorNode)
     .addNode('personal_synthesizer', personalSynthesizerNode)
-    .addEdge(START, 'ancient_research')
+    .addConditionalEdges(START, entryRouter, {
+      ancient_research: 'ancient_research',
+      personal_synthesizer: 'personal_synthesizer'
+    })
     .addEdge('ancient_research', 'science_research')
     .addEdge('science_research', 'evidence_validator')
     .addEdge('evidence_validator', 'personal_synthesizer')
@@ -2722,7 +2914,7 @@ async function runSpiciAgent({
 
   let finalState;
   try {
-    if (!apiKey && !process.env.FREELLMAPI_API_KEY && !process.env.FREELLMAPI_BASE_URL) {
+    if (!hasAnyLiveProvider && !process.env.FREELLMAPI_BASE_URL) {
       const noGeminiErr = new Error('No LLM API key or FreeLLMAPI base URL configured.');
       noGeminiErr.errorReason = '';
       throw noGeminiErr;
@@ -2743,7 +2935,9 @@ async function runSpiciAgent({
         activeSkill,
         activeConnectors,
         teamMode,
-        voiceMode
+        voiceMode,
+        mode: resolvedMode,
+        isBanter: isBanterComment
       }),
       extraModulesBlock
     ].filter(Boolean).join('\n\n');
@@ -2759,10 +2953,14 @@ async function runSpiciAgent({
       backupGeminiKeys: geminiKeys.slice(1),
       media,
       modelOrder,
-      maxTokens
+      maxTokens,
+      mode: resolvedMode,
+      isBanter: isBanterComment
     });
     const usedLiveFallback = Boolean(smart.usedDirectAi || smart.usedCompatAi);
-    let fallback = ensureFirstTurnGreeting(smart.text, isFirstTurn, postContext);
+    let fallback = isCommentReply
+      ? postProcessCommentReply(smart.text, { isBanter: isBanterComment })
+      : ensureFirstTurnGreeting(smart.text, isFirstTurn, postContext);
     const imgCheck = detectImageRequest(queryText);
     if (imgCheck.isImageRequest && !contextOut.images.length && apiKey && !(err && (err.isLocationBlocked || err.isCreditsDepleted || err.isInvalidKey))) {
       const genImg = await generateGeminiImage({ apiKey, prompt: queryText, title: queryText.slice(0, 64) });
@@ -2854,7 +3052,9 @@ async function runSpiciAgent({
     usedFallback = true;
     replyText = spiciBot.generateReply(queryText, postContext ? postContext.category : 'Spirituality', false, lang);
   }
-  replyText = ensureFirstTurnGreeting(replyText, isFirstTurn, postContext);
+  replyText = isCommentReply
+    ? postProcessCommentReply(replyText, { isBanter: isBanterComment })
+    : ensureFirstTurnGreeting(replyText, isFirstTurn, postContext);
   if (cacheKey && !usedFallback && replyText) {
     setCachedResponse(cacheKey, replyText);
   }
@@ -3053,6 +3253,8 @@ async function runQuickSpiciMention({ text, category = 'Spirituality', user = nu
     const res = await runSpiciAgent({
       user,
       message: userQuestion,
+      commentText: clean,
+      mode: 'comment_reply',
       media,
       modelMode: 'auto',
       tempMode: true,
@@ -3085,5 +3287,8 @@ module.exports = {
   invokeOpenAICompatFallback,
   runSpiciAgent,
   runQuickSpiciMention,
-  detectLanguage
+  detectLanguage,
+  isCasualBanterComment,
+  getCommentReplyGeminiConfig,
+  postProcessCommentReply
 };
