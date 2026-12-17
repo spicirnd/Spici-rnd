@@ -1,4 +1,4 @@
-const SW_CACHE_VERSION = 'spici-cache-v15';
+const SW_CACHE_VERSION = 'spici-cache-v16';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
