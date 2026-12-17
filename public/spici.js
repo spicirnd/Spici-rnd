@@ -1320,8 +1320,59 @@
       function formatPostTextWithTags(text) {
         return esc(text).replace(/(^|[\s(>])(#[a-zA-Z][a-zA-Z0-9_]*)/g, (m, prefix, tag) => {
           const clean = tag.slice(1);
-          return `${prefix}<button type="button" data-jump-tag="${esc(clean)}" class="font-semibold text-cyan-300 hover:underline">${tag}</button>`;
+          return `${prefix}<button type="button" data-jump-tag="${esc(clean)}" class="spici-chip-sm font-semibold text-cyan-300 hover:underline">${tag}</button>`;
         });
+      }
+
+      function formatPostContentNotepad(text, post = null) {
+        const raw = String(text || '').replace(/\r\n/g, '\n').trim();
+        if (!raw) return '';
+
+        const lines = raw.split('\n');
+        let trailingTags = [];
+        while (lines.length > 0 && !lines[lines.length - 1].trim()) {
+          lines.pop();
+        }
+        if (lines.length > 1) {
+          const lastLine = lines[lines.length - 1].trim();
+          const tagTokens = lastLine.split(/\s+/).filter(Boolean);
+          if (tagTokens.length > 0 && tagTokens.every((t) => /^#[a-zA-Z][a-zA-Z0-9_]*$/.test(t))) {
+            trailingTags = tagTokens;
+            lines.pop();
+            while (lines.length > 0 && !lines[lines.length - 1].trim()) {
+              lines.pop();
+            }
+          }
+        }
+
+        let titleHtml = '';
+        let bodyLines = lines;
+        const firstLine = lines.length ? lines[0].trim() : '';
+        const hasMoreLines = lines.slice(1).some((l) => l.trim().length > 0);
+        const looksLikeList = /^([-*•]|\d+[.)])\s+/.test(firstLine);
+        const isQaTitled = Boolean(post && post.plainSummary && firstLine === String(post.plainSummary).trim());
+        const isHeadline = firstLine.length > 0 && firstLine.length <= 115 && !looksLikeList && (
+          isQaTitled || /[?!:]$/.test(firstLine) || firstLine.length <= 72
+        );
+
+        if (hasMoreLines && isHeadline) {
+          titleHtml = `<h3 class="spici-post-title">${formatPostTextWithTags(firstLine)}</h3>`;
+          bodyLines = lines.slice(1);
+          while (bodyLines.length > 0 && !bodyLines[0].trim()) {
+            bodyLines.shift();
+          }
+        }
+
+        const bodyText = bodyLines.join('\n').trim();
+        const bodyHtml = bodyText
+          ? `<div class="spici-post-body">${formatPostTextWithTags(bodyText)}</div>`
+          : '';
+
+        const tagsHtml = trailingTags.length
+          ? `<div class="spici-post-tags">${trailingTags.map((tag) => `<button type="button" data-jump-tag="${esc(tag.slice(1))}" class="spici-chip-sm spici-post-tag-btn">${esc(tag)}</button>`).join('')}</div>`
+          : '';
+
+        return `${titleHtml}${bodyHtml}${tagsHtml}`;
       }
 
       function copyTextSafe(text) {
@@ -2387,7 +2438,7 @@
                 ${post.sourceUrl ? `<a href="${esc(post.sourceUrl)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-400/10 px-2.5 py-0.5 font-bold text-emerald-300 hover:underline">🔗 Source Attached</a>` : ''}
                 ${post.plainSummary ? `<button type="button" data-toggle-summary="${esc(post.id)}" class="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-2 py-0.5 font-semibold text-cyan-300">Plain-English Summary</button>` : ''}
               </div>
-              <p class="text-sm leading-relaxed text-slate-100 whitespace-pre-line">${formatPostTextWithTags(post.text)}</p>
+              <div class="spici-post-content">${formatPostContentNotepad(post.text, post)}</div>
               ${post.plainSummary ? `<div id="summary-box-${esc(post.id)}" class="hidden rounded-xl border border-cyan-400/25 bg-cyan-400/10 p-2.5 text-xs text-slate-200"><strong class="text-cyan-300">Plain-English:</strong> ${esc(post.plainSummary)}</div>` : ''}
             </div>
 
@@ -2429,7 +2480,7 @@
               </button>
             </div>
 
-            <div class="border-t border-white/[0.05] bg-black/20 px-4 py-2.5 space-y-2.5">
+            <div class="spici-post-answers border-t border-white/[0.05] bg-black/20 px-4 py-2.5 space-y-2.5">
               ${(post.comments || []).map((c, idx) => renderCommentItemHTML({
                 comment: c,
                 targetType: 'post',

@@ -1123,3 +1123,70 @@
       }
     }
 
+    /* Notepad-style Feed & Q&A Post Hierarchy */
+    .spici-post-content {
+      display: block;
+    }
+
+    .spici-post-title {
+      font-size: 1.1rem;
+      font-weight: 700;
+      line-height: 1.35;
+      margin: 0 0 7px 0;
+      color: #FFFFFF;
+      letter-spacing: -0.015em;
+    }
+
+    :root[data-theme="light"] .spici-post-title {
+      color: #0A0A0A;
+    }
+
+    .spici-post-body {
+      font-size: 0.95rem;
+      font-weight: 400;
+      line-height: 1.6;
+      color: #E5E5E5;
+      white-space: pre-line;
+      word-break: break-word;
+    }
+
+    :root[data-theme="light"] .spici-post-body {
+      color: #262626;
+    }
+
+    .spici-post-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 10px;
+      margin-top: 8px;
+    }
+
+    .spici-post-tag-btn {
+      font-size: 0.8rem;
+      font-weight: 500;
+      line-height: 1.4;
+      color: var(--muted);
+      background: transparent;
+      border: none;
+      padding: 0;
+      min-height: auto !important;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+
+    .spici-post-tag-btn:hover {
+      color: var(--accent);
+      text-decoration: underline;
+    }
+
+    .spici-post-answers {
+      border-top: 1px solid var(--border) !important;
+      margin-top: 4px;
+      padding-top: 12px;
+      background: rgba(0, 0, 0, 0.14);
+    }
+
+    :root[data-theme="light"] .spici-post-answers {
+      background: rgba(17, 19, 24, 0.025);
+    }
+
