@@ -1714,6 +1714,8 @@
           } else {
             hAvatar.className = 'hidden';
             hAvatar.innerHTML = '';
+            const mAvatar = document.getElementById('mobile-header-avatar');
+            if (mAvatar) mAvatar.innerHTML = '<i data-lucide="user" class="h-4 w-4"></i>';
           }
         }
         if (hName) hName.textContent = me ? '@' + me.username : 'Login';

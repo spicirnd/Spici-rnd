@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Spici — Spirituality &amp; Science | Beyond Human Limitation</title>
   <meta name="description" content="Spici (Est. 27/11/2026, India) by Vanam Shiva Kumar — uniting personal spiritual experiences and modern scientific trends to evolve human awareness beyond limitation." />
   <meta name="theme-color" content="#000000" />
@@ -424,6 +424,24 @@
         <aside id="app-left-rail" class="hidden md:block min-w-0">
           <div class="md:h-[100dvh] md:sticky md:top-0 md:flex md:flex-col md:justify-between md:px-2 xl:px-4 md:py-4 space-y-4">
             <div class="space-y-1.5">
+              <button type="button" data-app-tab="feed" class="mb-2 flex w-full items-center justify-center xl:justify-start px-3 py-2" aria-label="Spici Home">
+                <svg viewBox="0 0 132 48" class="h-[26px] w-auto max-w-[140px] object-contain" role="img" aria-label="SP/CI Wordmark">
+                  <defs>
+                    <linearGradient id="spiciRailWordmarkGrad" x1="0" y1="1" x2="1" y2="0">
+                      <stop offset="0%" stop-color="#d97706"/>
+                      <stop offset="52%" stop-color="#0284c7"/>
+                      <stop offset="100%" stop-color="#7c3aed"/>
+                    </linearGradient>
+                  </defs>
+                  <text x="6" y="34" font-family="Georgia, serif" font-weight="800" font-size="29" fill="#0F1419">S</text>
+                  <circle cx="31" cy="24" r="2.2" fill="#d97706"/>
+                  <text x="39" y="29" font-family="Inter, sans-serif" font-weight="700" font-size="15" fill="#0F1419">P</text>
+                  <line x1="54" y1="39" x2="72" y2="9" stroke="url(#spiciRailWordmarkGrad)" stroke-width="3.6" stroke-linecap="round"/>
+                  <text x="73" y="33" font-family="Inter, sans-serif" font-weight="700" font-size="15" fill="#0F1419">C</text>
+                  <circle cx="94" cy="24" r="2.2" fill="#0284c7"/>
+                  <text x="104" y="34" font-family="Georgia, serif" font-weight="800" font-size="28" fill="#0F1419">I</text>
+                </svg>
+              </button>
               <button type="button" data-app-tab="feed" class="app-nav-btn flex w-full items-center justify-center xl:justify-start gap-3.5 rounded-full px-3 py-2.5 text-[15px] font-semibold text-[#0F1419] transition hover:bg-[#EFF3F4]"><i data-lucide="home" class="h-6 w-6 shrink-0"></i> <span class="hidden xl:inline">Home</span></button>
               <button type="button" data-app-tab="search" class="app-nav-btn flex w-full items-center justify-center xl:justify-start gap-3.5 rounded-full px-3 py-2.5 text-[15px] font-semibold text-[#0F1419] transition hover:bg-[#EFF3F4]"><i data-lucide="search" class="h-6 w-6 shrink-0"></i> <span class="hidden xl:inline">Search</span></button>
               <button type="button" data-app-tab="bot" class="app-nav-btn flex w-full items-center justify-center xl:justify-start gap-3.5 rounded-full px-3 py-2.5 text-[15px] font-semibold text-[#0F1419] transition hover:bg-[#EFF3F4]"><svg viewBox="0 0 64 64" class="h-6 w-6 shrink-0 rounded-md border border-[#EFF3F4] bg-white" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#ffffff"/><text x="10" y="45" font-family="Georgia, serif" font-weight="800" font-size="35" fill="#0F1419">S</text><line x1="33" y1="50" x2="49" y2="14" stroke="#1D9BF0" stroke-width="5" stroke-linecap="round"/><circle cx="52" cy="46" r="4.2" fill="#0F1419"/></svg> <span class="hidden xl:inline">Spici AI</span></button>
@@ -448,18 +466,7 @@
         <section id="app-center-section" class="min-w-0 w-full">
 
           <!-- APP VIEW 1: FEED -->
-          <div id="app-view-feed" class="app-view fade-in space-y-4">
-            <!-- Slim Persistent Install Banner (Top of Home Feed) -->
-            <div class="spici-install-banner flex flex-nowrap items-center justify-between gap-2 rounded-2xl border border-slate-200 dark:border-white/15 bg-white/95 dark:bg-[#14171f] px-3.5 py-2 shadow-sm">
-              <div class="flex items-center gap-2.5 min-w-0 flex-1">
-                <img src="/spici-icon-192.png" alt="Spici" class="h-7 w-7 shrink-0 rounded-lg" />
-                <div class="min-w-0 flex-1">
-                  <p class="truncate text-xs font-bold text-slate-900 dark:text-white">Install Spici App for a better experience</p>
-                  <p class="spici-install-sub truncate text-[10.5px] text-slate-500 dark:text-slate-400">Fast full-screen Home Feed &amp; Q&amp;A</p>
-                </div>
-              </div>
-              <button type="button" class="spici-install-trigger shrink-0 rounded-full bg-slate-900 dark:bg-white px-3.5 py-1 text-[11px] font-bold text-white dark:text-slate-950 hover:opacity-90 transition">Install</button>
-            </div>
+          <div id="app-view-feed" class="app-view fade-in">
 
             <!-- Guest Home Quick Bar (Shown when not logged in) -->
             <div id="feed-guest-quick-bar" class="hidden flex items-center justify-between gap-2 px-1">
@@ -488,10 +495,21 @@
                 <i data-lucide="user" class="h-4 w-4"></i>
               </button>
               <button type="button" id="feed-spici-icon-btn" class="flex items-center justify-center" title="Spici" aria-label="Spici">
-                <svg viewBox="0 0 64 64" class="h-7 w-7" role="img" aria-label="Spici Logo">
-                  <text x="10" y="45" font-family="Georgia, serif" font-weight="800" font-size="35" fill="#0F1419">s</text>
-                  <line x1="33" y1="50" x2="49" y2="14" stroke="#1D9BF0" stroke-width="5" stroke-linecap="round"/>
-                  <circle cx="52" cy="46" r="4.2" fill="#0F1419"/>
+                <svg viewBox="0 0 132 48" class="h-[26px] w-auto max-w-[140px] object-contain" role="img" aria-label="SP/CI Wordmark">
+                  <defs>
+                    <linearGradient id="spiciHeaderWordmarkGrad" x1="0" y1="1" x2="1" y2="0">
+                      <stop offset="0%" stop-color="#d97706"/>
+                      <stop offset="52%" stop-color="#0284c7"/>
+                      <stop offset="100%" stop-color="#7c3aed"/>
+                    </linearGradient>
+                  </defs>
+                  <text x="6" y="34" font-family="Georgia, serif" font-weight="800" font-size="29" fill="#0F1419">S</text>
+                  <circle cx="31" cy="24" r="2.2" fill="#d97706"/>
+                  <text x="39" y="29" font-family="Inter, sans-serif" font-weight="700" font-size="15" fill="#0F1419">P</text>
+                  <line x1="54" y1="39" x2="72" y2="9" stroke="url(#spiciHeaderWordmarkGrad)" stroke-width="3.6" stroke-linecap="round"/>
+                  <text x="73" y="33" font-family="Inter, sans-serif" font-weight="700" font-size="15" fill="#0F1419">C</text>
+                  <circle cx="94" cy="24" r="2.2" fill="#0284c7"/>
+                  <text x="104" y="34" font-family="Georgia, serif" font-weight="800" font-size="28" fill="#0F1419">I</text>
                 </svg>
               </button>
               <div class="w-8 shrink-0"></div>

@@ -1571,6 +1571,17 @@
       background-image: none !important;
       color: #0F1419;
     }
+    html {
+      font-size: 16px;
+    }
+    body,
+    #app-shell {
+      width: 100%;
+      min-height: 100dvh;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+    }
 
     #mobile-app-bar {
       height: calc(52px + env(safe-area-inset-bottom));
