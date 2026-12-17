@@ -1585,10 +1585,40 @@
         if (PAGE_KIND !== 'home') { window.location.href = '/'; return; }
         pushNavHistory();
         renderAll();
+        document.body.classList.remove('mobile-nav-hidden');
         const centerSec = document.getElementById('app-center-section');
         if (centerSec) centerSec.scrollTop = 0;
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
+
+      // Mobile X-style auto-hide navigation on scroll (Home, Search, Notifications, Messages)
+      (function bindMobileScrollAutoHide() {
+        let lastY = window.scrollY || 0;
+        let ticking = false;
+        const AUTO_HIDE_TABS = new Set(['feed', 'search', 'notifications', 'messages']);
+        window.addEventListener('scroll', () => {
+          if (ticking) return;
+          ticking = true;
+          requestAnimationFrame(() => {
+            ticking = false;
+            if (window.innerWidth >= 768 || state.mode !== 'app' || !AUTO_HIDE_TABS.has(state.appTab)) {
+              document.body.classList.remove('mobile-nav-hidden');
+              lastY = window.scrollY || 0;
+              return;
+            }
+            const currentY = Math.max(0, window.scrollY || 0);
+            const delta = currentY - lastY;
+            if (currentY <= 16) {
+              document.body.classList.remove('mobile-nav-hidden');
+            } else if (delta > 8 && currentY > 48) {
+              document.body.classList.add('mobile-nav-hidden');
+            } else if (delta < -8) {
+              document.body.classList.remove('mobile-nav-hidden');
+            }
+            lastY = currentY;
+          });
+        }, { passive: true });
+      })();
 
       function enterRealm(realm, tab) {
         const targetRealm = realm === 'Science' ? 'Science' : 'Spirituality';
@@ -1606,10 +1636,40 @@
         if (PAGE_KIND !== 'home') { window.location.href = '/'; return; }
         pushNavHistory();
         renderAll();
+        document.body.classList.remove('mobile-nav-hidden');
         const centerSec = document.getElementById('app-center-section');
         if (centerSec) centerSec.scrollTop = 0;
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
+
+      // Mobile X-style auto-hide navigation on scroll (Home, Search, Notifications, Messages)
+      (function bindMobileScrollAutoHide() {
+        let lastY = window.scrollY || 0;
+        let ticking = false;
+        const AUTO_HIDE_TABS = new Set(['feed', 'search', 'notifications', 'messages']);
+        window.addEventListener('scroll', () => {
+          if (ticking) return;
+          ticking = true;
+          requestAnimationFrame(() => {
+            ticking = false;
+            if (window.innerWidth >= 768 || state.mode !== 'app' || !AUTO_HIDE_TABS.has(state.appTab)) {
+              document.body.classList.remove('mobile-nav-hidden');
+              lastY = window.scrollY || 0;
+              return;
+            }
+            const currentY = Math.max(0, window.scrollY || 0);
+            const delta = currentY - lastY;
+            if (currentY <= 16) {
+              document.body.classList.remove('mobile-nav-hidden');
+            } else if (delta > 8 && currentY > 48) {
+              document.body.classList.add('mobile-nav-hidden');
+            } else if (delta < -8) {
+              document.body.classList.remove('mobile-nav-hidden');
+            }
+            lastY = currentY;
+          });
+        }, { passive: true });
+      })();
 
       function switchMode(mode, sub) {
         const drawer = document.getElementById('mobile-nav-drawer');
@@ -1636,10 +1696,40 @@
         saveState();
         pushNavHistory();
         renderAll();
+        document.body.classList.remove('mobile-nav-hidden');
         const centerSec = document.getElementById('app-center-section');
         if (centerSec) centerSec.scrollTop = 0;
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
+
+      // Mobile X-style auto-hide navigation on scroll (Home, Search, Notifications, Messages)
+      (function bindMobileScrollAutoHide() {
+        let lastY = window.scrollY || 0;
+        let ticking = false;
+        const AUTO_HIDE_TABS = new Set(['feed', 'search', 'notifications', 'messages']);
+        window.addEventListener('scroll', () => {
+          if (ticking) return;
+          ticking = true;
+          requestAnimationFrame(() => {
+            ticking = false;
+            if (window.innerWidth >= 768 || state.mode !== 'app' || !AUTO_HIDE_TABS.has(state.appTab)) {
+              document.body.classList.remove('mobile-nav-hidden');
+              lastY = window.scrollY || 0;
+              return;
+            }
+            const currentY = Math.max(0, window.scrollY || 0);
+            const delta = currentY - lastY;
+            if (currentY <= 16) {
+              document.body.classList.remove('mobile-nav-hidden');
+            } else if (delta > 8 && currentY > 48) {
+              document.body.classList.add('mobile-nav-hidden');
+            } else if (delta < -8) {
+              document.body.classList.remove('mobile-nav-hidden');
+            }
+            lastY = currentY;
+          });
+        }, { passive: true });
+      })();
 
       const SPIRITUALITY_REALM_TOPICS = new Set(['spirituality', 'meditation', 'philosophy', 'consciousness']);
       const SCIENCE_REALM_TOPICS = new Set(['science', 'neuroscience', 'physics', 'cosmos', 'habits']);
@@ -2831,10 +2921,6 @@
         const postCountEl = document.getElementById('feed-post-count');
         if (postCountEl) {
           postCountEl.textContent = isLoadingFeed ? 'Loading…' : `${posts.length} today`;
-        }
-        const caughtUpEl = document.getElementById('feed-caught-up-banner');
-        if (caughtUpEl) {
-          caughtUpEl.classList.toggle('hidden', isLoadingFeed || posts.length === 0);
         }
         const skeletonHTML = `
           <div class="space-y-4">
@@ -6195,7 +6281,7 @@
                     <i data-lucide="sparkles" class="h-3 w-3 text-amber-600"></i>
                     <span class="hidden sm:inline">Upgrade</span>
                   </button>
-                  <button type="button" id="bot-temp-toggle-btn" class="${!isFresh || (botPromptDraft || '').trim().length > 0 || pendingBotMedia ? 'hidden' : 'inline-flex'} items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${state.botTempMode ? 'border-slate-900 bg-slate-900 text-white shadow-sm' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'}" title="Private / Incognito Chat" aria-label="Incognito Chat">
+                  <button type="button" id="bot-temp-toggle-btn" class="${!isFresh || (botPromptDraft || '').trim().length > 0 || pendingBotMedia ? 'hidden' : 'inline-flex'} h-8 w-8 items-center justify-center rounded-full border transition ${state.botTempMode ? 'border-slate-900 bg-slate-900 text-white shadow-sm' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'}" title="Incognito" aria-label="Incognito">
                     <svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <path d="M3 11h18"/>
                       <path d="M5 11l1.8-5.4A2 2 0 0 1 8.7 4h6.6a2 2 0 0 1 1.9 1.6L19 11"/>
@@ -6203,7 +6289,6 @@
                       <circle cx="16" cy="16" r="3"/>
                       <path d="M11 16h2"/>
                     </svg>
-                    <span>${state.botTempMode ? 'Incognito ON' : 'Incognito'}</span>
                   </button>
                   <button type="button" id="bot-top-new-chat-btn" class="${!isFresh || (botPromptDraft || '').trim().length > 0 || pendingBotMedia ? 'inline-flex' : 'hidden'} items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 shadow-xs transition hover:border-slate-300 hover:bg-slate-50" title="Start New Chat" aria-label="New Chat">
                     <span class="flex h-4 w-4 items-center justify-center rounded-full bg-sky-500 text-white"><i data-lucide="plus" class="h-3 w-3"></i></span>
@@ -6675,10 +6760,40 @@
         }
         if (pushHist) pushNavHistory('/@' + encodeURIComponent(u.username));
         renderAll();
+        document.body.classList.remove('mobile-nav-hidden');
         const centerSec = document.getElementById('app-center-section');
         if (centerSec) centerSec.scrollTop = 0;
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
+
+      // Mobile X-style auto-hide navigation on scroll (Home, Search, Notifications, Messages)
+      (function bindMobileScrollAutoHide() {
+        let lastY = window.scrollY || 0;
+        let ticking = false;
+        const AUTO_HIDE_TABS = new Set(['feed', 'search', 'notifications', 'messages']);
+        window.addEventListener('scroll', () => {
+          if (ticking) return;
+          ticking = true;
+          requestAnimationFrame(() => {
+            ticking = false;
+            if (window.innerWidth >= 768 || state.mode !== 'app' || !AUTO_HIDE_TABS.has(state.appTab)) {
+              document.body.classList.remove('mobile-nav-hidden');
+              lastY = window.scrollY || 0;
+              return;
+            }
+            const currentY = Math.max(0, window.scrollY || 0);
+            const delta = currentY - lastY;
+            if (currentY <= 16) {
+              document.body.classList.remove('mobile-nav-hidden');
+            } else if (delta > 8 && currentY > 48) {
+              document.body.classList.add('mobile-nav-hidden');
+            } else if (delta < -8) {
+              document.body.classList.remove('mobile-nav-hidden');
+            }
+            lastY = currentY;
+          });
+        }, { passive: true });
+      })();
 
       function renderNotificationsView() {
         const container = document.getElementById('notifications-view-content');
@@ -7037,10 +7152,40 @@
         saveState();
         pushNavHistory();
         renderAll();
+        document.body.classList.remove('mobile-nav-hidden');
         const centerSec = document.getElementById('app-center-section');
         if (centerSec) centerSec.scrollTop = 0;
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
+
+      // Mobile X-style auto-hide navigation on scroll (Home, Search, Notifications, Messages)
+      (function bindMobileScrollAutoHide() {
+        let lastY = window.scrollY || 0;
+        let ticking = false;
+        const AUTO_HIDE_TABS = new Set(['feed', 'search', 'notifications', 'messages']);
+        window.addEventListener('scroll', () => {
+          if (ticking) return;
+          ticking = true;
+          requestAnimationFrame(() => {
+            ticking = false;
+            if (window.innerWidth >= 768 || state.mode !== 'app' || !AUTO_HIDE_TABS.has(state.appTab)) {
+              document.body.classList.remove('mobile-nav-hidden');
+              lastY = window.scrollY || 0;
+              return;
+            }
+            const currentY = Math.max(0, window.scrollY || 0);
+            const delta = currentY - lastY;
+            if (currentY <= 16) {
+              document.body.classList.remove('mobile-nav-hidden');
+            } else if (delta > 8 && currentY > 48) {
+              document.body.classList.add('mobile-nav-hidden');
+            } else if (delta < -8) {
+              document.body.classList.remove('mobile-nav-hidden');
+            }
+            lastY = currentY;
+          });
+        }, { passive: true });
+      })();
 
       function openDmsModal(partnerId) {
         openMessagesPage(partnerId || null, Boolean(partnerId));
@@ -11613,10 +11758,40 @@
         }
         pushNavHistory();
         renderAll();
+        document.body.classList.remove('mobile-nav-hidden');
         const centerSec = document.getElementById('app-center-section');
         if (centerSec) centerSec.scrollTop = 0;
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
+
+      // Mobile X-style auto-hide navigation on scroll (Home, Search, Notifications, Messages)
+      (function bindMobileScrollAutoHide() {
+        let lastY = window.scrollY || 0;
+        let ticking = false;
+        const AUTO_HIDE_TABS = new Set(['feed', 'search', 'notifications', 'messages']);
+        window.addEventListener('scroll', () => {
+          if (ticking) return;
+          ticking = true;
+          requestAnimationFrame(() => {
+            ticking = false;
+            if (window.innerWidth >= 768 || state.mode !== 'app' || !AUTO_HIDE_TABS.has(state.appTab)) {
+              document.body.classList.remove('mobile-nav-hidden');
+              lastY = window.scrollY || 0;
+              return;
+            }
+            const currentY = Math.max(0, window.scrollY || 0);
+            const delta = currentY - lastY;
+            if (currentY <= 16) {
+              document.body.classList.remove('mobile-nav-hidden');
+            } else if (delta > 8 && currentY > 48) {
+              document.body.classList.add('mobile-nav-hidden');
+            } else if (delta < -8) {
+              document.body.classList.remove('mobile-nav-hidden');
+            }
+            lastY = currentY;
+          });
+        }, { passive: true });
+      })();
 
       on('login-form', 'submit', async (e) => {
         e.preventDefault();

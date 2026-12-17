@@ -1690,6 +1690,17 @@
        ======================================================================== */
     @media (max-width: 767px) {
       html,
+      body {
+        overscroll-behavior-y: none;
+        min-height: 100dvh;
+      }
+
+      html.dark,
+      html.dark body {
+        background: #000000 !important;
+      }
+
+      html,
       body,
       #app-shell,
       #app-workspace,
@@ -1702,6 +1713,11 @@
         margin: 0 !important;
         width: 100% !important;
         max-width: 100% !important;
+      }
+
+      #app-shell {
+        min-height: 100dvh !important;
+        padding-bottom: 0 !important;
       }
 
       #app-view-feed {
@@ -1795,6 +1811,22 @@
         z-index: 1000 !important;
         border-top: 1px solid #EFF3F4 !important;
         height: calc(52px + env(safe-area-inset-bottom)) !important;
+        transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+        will-change: transform;
+      }
+      #feed-auth-quick-actions,
+      #mobile-create-fab {
+        transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+        will-change: transform;
+      }
+      body.mobile-nav-hidden #mobile-app-bar {
+        transform: translateY(100%);
+      }
+      body.mobile-nav-hidden #feed-auth-quick-actions {
+        transform: translateY(-100%);
+      }
+      body.mobile-nav-hidden #mobile-create-fab {
+        transform: translateY(calc(100% + 28px));
       }
       #mobile-app-bar .app-nav-btn {
         background: transparent !important;
