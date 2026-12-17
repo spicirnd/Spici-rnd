@@ -1,45 +1,69 @@
 ﻿    :root {
-      --bg-page: #f8fafc;
-      --bg-surface: #ffffff;
-      --bg-subtle: #f1f5f9;
-      --bg-input: #ffffff;
+      --font-main: 'Inter', 'Noto Sans Telugu', sans-serif;
+      --bg: #0B0D12;
+      --surface: #14171F;
+      --text: #F5F6F8;
+      --muted: #9CA3AF;
+      --border: #232734;
+      --accent: #6366F1;
+      --success: #16A34A;
+
+      --bg-page: var(--bg);
+      --bg-surface: var(--surface);
+      --bg-subtle: #1A1E28;
+      --bg-input: var(--surface);
+      --bg-header: rgba(11, 13, 18, 0.92);
+      --text-primary: var(--text);
+      --text-secondary: #D1D5DB;
+      --text-muted: var(--muted);
+      --border-soft: var(--border);
+      --border-strong: #2F3545;
+      --saffron: #E09132;
+      --saffron-soft: rgba(224, 145, 50, 0.14);
+      --teal: #2DD4BF;
+      --teal-soft: rgba(45, 212, 191, 0.12);
+    }
+
+    :root[data-theme="light"] {
+      --bg: #F5F6F8;
+      --surface: #FFFFFF;
+      --text: #111318;
+      --muted: #737373;
+      --border: #E5E7EB;
+      --accent: #6366F1;
+      --success: #16A34A;
+
+      --bg-page: var(--bg);
+      --bg-surface: var(--surface);
+      --bg-subtle: #F3F4F6;
+      --bg-input: var(--surface);
       --bg-header: rgba(255, 255, 255, 0.96);
-      --text-primary: #0f172a;
-      --text-secondary: #334155;
-      --text-muted: #475569;
-      --border-soft: #e2e8f0;
-      --border-strong: #cbd5e1;
+      --text-primary: var(--text);
+      --text-secondary: #374151;
+      --text-muted: var(--muted);
+      --border-soft: var(--border);
+      --border-strong: #D1D5DB;
       --saffron: #d97706;
       --saffron-soft: rgba(217, 119, 6, 0.045);
       --teal: #0284c7;
       --teal-soft: rgba(2, 132, 199, 0.045);
     }
 
-    html.dark {
-      --bg-page: #0C0E12;
-      --bg-surface: rgba(20, 23, 30, 0.88);
-      --bg-subtle: rgba(28, 32, 41, 0.72);
-      --bg-input: #14171E;
-      --bg-header: rgba(12, 14, 18, 0.90);
-      --text-primary: #F5F2EB;
-      --text-secondary: #CEC9BE;
-      --text-muted: #989388;
-      --border-soft: rgba(245, 242, 235, 0.10);
-      --border-strong: rgba(245, 242, 235, 0.18);
-      --saffron: #E09132;
-      --saffron-soft: rgba(224, 145, 50, 0.16);
-      --teal: #2DD4BF;
-      --teal-soft: rgba(45, 212, 191, 0.14);
-    }
-
     * { box-sizing: border-box; }
-    html { scroll-behavior: smooth; }
-    body {
-      font-family: 'Inter', system-ui, -apple-system, sans-serif;
-      background-color: var(--bg-page);
-      color: var(--text-primary);
+    html {
+      scroll-behavior: smooth;
       overflow-x: hidden;
-      transition: background-color 0.25s ease, color 0.25s ease;
+    }
+    body {
+      font-family: var(--font-main);
+      font-size: 16px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      background-color: var(--bg);
+      color: var(--text);
+      overflow-x: hidden;
+      transition: background-color 0.2s ease, color 0.2s ease;
     }
 
     h1, h2, h3, .font-display {
@@ -973,5 +997,129 @@
       background-color: #1B202A;
       border-color: var(--border-soft);
       color: var(--text-primary);
+    }
+
+    /* Minimal Spici Design System Overrides */
+    .spici-fluid-shell {
+      width: 100%;
+      max-width: 1200px;
+      margin-inline: auto;
+    }
+
+    #site-main-header {
+      background: var(--surface) !important;
+      border-bottom: 1px solid var(--border) !important;
+      backdrop-filter: none !important;
+    }
+
+    :root[data-theme="light"] #site-main-header .text-white {
+      color: var(--text) !important;
+    }
+
+    .canvas-bg {
+      background: var(--bg) !important;
+    }
+
+    /* Restrained cards: Today's Live Feed, Q&A cards, Login card, PWA banner */
+    #app-view-feed .surface,
+    #app-view-ask .surface,
+    #page-signin .surface,
+    .spici-install-banner {
+      background: var(--surface) !important;
+      background-image: none !important;
+      border: 1px solid var(--border) !important;
+      border-radius: 16px !important;
+      padding: 24px !important;
+      box-shadow: none !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      color: var(--text);
+    }
+
+    .spici-install-banner {
+      padding: 14px 20px !important;
+    }
+
+    /* Buttons & Inputs */
+    #app-view-feed input,
+    #app-view-feed textarea,
+    #app-view-feed select,
+    #app-view-ask input,
+    #app-view-ask textarea,
+    #app-view-ask select,
+    #page-signin input,
+    #page-signin textarea,
+    #page-signin select {
+      min-height: 44px;
+      border-radius: 10px;
+      font-weight: 500;
+      background-color: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    #app-view-feed button:not(.spici-chip-sm),
+    #app-view-ask button:not(.spici-chip-sm),
+    #page-signin button:not(.spici-chip-sm),
+    .spici-install-trigger {
+      min-height: 44px;
+      border-radius: 10px;
+      font-weight: 500;
+    }
+
+    /* Compact in-app headings */
+    #app-shell h1,
+    #app-shell h2,
+    #website-shell h1,
+    #website-shell h2 {
+      font-size: clamp(1.5rem, 2vw, 1.75rem);
+      line-height: 1.3;
+    }
+
+    @media (max-width: 768px) {
+      body {
+        font-size: 15px;
+      }
+
+      .spici-fluid-shell {
+        max-width: calc(100% - 32px);
+      }
+
+      .spici-app-grid {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+
+      #app-view-feed .surface,
+      #app-view-ask .surface,
+      #page-signin .surface,
+      .spici-install-banner {
+        border-radius: 14px !important;
+        padding: 16px !important;
+      }
+
+      #app-view-feed input,
+      #app-view-feed textarea,
+      #app-view-feed select,
+      #app-view-feed button:not(.spici-chip-sm),
+      #app-view-ask input,
+      #app-view-ask textarea,
+      #app-view-ask select,
+      #app-view-ask button:not(.spici-chip-sm),
+      #page-signin input,
+      #page-signin textarea,
+      #page-signin select,
+      #page-signin button:not(.spici-chip-sm),
+      .spici-install-trigger {
+        min-height: 46px;
+      }
+
+      #app-shell h1,
+      #app-shell h2,
+      #website-shell h1,
+      #website-shell h2 {
+        font-size: 1.3125rem;
+      }
     }
 

@@ -20,7 +20,20 @@
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;0,800;1,500;1,600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Telugu:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('spici_theme');
+        var theme = saved === 'light' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', theme);
+        document.documentElement.classList.toggle('dark', theme === 'dark');
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'dark');
+        document.documentElement.classList.add('dark');
+      }
+    })();
+  </script>
   <script>
     tailwind.config = {
       darkMode: 'class',
@@ -84,6 +97,9 @@
         </div>
       </a>
       <div class="flex shrink-0 items-center gap-2">
+        <button type="button" id="spici-theme-toggle" aria-label="Toggle theme" title="Toggle Dark / Light theme" class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[var(--border)] bg-[var(--surface)] text-sm font-medium text-[var(--text)] transition hover:opacity-90">
+          <span id="spici-theme-toggle-icon" aria-hidden="true">☀️</span>
+        </button>
         <button type="button" id="header-user-btn" class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-bold shadow-sm transition hover:opacity-90 sm:text-[13px]">
           <span id="header-user-avatar" class="hidden flex h-5 w-5 items-center justify-center rounded-full bg-black/20 text-[10px] font-bold"></span>
           <span id="header-user-name" class="max-w-[110px] truncate">Login</span>

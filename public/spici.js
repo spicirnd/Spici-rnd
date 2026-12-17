@@ -1597,19 +1597,41 @@
       // ---------- RENDERING ----------
       function applyTheme() {
         const appSet = (state.spiciSettings && state.spiciSettings.appearance) || {};
-        const mode = appSet.theme || 'light';
-        let useDark = false;
-        if (mode === 'dark') useDark = true;
+        let storedTheme = '';
+        try {
+          storedTheme = localStorage.getItem('spici_theme') || '';
+        } catch {}
+        const mode = storedTheme || appSet.theme || 'dark';
+        let useDark = true;
+        if (mode === 'light') useDark = false;
         else if (mode === 'system' && window.matchMedia) {
           useDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
         }
         state.theme = useDark ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', state.theme);
         document.documentElement.classList.toggle('dark', useDark);
+        const toggleIcon = document.getElementById('spici-theme-toggle-icon');
+        if (toggleIcon) toggleIcon.textContent = useDark ? '☀️' : '🌙';
         document.documentElement.classList.toggle('reduce-motion', Boolean(appSet.reduceMotion));
         const accent = appSet.accentColor === 'black' ? 'black' : 'blue';
         document.documentElement.classList.toggle('spici-accent-blue', accent === 'blue');
         document.documentElement.classList.toggle('spici-accent-black', accent === 'black');
       }
+
+      (function bindThemeToggle() {
+        const btn = document.getElementById('spici-theme-toggle');
+        if (!btn || btn.dataset.bound === '1') return;
+        btn.dataset.bound = '1';
+        btn.addEventListener('click', () => {
+          const current = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+          const next = current === 'dark' ? 'light' : 'dark';
+          try { localStorage.setItem('spici_theme', next); } catch {}
+          if (state.spiciSettings && state.spiciSettings.appearance) {
+            state.spiciSettings.appearance.theme = next;
+          }
+          applyTheme();
+        });
+      })();
 
       function renderHeader() {
         applyTheme();

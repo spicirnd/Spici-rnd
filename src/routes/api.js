@@ -1170,7 +1170,7 @@ router.post('/posts/views', async (req, res) => {
   }
 });
 
-router.post('/posts', requireAuth, async (req, res) => {
+router.post('/posts', requireAuth, rateLimitApi('posts_create', 20, 15 * 60 * 1000), async (req, res) => {
   try {
     const text = String(req.body.text || '').trim();
     if (!text) {
@@ -2129,7 +2129,7 @@ router.post('/posts/:id/repost', requireAuth, async (req, res) => {
   }
 });
 
-router.post('/posts/:id/comment', requireAuth, async (req, res) => {
+router.post('/posts/:id/comment', requireAuth, rateLimitApi('post_comment', 30, 15 * 60 * 1000), async (req, res) => {
   try {
     const text = String(req.body.text || '').trim();
     if (!text) return res.status(400).json({ success: false, error: 'Comment text is required.' });
@@ -2167,7 +2167,7 @@ router.post('/posts/:id/comments/:commentId/like', requireAuth, async (req, res)
   }
 });
 
-router.post('/posts/:id/comments/:commentId/reply', requireAuth, async (req, res) => {
+router.post('/posts/:id/comments/:commentId/reply', requireAuth, rateLimitApi('post_reply', 30, 15 * 60 * 1000), async (req, res) => {
   try {
     const text = String((req.body && req.body.text) || '').trim();
     if (!text) return res.status(400).json({ success: false, error: 'Reply text is required.' });
@@ -2205,7 +2205,7 @@ router.delete('/posts/:id/comments/:commentId', requireAuth, async (req, res) =>
   }
 });
 
-router.post('/posts/:id/report', requireAuth, async (req, res) => {
+router.post('/posts/:id/report', requireAuth, rateLimitApi('post_report', 15, 15 * 60 * 1000), async (req, res) => {
   try {
     await db.reportPost(req.params.id, req.currentUser.uuid);
     realtime.broadcast('sync', { event: 'post_reported', postId: req.params.id });
@@ -2615,7 +2615,7 @@ router.post('/notifications/read', requireAuth, async (req, res) => {
   }
 });
 
-router.post('/dms', requireAuth, async (req, res) => {
+router.post('/dms', requireAuth, rateLimitApi('dm_send', 40, 15 * 60 * 1000), async (req, res) => {
   try {
     const peerId = String(req.body.peerId || '').trim();
     const text = String(req.body.text || '').trim();

@@ -338,6 +338,15 @@ async function startServer() {
 
 app.startServer = startServer;
 
+if (!process.env.VERCEL) {
+  process.on('unhandledRejection', (reason) => {
+    console.error('[SERVER] Unhandled Promise Rejection:', reason && reason.message ? reason.message : reason);
+  });
+  process.on('uncaughtException', (err) => {
+    console.error('[SERVER] Uncaught Exception:', err && err.message ? err.message : err);
+  });
+}
+
 if (require.main === module && !process.env.VERCEL) {
   startServer().catch((err) => {
     console.error('Fatal server startup error:', err);
