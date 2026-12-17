@@ -1729,9 +1729,11 @@
           headerUserBtn.classList.toggle('hidden', state.mode === 'website' && state.webPage === 'signin');
         }
 
-        // Unread notifications badge & logged-in Home quick actions
-        const quickAuthBar = document.getElementById('feed-auth-quick-actions');
-        if (quickAuthBar) quickAuthBar.classList.toggle('hidden', !me);
+        // Unread notifications badge & mobile Home header Sign In / spacer state
+        const mSignInBtn = document.getElementById('mobile-header-signin-btn');
+        if (mSignInBtn) mSignInBtn.classList.toggle('hidden', Boolean(me));
+        const mSpacer = document.getElementById('mobile-header-spacer');
+        if (mSpacer) mSpacer.classList.toggle('hidden', !me);
         const myNotifs = me ? state.notifications.filter((n) => n.userId === me.id && !n.read) : [];
         let dailyUnseen = false;
         try {

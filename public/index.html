@@ -47,7 +47,7 @@
       }
     };
   </script>
-  <link rel="stylesheet" href="/spici.css?v=fix19" />
+  <link rel="stylesheet" href="/spici.css?v=fix20" />
 </head>
 <body id="app-body" data-page="home" class="canvas-bg min-h-screen text-slate-900 antialiased selection:bg-amber-200/40 selection:text-slate-900">
   <header id="site-main-header" class="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-xl">
@@ -462,8 +462,8 @@
           <!-- APP VIEW 1: FEED -->
           <div id="app-view-feed" class="app-view fade-in">
 
-            <!-- Logged-in Only Home Quick Bar (Compact 48px X-Style Mobile Header) -->
-            <div id="feed-auth-quick-actions" class="hidden sticky top-0 z-30 flex h-12 items-center justify-between bg-white px-4 md:hidden">
+            <!-- Mobile Home Header (Compact 48px X-Style Header, mobile-only) -->
+            <div id="feed-auth-quick-actions" class="sticky top-0 z-30 flex h-12 items-center justify-between bg-white px-4 md:hidden">
               <button type="button" id="mobile-header-avatar" data-app-tab="dashboard" class="spici-chip-sm flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full p-0 text-xs font-bold text-[#0F1419]" aria-label="Profile">
                 <i data-lucide="user" class="h-4 w-4"></i>
               </button>
@@ -485,7 +485,10 @@
                   <text x="104" y="34" font-family="Georgia, serif" font-weight="800" font-size="28" fill="#0F1419">I</text>
                 </svg>
               </button>
-              <div class="w-8 shrink-0"></div>
+              <div class="flex items-center justify-end shrink-0">
+                <button type="button" id="mobile-header-signin-btn" data-web-page="signin" class="rounded-full bg-slate-900 dark:bg-white px-3 py-1 text-[11px] font-bold text-white dark:text-slate-950 hover:opacity-90 transition">Sign In</button>
+                <div id="mobile-header-spacer" class="hidden w-8 shrink-0"></div>
+              </div>
             </div>
 
             <!-- X-style For You / Following Split Tabs: Spirituality (Left) | Science (Right) -->
@@ -1041,6 +1044,6 @@
   <div id="toast-container" class="pointer-events-none fixed inset-x-0 z-[9999] flex flex-col items-center gap-2 px-4"></div>
 
   <script src="/spici-live-voice.js?v=fix10"></script>
-  <script src="/spici.js?v=fix19"></script>
+  <script src="/spici.js?v=fix20"></script>
 </body>
 </html>
