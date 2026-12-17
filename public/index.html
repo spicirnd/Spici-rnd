@@ -47,8 +47,7 @@
       }
     };
   </script>
-  <link rel="stylesheet" href="/spici.css?v=fix15" />
-  <script defer src="/_vercel/insights/script.js"></script>
+  <link rel="stylesheet" href="/spici.css?v=fix16" />
 </head>
 <body id="app-body" data-page="home" class="canvas-bg min-h-screen text-slate-900 antialiased selection:bg-amber-200/40 selection:text-slate-900">
   <header id="site-main-header" class="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-xl">
@@ -175,7 +174,7 @@
                   <input id="login-password" type="password" required autocomplete="current-password" placeholder="Enter your password" class="w-full rounded-xl border border-white/10 bg-[#060913] py-2.5 pl-3.5 pr-16 text-sm text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none" />
                   <button type="button" data-toggle-pw="login-password" class="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-400 hover:bg-white/10 hover:text-white">Show</button>
                 </div>
-                <label for="login-remember" class="flex items-center gap-2 pt-0.5 text-xs text-slate-600 cursor-pointer select-none">
+                <label for="login-remember" class="flex items-center gap-2 pt-0.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer select-none">
                   <input id="login-remember" type="checkbox" checked class="h-3.5 w-3.5 rounded border-slate-300 accent-sky-600" />
                   <span>Remember me on this device</span>
                 </label>
@@ -538,7 +537,7 @@
             <div id="feed-posts-list" class="divide-y divide-[#EFF3F4]"></div>
 
             <!-- Calm End-of-Feed Marker -->
-            <div class="surface-subtle rounded-3xl p-5 text-center space-y-1">
+            <div id="feed-caught-up-banner" class="surface-subtle rounded-3xl p-5 text-center space-y-1">
               <p class="font-display text-sm font-bold text-amber-300">✨ You're all caught up on today's live feed</p>
               <p class="text-[11px] text-slate-400">Tomorrow begins with a fresh slate. Tap any member's name to explore their yesterday &amp; past-day archive.</p>
             </div>

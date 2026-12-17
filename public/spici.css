@@ -1818,3 +1818,62 @@
       }
     }
 
+    #site-main-header > .spici-fluid-shell {
+      padding-top: 0.75rem;
+      padding-bottom: 0.75rem;
+    }
+
+    /* Dark mode overrides for hardcoded #FFFFFF X-canvas block */
+    html.dark,
+    html.dark body,
+    html.dark #app-shell,
+    html.dark .canvas-bg,
+    html.dark #app-workspace,
+    html.dark #app-view-feed,
+    html.dark #app-center-section {
+      background: var(--bg) !important;
+      background-image: none !important;
+      color: var(--text) !important;
+      border-color: var(--border) !important;
+    }
+
+    html.dark .spici-x-post-row,
+    html.dark #mobile-app-bar,
+    html.dark #feed-auth-quick-actions,
+    html.dark #feed-guest-quick-bar {
+      background: var(--surface) !important;
+      color: var(--text) !important;
+      border-color: var(--border) !important;
+    }
+
+    html.dark .spici-x-post-row .spici-post-title,
+    html.dark .spici-x-post-row .spici-post-body,
+    html.dark #mobile-app-bar .app-nav-btn.text-amber-300,
+    html.dark #mobile-app-bar .app-nav-btn.text-cyan-300,
+    html.dark #mobile-app-bar .app-nav-btn[aria-current="page"],
+    html.dark #feed-live-date-title,
+    html.dark .realm-pill.active,
+    html.dark .realm-pill[aria-pressed="true"] {
+      color: var(--text) !important;
+    }
+
+    html.dark #feed-status-row > span,
+    html.dark #feed-status-row > button {
+      background: var(--surface) !important;
+      border-color: var(--border) !important;
+    }
+
+    html.dark #feed-spici-icon-btn,
+    html.dark #feed-spici-icon-btn svg,
+    html.dark #feed-spici-icon-btn img,
+    html.dark #app-left-rail .spici-brand-logo-btn,
+    html.dark #app-left-rail .spici-brand-logo-btn svg,
+    html.dark #app-left-rail .spici-brand-logo-btn img {
+      mix-blend-mode: normal !important;
+    }
+
+    html.dark #feed-spici-icon-btn svg text {
+      fill: #FFFFFF !important;
+    }
+
+

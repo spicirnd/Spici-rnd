@@ -747,18 +747,65 @@ router.get('/health', (req, res) => {
 });
 
 // ── Lightweight Cached User Avatar Endpoint ─────────────────────────────────
+const AVATAR_RESIZE_CACHE = new Map();
+const AVATAR_RESIZE_CACHE_MAX = 100;
+
 router.get('/users/:id/avatar', async (req, res) => {
   try {
     const user = await db.findByUuid(req.params.id);
     const raw = user && user.avatar_url ? String(user.avatar_url).trim() : '';
     if (!raw) return res.status(404).end();
     res.setHeader('Cache-Control', 'public, max-age=86400');
-    const match = raw.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
-    if (match) {
-      res.setHeader('Content-Type', match[1]);
-      return res.send(Buffer.from(match[2], 'base64'));
+
+    const b64Match = raw.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s);
+    if (b64Match) {
+      const mime = b64Match[1].toLowerCase();
+      const rawBuf = Buffer.from(b64Match[2], 'base64');
+      if (/^image\/(jpeg|jpg|png|webp)$/.test(mime) && rawBuf.length > 40 * 1024) {
+        const cacheKey = `${user.uuid || req.params.id}:${raw.length}:${raw.slice(-24)}`;
+        const cached = AVATAR_RESIZE_CACHE.get(cacheKey);
+        if (cached) {
+          res.setHeader('Content-Type', cached.contentType);
+          return res.send(cached.buffer);
+        }
+        try {
+          const resizedBuf = await sharp(rawBuf)
+            .resize(160, 160, { fit: 'cover' })
+            .webp({ quality: 82 })
+            .toBuffer();
+          if (AVATAR_RESIZE_CACHE.size >= AVATAR_RESIZE_CACHE_MAX) {
+            const oldestKey = AVATAR_RESIZE_CACHE.keys().next().value;
+            if (oldestKey !== undefined) AVATAR_RESIZE_CACHE.delete(oldestKey);
+          }
+          AVATAR_RESIZE_CACHE.set(cacheKey, { contentType: 'image/webp', buffer: resizedBuf });
+          res.setHeader('Content-Type', 'image/webp');
+          return res.send(resizedBuf);
+        } catch (sharpErr) {
+          res.setHeader('Content-Type', mime);
+          return res.send(rawBuf);
+        }
+      }
+      res.setHeader('Content-Type', mime);
+      return res.send(rawBuf);
     }
-    return res.redirect(raw);
+
+    const dataMatch = raw.match(/^data:(image\/[a-zA-Z0-9.+-]+)(?:;([^,]*))?,(.*)$/s);
+    if (dataMatch) {
+      const mime = dataMatch[1].toLowerCase();
+      const payload = dataMatch[3] || '';
+      let decoded = payload;
+      try {
+        decoded = decodeURIComponent(payload);
+      } catch (_) {}
+      const contentType = mime === 'image/svg+xml' ? 'image/svg+xml; charset=utf-8' : mime;
+      res.setHeader('Content-Type', contentType);
+      return res.status(200).send(decoded);
+    }
+
+    if (/^(https?:\/\/|\/)/i.test(raw)) {
+      return res.redirect(raw);
+    }
+    return res.status(404).end();
   } catch (err) {
     console.error('Avatar fetch error:', err);
     return res.status(500).end();

@@ -1489,11 +1489,11 @@
         container.innerHTML = '';
         const el = document.createElement('div');
         const isErr = type === 'error';
-        el.className = `pointer-events-auto flex max-w-[min(92vw,380px)] items-center gap-2.5 rounded-full border px-4 py-2.5 text-xs font-medium leading-snug shadow-2xl ${isErr ? 'spici-toast-error' : ''}`;
+        el.className = `pointer-events-auto flex max-w-[min(92vw,420px)] items-start gap-2.5 rounded-2xl border px-4 py-2.5 text-xs font-medium leading-snug shadow-2xl ${isErr ? 'spici-toast-error' : ''}`;
         const iconSvg = isErr
           ? `<svg viewBox="0 0 20 20" class="h-4 w-4 shrink-0 text-rose-400" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>`
           : `<svg viewBox="0 0 20 20" class="h-4 w-4 shrink-0 text-emerald-400" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>`;
-        el.innerHTML = `${iconSvg}<span class="truncate">${esc(String(msg || ''))}</span>`;
+        el.innerHTML = `${iconSvg}<span class="break-words">${esc(String(msg || ''))}</span>`;
         container.appendChild(el);
         activeToastTimer = setTimeout(() => {
           el.classList.add('spici-toast-exit');
@@ -2817,7 +2817,15 @@
         updateMidnightCountdown();
         // STRICT SPICI RULE: Feed shows ONLY today's live posts by default. Previous days are viewed on user profiles.
         const posts = state.posts.filter((p) => !p.archived && (p.dateKey || todayKey) === todayKey && matchesRealm(p.category, p) && matchesTopicFilter(p) && isPostVisible(p));
-        document.getElementById('feed-post-count').textContent = `${posts.length} today`;
+        const isLoadingFeed = feedLoadingSkeleton && posts.length === 0;
+        const postCountEl = document.getElementById('feed-post-count');
+        if (postCountEl) {
+          postCountEl.textContent = isLoadingFeed ? 'Loading…' : `${posts.length} today`;
+        }
+        const caughtUpEl = document.getElementById('feed-caught-up-banner');
+        if (caughtUpEl) {
+          caughtUpEl.classList.toggle('hidden', isLoadingFeed);
+        }
         const skeletonHTML = `
           <div class="space-y-4">
             ${[1, 2].map(() => `
