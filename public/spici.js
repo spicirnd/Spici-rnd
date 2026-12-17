@@ -3475,7 +3475,7 @@
               <div class="story-ring shrink-0 rounded-full p-[3px]">
                 ${renderAvatarHTML(profileUser, 'h-20 w-20 text-2xl font-display', 'border-2 border-[#05070E]')}
               </div>
-              <div class="grid flex-1 grid-cols-3 gap-2 text-center">
+              <div class="spici-profile-stats grid flex-1 grid-cols-3 gap-2 text-center">
                 <button type="button" data-dash-tab="posts" class="rounded-2xl bg-[#05070E] px-2 py-2.5 transition hover:border hover:border-amber-400/30">
                   <p class="font-display text-lg font-bold text-white">${profilePosts.length}</p>
                   <p class="text-[11px] text-slate-400">Q&amp;A</p>
@@ -3527,7 +3527,7 @@
                        <button type="button" data-follow-user="${esc(profileUser.id)}" class="shrink-0 rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-3 py-1 text-[11px] font-bold text-slate-950">Follow Back</button>
                      </div>`
                   : followStatus === 'follow'
-                  ? `<div class="flex items-center justify-between gap-2 rounded-2xl border border-cyan-400/25 bg-cyan-400/10 px-4 py-2.5 text-xs text-cyan-100">
+                  ? `<div class="spici-profile-follow-banner flex items-center justify-between gap-2 rounded-2xl border border-cyan-400/25 bg-cyan-400/10 px-4 py-2.5 text-xs text-cyan-100">
                        <span>Follow <strong>@${esc(profileUser.username)}</strong> to see their updates and connect on Spici.</span>
                        <button type="button" data-follow-user="${esc(profileUser.id)}" class="shrink-0 rounded-full bg-cyan-400 px-3 py-1 text-[11px] font-bold text-slate-950">Follow</button>
                      </div>`
@@ -3564,7 +3564,7 @@
             ${
               (state.dashboardTab === 'posts' || state.dashboardTab === 'reels')
                 ? profileFeedSeq.length ? `
-                    <div class="grid grid-cols-3 gap-1.5">
+                    <div class="spici-profile-qa-grid grid grid-cols-2 md:grid-cols-3 gap-2 md:gap-1.5">
                       ${profileFeedSeq.map(({ post: p, repostedByUsername }) => `
                         <div class="group relative aspect-square overflow-hidden rounded-xl border ${p.pinned && !repostedByUsername ? 'border-amber-400/60' : 'border-white/10'} bg-[#080D1C]">
                           <button type="button" data-open-profile-post="${esc(p.id)}" data-profile-uid="${esc(profileUser.id)}" data-profile-list="posts" class="block h-full w-full text-left">

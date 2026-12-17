@@ -1446,6 +1446,27 @@
       transform: translateY(-1px);
     }
 
+    /* Profile Light-Mode Banner & Mobile Polish */
+    :root[data-theme="light"] .spici-profile-follow-banner {
+      color: #0F172A !important;
+    }
+
+    @media (max-width: 767px) {
+      .spici-profile-stats {
+        gap: 6px;
+      }
+      .spici-profile-stats > button {
+        padding-left: 6px !important;
+        padding-right: 6px !important;
+      }
+      .spici-profile-stats > button p:last-child {
+        font-size: 10px;
+      }
+      .spici-profile-qa-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
     .spici-seq-highlight {
       border-color: var(--accent) !important;
       box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.2) !important;
