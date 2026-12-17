@@ -1876,4 +1876,42 @@
       fill: #FFFFFF !important;
     }
 
+    html.dark .surface {
+      background: var(--surface) !important;
+      border-color: var(--border) !important;
+      color: var(--text) !important;
+    }
+
+    html.dark .surface-subtle {
+      background: #1A1E28 !important;
+      border-color: var(--border) !important;
+    }
+
+    html.dark .text-slate-900,
+    html.dark .text-\[\#0F1419\] {
+      color: var(--text) !important;
+    }
+
+    html.dark .hover\:bg-\[\#EFF3F4\]:hover {
+      background-color: rgba(255, 255, 255, 0.08) !important;
+    }
+
+    #spici-settings-modal,
+    #spici-upgrade-modal {
+      z-index: 1200 !important;
+    }
+
+    #spici-settings-modal > div,
+    #spici-upgrade-modal > div {
+      background-color: #ffffff !important;
+      opacity: 1 !important;
+    }
+
+    html.dark #spici-settings-modal > div,
+    html.dark #spici-upgrade-modal > div {
+      background-color: var(--surface) !important;
+      border-color: var(--border) !important;
+      color: var(--text) !important;
+    }
+
 

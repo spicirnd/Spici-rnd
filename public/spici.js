@@ -1146,7 +1146,7 @@
                   clearDeviceAuth();
                   clearSpiciUserCache();
                   state.currentUserId = null;
-                  if (state.mode !== 'app') {
+                  if (state.mode !== 'app' && !(state.mode === 'website' && state.webPage === 'signin')) {
                     state.mode = 'app';
                     state.appViewState = 'workspace';
                     state.appTab = 'feed';
@@ -1164,7 +1164,7 @@
             state.mode = 'app';
             state.appViewState = 'workspace';
             state.appTab = 'feed';
-          } else if (resolvedHash === '#signin') {
+          } else if (resolvedHash === '#signin' || (!data.currentUser && state.mode === 'website' && state.webPage === 'signin')) {
             if (data.currentUser) {
               state.mode = 'app';
               state.appViewState = 'workspace';
@@ -1615,6 +1615,9 @@
           if (sub === 'home') { window.location.href = 'spici-merged.html'; return; }
           state.mode = 'website';
           state.webPage = 'signin';
+          if (sub === 'signin' && window.location.hash !== '#signin') {
+            window.location.hash = '#signin';
+          }
         } else if (mode === 'app') {
           if ((sub === 'dashboard' || sub === 'messages') && !getCurrentUser()) {
             switchMode('website', 'signin');
@@ -1669,7 +1672,7 @@
         try {
           storedTheme = localStorage.getItem('spici_theme') || '';
         } catch {}
-        const mode = storedTheme || appSet.theme || 'dark';
+        const mode = appSet.theme || storedTheme || 'dark';
         let useDark = true;
         if (mode === 'light') useDark = false;
         else if (mode === 'system' && window.matchMedia) {
@@ -2032,7 +2035,7 @@
             </div>
           </button>
           <div class="mt-3 grid grid-cols-2 gap-2 text-center text-xs">
-            <div class="rounded-xl bg-[#05070E] py-1.5"><span class="block font-bold text-white">${me.followers.length}</span><span class="text-[10px] text-slate-500">Followers</span></div>
+            <div class="rounded-xl bg-[#05070E] py-1.5"><span class="block font-bold text-white">${me.followers.length}</span><span class="text-[10px] text-slate-500">${me.followers.length === 1 ? 'Follower' : 'Followers'}</span></div>
             <div class="rounded-xl bg-[#05070E] py-1.5"><span class="block font-bold text-white">${me.following.length}</span><span class="text-[10px] text-slate-500">Following</span></div>
           </div>
           <button type="button" id="sidebar-logout-btn" class="mt-3 w-full rounded-xl border border-rose-500/30 bg-rose-500/10 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/20">Log Out</button>
@@ -2057,7 +2060,7 @@
                   ${renderAvatarHTML(u, 'h-8 w-8 text-[10px]')}
                   <div class="min-w-0">
                     <p class="flex items-center gap-1 text-xs font-bold text-white hover:text-amber-300"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(u.name)}</span> ${renderUserBadgeHTML(u, true)}</p>
-                    <p class="truncate text-[10px] text-slate-400">@${esc(u.username)} ${followsYou ? '<span class="text-amber-300">• Follows you</span>' : ''}</p>
+                    <p class="min-w-0 truncate text-[10px] text-slate-400">@${esc(u.username)} ${followsYou ? '<span class="text-amber-300">• Follows you</span>' : ''}</p>
                   </div>
                 </button>
                 ${renderFollowButton(u.id, true)}
@@ -2531,7 +2534,7 @@
               ` : ''}
               <form class="comment-form flex gap-2" data-comment-post="${esc(post.id)}" autocomplete="off">
                 <input type="text" autocomplete="off" aria-autocomplete="none" placeholder="${replyTarget ? `Reply to @${esc(replyTarget.username)}...` : 'Add a comment...'}" class="min-w-0 flex-1 rounded-full border border-white/10 bg-[#05070E] px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
-                <button type="submit" class="shrink-0 rounded-full bg-white/10 px-3.5 py-1 text-[11px] font-bold text-white hover:bg-cyan-400 hover:text-slate-950">${replyTarget ? 'Reply' : 'Post'}</button>
+                <button type="submit" disabled class="comment-submit-btn shrink-0 rounded-full bg-white/10 px-3.5 py-1 text-[11px] font-bold text-slate-400 opacity-50 cursor-not-allowed transition enabled:text-white enabled:opacity-100 enabled:cursor-pointer enabled:hover:bg-cyan-400 enabled:hover:text-slate-950">${replyTarget ? 'Reply' : 'Post'}</button>
               </form>
             </div>
             </div>
@@ -3502,7 +3505,7 @@
                 </button>
                 <button type="button" data-open-follow-list="followers" data-profile-uid="${esc(profileUser.id)}" class="rounded-2xl bg-[#05070E] px-2 py-2.5 transition hover:border hover:border-cyan-400/30">
                   <p class="font-display text-lg font-bold text-cyan-300">${profileUser.followers.length}</p>
-                  <p class="text-[11px] text-slate-400">Followers</p>
+                  <p class="text-[11px] text-slate-400">${profileUser.followers.length === 1 ? 'Follower' : 'Followers'}</p>
                 </button>
                 <button type="button" data-open-follow-list="following" data-profile-uid="${esc(profileUser.id)}" class="rounded-2xl bg-[#05070E] px-2 py-2.5 transition hover:border hover:border-amber-400/30">
                   <p class="font-display text-lg font-bold text-amber-300">${profileUser.following.length}</p>
@@ -5691,7 +5694,7 @@
                             </ul>
                           </div>
                           ${pl.priceInr > 0
-                            ? `<button type="button" data-select-plan-id="${esc(pl.id)}" class="w-full rounded-full bg-slate-900 py-2 font-bold text-white hover:bg-sky-600">${isCurrent ? 'Renew / Extend' : `Pay ₹${pl.priceInr} via UPI`}</button>`
+                            ? `<button type="button" data-select-plan-id="${esc(pl.id)}" class="w-full rounded-full bg-slate-900 py-2 font-bold text-white hover:bg-sky-600">${isCurrent ? 'Renew / Extend' : `Pay ₹${Number(pl.priceInr).toLocaleString('en-IN')} via UPI`}</button>`
                             : `<button type="button" disabled class="w-full rounded-full border border-slate-200 bg-slate-50 py-2 font-semibold text-slate-500">${isCurrent ? 'Current Plan' : 'Default Free Tier'}</button>`
                           }
                         </div>
@@ -7001,7 +7004,7 @@
                 </div>
                 <form id="messages-send-form" data-peer-id="${esc(activePartner.id)}" data-dm-key="${esc(dmKey)}" autocomplete="off" class="flex items-center gap-2 border-t border-white/10 p-3">
                   <input id="messages-chat-input" type="text" required autocomplete="off" aria-autocomplete="none" placeholder="Message @${esc(activePartner.username)}..." class="min-w-0 flex-1 rounded-full border border-white/10 bg-[#05070E] px-4 py-2 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
-                  <button type="submit" class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-4 py-2 text-xs font-bold text-slate-950 hover:brightness-110">
+                  <button type="submit" id="messages-send-btn" disabled class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-4 py-2 text-xs font-bold text-slate-950 hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed disabled:saturate-50">
                     <i data-lucide="send" class="h-3.5 w-3.5"></i>
                     <span>Send</span>
                   </button>
@@ -7749,17 +7752,44 @@
           if (!post.reactions) post.reactions = { resonates: [], insightful: [], curious: [] };
           const prevList = [...(post.reactions[rType] || [])];
           const had = prevList.includes(me.id);
-          post.reactions[rType] = had ? prevList.filter((id) => id !== me.id) : [...prevList, me.id];
+          const nextList = had ? prevList.filter((id) => id !== me.id) : [...prevList, me.id];
+          post.reactions[rType] = nextList;
+          if (rType === 'resonates' && Array.isArray(post.likes)) {
+            post.likes = had ? post.likes.filter((id) => id !== me.id) : (post.likes.includes(me.id) ? post.likes : [...post.likes, me.id]);
+          }
+          const syncLikeBtnDom = (likedNow, countNow) => {
+            document.querySelectorAll(`[data-react-post="${CSS.escape(postId)}"][data-react-type="${CSS.escape(rType)}"]`).forEach((btn) => {
+              btn.classList.toggle('text-rose-400', likedNow);
+              btn.classList.toggle('text-slate-300', !likedNow);
+              btn.classList.toggle('hover:text-white', !likedNow);
+              const iconEl = btn.querySelector('svg, i');
+              if (iconEl) {
+                iconEl.classList.toggle('fill-rose-400', likedNow);
+                iconEl.classList.toggle('text-rose-400', likedNow);
+              }
+              const countEl = btn.querySelector('span');
+              if (countEl) countEl.textContent = String(countNow);
+            });
+          };
+          syncLikeBtnDom(!had, nextList.length);
           saveState();
           refreshVisibleViewsAfterMutation(postId);
           spiciApi(`/api/posts/${encodeURIComponent(postId)}/react`, { method: 'POST', body: { type: rType } })
             .then((data) => {
               applyServerSnapshot(data.state);
+              const updatedPost = state.posts.find((x) => x.id === postId);
+              if (updatedPost && updatedPost.reactions && Array.isArray(updatedPost.reactions[rType])) {
+                const srvList = updatedPost.reactions[rType];
+                const srvLiked = srvList.includes(me.id);
+                syncLikeBtnDom(srvLiked, srvList.length);
+              }
               saveState();
               refreshVisibleViewsAfterMutation(postId);
+              if (window.lucide) window.lucide.createIcons();
             })
             .catch((err) => {
               post.reactions[rType] = prevList;
+              syncLikeBtnDom(had, prevList.length);
               saveState();
               refreshVisibleViewsAfterMutation(postId);
               showToast(err.message || 'Could not react.', 'error');
@@ -8948,7 +8978,12 @@
         const sThemeBtn = t.closest('[data-setting-theme]');
         if (sThemeBtn) {
           if (!state.spiciSettings) state.spiciSettings = structuredClone(INITIAL_STATE.spiciSettings);
-          state.spiciSettings.appearance.theme = sThemeBtn.dataset.settingTheme || 'light';
+          const nextTheme = sThemeBtn.dataset.settingTheme || 'light';
+          state.spiciSettings.appearance.theme = nextTheme;
+          try {
+            if (nextTheme === 'system') localStorage.removeItem('spici_theme');
+            else localStorage.setItem('spici_theme', nextTheme);
+          } catch {}
           saveState(); applyTheme(); renderBotView();
           const psModal = document.getElementById('profile-settings-modal');
           if (psModal && !psModal.classList.contains('hidden')) renderProfileSettingsModal();
@@ -9577,6 +9612,17 @@
 
       document.addEventListener('input', (e) => {
         if (!e.target) return;
+        if (e.target.matches && e.target.matches('.comment-form input[type="text"]')) {
+          const cf = e.target.closest('.comment-form');
+          const submitBtn = cf && cf.querySelector('button[type="submit"]');
+          if (submitBtn) submitBtn.disabled = !e.target.value.trim();
+          return;
+        }
+        if (e.target.id === 'messages-chat-input') {
+          const sendBtn = document.getElementById('messages-send-btn');
+          if (sendBtn) sendBtn.disabled = !e.target.value.trim();
+          return;
+        }
         if (e.target.id === 'bot-prompt-input') {
           botPromptDraft = e.target.value;
           syncBotComposerActionButtons();
