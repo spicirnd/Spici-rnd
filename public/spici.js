@@ -1593,30 +1593,77 @@
 
       // Mobile X-style auto-hide navigation on scroll (Home, Search, Notifications, Messages)
       (function bindMobileScrollAutoHide() {
+        if (window.__spiciScrollAutoHideBound) return;
+        window.__spiciScrollAutoHideBound = true;
         let lastY = window.scrollY || 0;
         let ticking = false;
         const AUTO_HIDE_TABS = new Set(['feed', 'search', 'notifications', 'messages']);
-        window.addEventListener('scroll', () => {
+
+        function handleScroll(currentY) {
           if (ticking) return;
           ticking = true;
           requestAnimationFrame(() => {
             ticking = false;
             if (window.innerWidth >= 768 || state.mode !== 'app' || !AUTO_HIDE_TABS.has(state.appTab)) {
               document.body.classList.remove('mobile-nav-hidden');
-              lastY = window.scrollY || 0;
+              lastY = currentY;
               return;
             }
-            const currentY = Math.max(0, window.scrollY || 0);
-            const delta = currentY - lastY;
-            if (currentY <= 16) {
+            const y = Math.max(0, currentY);
+            const delta = y - lastY;
+            if (y <= 16) {
               document.body.classList.remove('mobile-nav-hidden');
-            } else if (delta > 8 && currentY > 48) {
+            } else if (delta > 8 && y > 48) {
               document.body.classList.add('mobile-nav-hidden');
             } else if (delta < -8) {
               document.body.classList.remove('mobile-nav-hidden');
             }
-            lastY = currentY;
+            lastY = y;
           });
+        }
+
+        window.addEventListener('scroll', () => handleScroll(window.scrollY || 0), { passive: true });
+        document.addEventListener('scroll', (e) => {
+          const t = e.target;
+          if (t && t !== document && t.closest && t.closest('#app-view-messages')) {
+            handleScroll(t.scrollTop || 0);
+          }
+        }, { passive: true, capture: true });
+      })();
+
+      // Mobile Home page — Swipe between Spirituality and Science
+      (function bindMobileFeedSwipe() {
+        if (window.__spiciFeedSwipeBound) return;
+        window.__spiciFeedSwipeBound = true;
+        let startX = 0;
+        let startY = 0;
+        let tracking = false;
+        const feedEl = document.getElementById('app-view-feed');
+        if (!feedEl) return;
+
+        feedEl.addEventListener('touchstart', (e) => {
+          if (window.innerWidth >= 768 || state.mode !== 'app' || state.appTab !== 'feed') return;
+          if (!e.touches || e.touches.length !== 1) return;
+          const target = e.target;
+          if (target && target.closest && target.closest('#feed-status-row, input, textarea, select')) return;
+          startX = e.touches[0].clientX;
+          startY = e.touches[0].clientY;
+          tracking = true;
+        }, { passive: true });
+
+        feedEl.addEventListener('touchend', (e) => {
+          if (!tracking) return;
+          tracking = false;
+          if (!e.changedTouches || e.changedTouches.length !== 1) return;
+          const dx = e.changedTouches[0].clientX - startX;
+          const dy = e.changedTouches[0].clientY - startY;
+          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+            if (dx < -55 && state.activeRealm !== 'Science') {
+              enterRealm('Science');
+            } else if (dx > 55 && state.activeRealm !== 'Spirituality') {
+              enterRealm('Spirituality');
+            }
+          }
         }, { passive: true });
       })();
 
@@ -1644,30 +1691,77 @@
 
       // Mobile X-style auto-hide navigation on scroll (Home, Search, Notifications, Messages)
       (function bindMobileScrollAutoHide() {
+        if (window.__spiciScrollAutoHideBound) return;
+        window.__spiciScrollAutoHideBound = true;
         let lastY = window.scrollY || 0;
         let ticking = false;
         const AUTO_HIDE_TABS = new Set(['feed', 'search', 'notifications', 'messages']);
-        window.addEventListener('scroll', () => {
+
+        function handleScroll(currentY) {
           if (ticking) return;
           ticking = true;
           requestAnimationFrame(() => {
             ticking = false;
             if (window.innerWidth >= 768 || state.mode !== 'app' || !AUTO_HIDE_TABS.has(state.appTab)) {
               document.body.classList.remove('mobile-nav-hidden');
-              lastY = window.scrollY || 0;
+              lastY = currentY;
               return;
             }
-            const currentY = Math.max(0, window.scrollY || 0);
-            const delta = currentY - lastY;
-            if (currentY <= 16) {
+            const y = Math.max(0, currentY);
+            const delta = y - lastY;
+            if (y <= 16) {
               document.body.classList.remove('mobile-nav-hidden');
-            } else if (delta > 8 && currentY > 48) {
+            } else if (delta > 8 && y > 48) {
               document.body.classList.add('mobile-nav-hidden');
             } else if (delta < -8) {
               document.body.classList.remove('mobile-nav-hidden');
             }
-            lastY = currentY;
+            lastY = y;
           });
+        }
+
+        window.addEventListener('scroll', () => handleScroll(window.scrollY || 0), { passive: true });
+        document.addEventListener('scroll', (e) => {
+          const t = e.target;
+          if (t && t !== document && t.closest && t.closest('#app-view-messages')) {
+            handleScroll(t.scrollTop || 0);
+          }
+        }, { passive: true, capture: true });
+      })();
+
+      // Mobile Home page — Swipe between Spirituality and Science
+      (function bindMobileFeedSwipe() {
+        if (window.__spiciFeedSwipeBound) return;
+        window.__spiciFeedSwipeBound = true;
+        let startX = 0;
+        let startY = 0;
+        let tracking = false;
+        const feedEl = document.getElementById('app-view-feed');
+        if (!feedEl) return;
+
+        feedEl.addEventListener('touchstart', (e) => {
+          if (window.innerWidth >= 768 || state.mode !== 'app' || state.appTab !== 'feed') return;
+          if (!e.touches || e.touches.length !== 1) return;
+          const target = e.target;
+          if (target && target.closest && target.closest('#feed-status-row, input, textarea, select')) return;
+          startX = e.touches[0].clientX;
+          startY = e.touches[0].clientY;
+          tracking = true;
+        }, { passive: true });
+
+        feedEl.addEventListener('touchend', (e) => {
+          if (!tracking) return;
+          tracking = false;
+          if (!e.changedTouches || e.changedTouches.length !== 1) return;
+          const dx = e.changedTouches[0].clientX - startX;
+          const dy = e.changedTouches[0].clientY - startY;
+          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+            if (dx < -55 && state.activeRealm !== 'Science') {
+              enterRealm('Science');
+            } else if (dx > 55 && state.activeRealm !== 'Spirituality') {
+              enterRealm('Spirituality');
+            }
+          }
         }, { passive: true });
       })();
 
@@ -1704,30 +1798,77 @@
 
       // Mobile X-style auto-hide navigation on scroll (Home, Search, Notifications, Messages)
       (function bindMobileScrollAutoHide() {
+        if (window.__spiciScrollAutoHideBound) return;
+        window.__spiciScrollAutoHideBound = true;
         let lastY = window.scrollY || 0;
         let ticking = false;
         const AUTO_HIDE_TABS = new Set(['feed', 'search', 'notifications', 'messages']);
-        window.addEventListener('scroll', () => {
+
+        function handleScroll(currentY) {
           if (ticking) return;
           ticking = true;
           requestAnimationFrame(() => {
             ticking = false;
             if (window.innerWidth >= 768 || state.mode !== 'app' || !AUTO_HIDE_TABS.has(state.appTab)) {
               document.body.classList.remove('mobile-nav-hidden');
-              lastY = window.scrollY || 0;
+              lastY = currentY;
               return;
             }
-            const currentY = Math.max(0, window.scrollY || 0);
-            const delta = currentY - lastY;
-            if (currentY <= 16) {
+            const y = Math.max(0, currentY);
+            const delta = y - lastY;
+            if (y <= 16) {
               document.body.classList.remove('mobile-nav-hidden');
-            } else if (delta > 8 && currentY > 48) {
+            } else if (delta > 8 && y > 48) {
               document.body.classList.add('mobile-nav-hidden');
             } else if (delta < -8) {
               document.body.classList.remove('mobile-nav-hidden');
             }
-            lastY = currentY;
+            lastY = y;
           });
+        }
+
+        window.addEventListener('scroll', () => handleScroll(window.scrollY || 0), { passive: true });
+        document.addEventListener('scroll', (e) => {
+          const t = e.target;
+          if (t && t !== document && t.closest && t.closest('#app-view-messages')) {
+            handleScroll(t.scrollTop || 0);
+          }
+        }, { passive: true, capture: true });
+      })();
+
+      // Mobile Home page — Swipe between Spirituality and Science
+      (function bindMobileFeedSwipe() {
+        if (window.__spiciFeedSwipeBound) return;
+        window.__spiciFeedSwipeBound = true;
+        let startX = 0;
+        let startY = 0;
+        let tracking = false;
+        const feedEl = document.getElementById('app-view-feed');
+        if (!feedEl) return;
+
+        feedEl.addEventListener('touchstart', (e) => {
+          if (window.innerWidth >= 768 || state.mode !== 'app' || state.appTab !== 'feed') return;
+          if (!e.touches || e.touches.length !== 1) return;
+          const target = e.target;
+          if (target && target.closest && target.closest('#feed-status-row, input, textarea, select')) return;
+          startX = e.touches[0].clientX;
+          startY = e.touches[0].clientY;
+          tracking = true;
+        }, { passive: true });
+
+        feedEl.addEventListener('touchend', (e) => {
+          if (!tracking) return;
+          tracking = false;
+          if (!e.changedTouches || e.changedTouches.length !== 1) return;
+          const dx = e.changedTouches[0].clientX - startX;
+          const dy = e.changedTouches[0].clientY - startY;
+          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+            if (dx < -55 && state.activeRealm !== 'Science') {
+              enterRealm('Science');
+            } else if (dx > 55 && state.activeRealm !== 'Spirituality') {
+              enterRealm('Spirituality');
+            }
+          }
         }, { passive: true });
       })();
 
@@ -6768,30 +6909,77 @@
 
       // Mobile X-style auto-hide navigation on scroll (Home, Search, Notifications, Messages)
       (function bindMobileScrollAutoHide() {
+        if (window.__spiciScrollAutoHideBound) return;
+        window.__spiciScrollAutoHideBound = true;
         let lastY = window.scrollY || 0;
         let ticking = false;
         const AUTO_HIDE_TABS = new Set(['feed', 'search', 'notifications', 'messages']);
-        window.addEventListener('scroll', () => {
+
+        function handleScroll(currentY) {
           if (ticking) return;
           ticking = true;
           requestAnimationFrame(() => {
             ticking = false;
             if (window.innerWidth >= 768 || state.mode !== 'app' || !AUTO_HIDE_TABS.has(state.appTab)) {
               document.body.classList.remove('mobile-nav-hidden');
-              lastY = window.scrollY || 0;
+              lastY = currentY;
               return;
             }
-            const currentY = Math.max(0, window.scrollY || 0);
-            const delta = currentY - lastY;
-            if (currentY <= 16) {
+            const y = Math.max(0, currentY);
+            const delta = y - lastY;
+            if (y <= 16) {
               document.body.classList.remove('mobile-nav-hidden');
-            } else if (delta > 8 && currentY > 48) {
+            } else if (delta > 8 && y > 48) {
               document.body.classList.add('mobile-nav-hidden');
             } else if (delta < -8) {
               document.body.classList.remove('mobile-nav-hidden');
             }
-            lastY = currentY;
+            lastY = y;
           });
+        }
+
+        window.addEventListener('scroll', () => handleScroll(window.scrollY || 0), { passive: true });
+        document.addEventListener('scroll', (e) => {
+          const t = e.target;
+          if (t && t !== document && t.closest && t.closest('#app-view-messages')) {
+            handleScroll(t.scrollTop || 0);
+          }
+        }, { passive: true, capture: true });
+      })();
+
+      // Mobile Home page — Swipe between Spirituality and Science
+      (function bindMobileFeedSwipe() {
+        if (window.__spiciFeedSwipeBound) return;
+        window.__spiciFeedSwipeBound = true;
+        let startX = 0;
+        let startY = 0;
+        let tracking = false;
+        const feedEl = document.getElementById('app-view-feed');
+        if (!feedEl) return;
+
+        feedEl.addEventListener('touchstart', (e) => {
+          if (window.innerWidth >= 768 || state.mode !== 'app' || state.appTab !== 'feed') return;
+          if (!e.touches || e.touches.length !== 1) return;
+          const target = e.target;
+          if (target && target.closest && target.closest('#feed-status-row, input, textarea, select')) return;
+          startX = e.touches[0].clientX;
+          startY = e.touches[0].clientY;
+          tracking = true;
+        }, { passive: true });
+
+        feedEl.addEventListener('touchend', (e) => {
+          if (!tracking) return;
+          tracking = false;
+          if (!e.changedTouches || e.changedTouches.length !== 1) return;
+          const dx = e.changedTouches[0].clientX - startX;
+          const dy = e.changedTouches[0].clientY - startY;
+          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+            if (dx < -55 && state.activeRealm !== 'Science') {
+              enterRealm('Science');
+            } else if (dx > 55 && state.activeRealm !== 'Spirituality') {
+              enterRealm('Spirituality');
+            }
+          }
         }, { passive: true });
       })();
 
@@ -7160,30 +7348,77 @@
 
       // Mobile X-style auto-hide navigation on scroll (Home, Search, Notifications, Messages)
       (function bindMobileScrollAutoHide() {
+        if (window.__spiciScrollAutoHideBound) return;
+        window.__spiciScrollAutoHideBound = true;
         let lastY = window.scrollY || 0;
         let ticking = false;
         const AUTO_HIDE_TABS = new Set(['feed', 'search', 'notifications', 'messages']);
-        window.addEventListener('scroll', () => {
+
+        function handleScroll(currentY) {
           if (ticking) return;
           ticking = true;
           requestAnimationFrame(() => {
             ticking = false;
             if (window.innerWidth >= 768 || state.mode !== 'app' || !AUTO_HIDE_TABS.has(state.appTab)) {
               document.body.classList.remove('mobile-nav-hidden');
-              lastY = window.scrollY || 0;
+              lastY = currentY;
               return;
             }
-            const currentY = Math.max(0, window.scrollY || 0);
-            const delta = currentY - lastY;
-            if (currentY <= 16) {
+            const y = Math.max(0, currentY);
+            const delta = y - lastY;
+            if (y <= 16) {
               document.body.classList.remove('mobile-nav-hidden');
-            } else if (delta > 8 && currentY > 48) {
+            } else if (delta > 8 && y > 48) {
               document.body.classList.add('mobile-nav-hidden');
             } else if (delta < -8) {
               document.body.classList.remove('mobile-nav-hidden');
             }
-            lastY = currentY;
+            lastY = y;
           });
+        }
+
+        window.addEventListener('scroll', () => handleScroll(window.scrollY || 0), { passive: true });
+        document.addEventListener('scroll', (e) => {
+          const t = e.target;
+          if (t && t !== document && t.closest && t.closest('#app-view-messages')) {
+            handleScroll(t.scrollTop || 0);
+          }
+        }, { passive: true, capture: true });
+      })();
+
+      // Mobile Home page — Swipe between Spirituality and Science
+      (function bindMobileFeedSwipe() {
+        if (window.__spiciFeedSwipeBound) return;
+        window.__spiciFeedSwipeBound = true;
+        let startX = 0;
+        let startY = 0;
+        let tracking = false;
+        const feedEl = document.getElementById('app-view-feed');
+        if (!feedEl) return;
+
+        feedEl.addEventListener('touchstart', (e) => {
+          if (window.innerWidth >= 768 || state.mode !== 'app' || state.appTab !== 'feed') return;
+          if (!e.touches || e.touches.length !== 1) return;
+          const target = e.target;
+          if (target && target.closest && target.closest('#feed-status-row, input, textarea, select')) return;
+          startX = e.touches[0].clientX;
+          startY = e.touches[0].clientY;
+          tracking = true;
+        }, { passive: true });
+
+        feedEl.addEventListener('touchend', (e) => {
+          if (!tracking) return;
+          tracking = false;
+          if (!e.changedTouches || e.changedTouches.length !== 1) return;
+          const dx = e.changedTouches[0].clientX - startX;
+          const dy = e.changedTouches[0].clientY - startY;
+          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+            if (dx < -55 && state.activeRealm !== 'Science') {
+              enterRealm('Science');
+            } else if (dx > 55 && state.activeRealm !== 'Spirituality') {
+              enterRealm('Spirituality');
+            }
+          }
         }, { passive: true });
       })();
 
@@ -10789,7 +11024,17 @@
           showToast('Spici App installed!');
         });
         if ('serviceWorker' in navigator) {
-          navigator.serviceWorker.register('/sw.js').catch(() => {});
+          navigator.serviceWorker.register('/sw.js').then((reg) => {
+            document.addEventListener('visibilitychange', () => {
+              if (document.visibilityState === 'visible') reg.update().catch(() => {});
+            });
+          }).catch(() => {});
+          let swReloading = false;
+          navigator.serviceWorker.addEventListener('controllerchange', () => {
+            if (swReloading) return;
+            swReloading = true;
+            window.location.reload();
+          });
         }
         if (navigator.getInstalledRelatedApps) {
           navigator.getInstalledRelatedApps()
@@ -11766,30 +12011,77 @@
 
       // Mobile X-style auto-hide navigation on scroll (Home, Search, Notifications, Messages)
       (function bindMobileScrollAutoHide() {
+        if (window.__spiciScrollAutoHideBound) return;
+        window.__spiciScrollAutoHideBound = true;
         let lastY = window.scrollY || 0;
         let ticking = false;
         const AUTO_HIDE_TABS = new Set(['feed', 'search', 'notifications', 'messages']);
-        window.addEventListener('scroll', () => {
+
+        function handleScroll(currentY) {
           if (ticking) return;
           ticking = true;
           requestAnimationFrame(() => {
             ticking = false;
             if (window.innerWidth >= 768 || state.mode !== 'app' || !AUTO_HIDE_TABS.has(state.appTab)) {
               document.body.classList.remove('mobile-nav-hidden');
-              lastY = window.scrollY || 0;
+              lastY = currentY;
               return;
             }
-            const currentY = Math.max(0, window.scrollY || 0);
-            const delta = currentY - lastY;
-            if (currentY <= 16) {
+            const y = Math.max(0, currentY);
+            const delta = y - lastY;
+            if (y <= 16) {
               document.body.classList.remove('mobile-nav-hidden');
-            } else if (delta > 8 && currentY > 48) {
+            } else if (delta > 8 && y > 48) {
               document.body.classList.add('mobile-nav-hidden');
             } else if (delta < -8) {
               document.body.classList.remove('mobile-nav-hidden');
             }
-            lastY = currentY;
+            lastY = y;
           });
+        }
+
+        window.addEventListener('scroll', () => handleScroll(window.scrollY || 0), { passive: true });
+        document.addEventListener('scroll', (e) => {
+          const t = e.target;
+          if (t && t !== document && t.closest && t.closest('#app-view-messages')) {
+            handleScroll(t.scrollTop || 0);
+          }
+        }, { passive: true, capture: true });
+      })();
+
+      // Mobile Home page — Swipe between Spirituality and Science
+      (function bindMobileFeedSwipe() {
+        if (window.__spiciFeedSwipeBound) return;
+        window.__spiciFeedSwipeBound = true;
+        let startX = 0;
+        let startY = 0;
+        let tracking = false;
+        const feedEl = document.getElementById('app-view-feed');
+        if (!feedEl) return;
+
+        feedEl.addEventListener('touchstart', (e) => {
+          if (window.innerWidth >= 768 || state.mode !== 'app' || state.appTab !== 'feed') return;
+          if (!e.touches || e.touches.length !== 1) return;
+          const target = e.target;
+          if (target && target.closest && target.closest('#feed-status-row, input, textarea, select')) return;
+          startX = e.touches[0].clientX;
+          startY = e.touches[0].clientY;
+          tracking = true;
+        }, { passive: true });
+
+        feedEl.addEventListener('touchend', (e) => {
+          if (!tracking) return;
+          tracking = false;
+          if (!e.changedTouches || e.changedTouches.length !== 1) return;
+          const dx = e.changedTouches[0].clientX - startX;
+          const dy = e.changedTouches[0].clientY - startY;
+          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+            if (dx < -55 && state.activeRealm !== 'Science') {
+              enterRealm('Science');
+            } else if (dx > 55 && state.activeRealm !== 'Spirituality') {
+              enterRealm('Spirituality');
+            }
+          }
         }, { passive: true });
       })();
 

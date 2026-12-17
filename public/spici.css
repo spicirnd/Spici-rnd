@@ -1,4 +1,4 @@
-﻿    :root {
+    :root {
       --font-main: 'Inter', 'Noto Sans Telugu', sans-serif;
       --bg: #0B0D12;
       --surface: #13161F;
@@ -1447,14 +1447,20 @@
       }
 
       #app-view-bot:not(.hidden) {
+        position: fixed !important;
+        top: env(safe-area-inset-top, 0px) !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: calc(52px + env(safe-area-inset-bottom, 0px)) !important;
+        height: auto !important;
+        min-height: 0 !important;
+        max-height: none !important;
         margin: 0 !important;
         padding: 0 !important;
-        height: calc(100vh - 56px - env(safe-area-inset-bottom)) !important;
-        height: calc(100dvh - 56px - env(safe-area-inset-bottom)) !important;
-        max-height: calc(100dvh - 56px - env(safe-area-inset-bottom)) !important;
-        display: flex;
-        flex-direction: column;
-        overflow: hidden;
+        z-index: 40 !important;
+        display: flex !important;
+        flex-direction: column !important;
+        overflow: hidden !important;
       }
       #app-view-bot #bot-view-content,
       #app-view-bot .grok-shell {
@@ -1462,7 +1468,7 @@
         border-radius: 0 !important;
         border-left: 0 !important;
         border-right: 0 !important;
-        flex: 1 1 auto;
+        flex: 1 1 0%;
         height: 100% !important;
         min-height: 0 !important;
         max-height: 100% !important;
@@ -1470,15 +1476,27 @@
         flex-direction: column;
         overflow: hidden;
       }
+      #bot-composer-wrap {
+        flex-shrink: 0;
+        padding: 8px 12px 10px !important;
+      }
 
       #app-view-messages:not(.hidden) {
         margin: 0 !important;
         padding: 0 !important;
-        height: calc(100vh - 68px - env(safe-area-inset-bottom)) !important;
-        height: calc(100dvh - 68px - env(safe-area-inset-bottom)) !important;
-        min-height: calc(100dvh - 68px - env(safe-area-inset-bottom)) !important;
+        height: calc(100dvh - 52px - env(safe-area-inset-bottom)) !important;
+        min-height: calc(100dvh - 52px - env(safe-area-inset-bottom)) !important;
         display: flex;
         flex-direction: column;
+      }
+      body.mobile-nav-hidden #app-view-messages:not(.hidden) {
+        height: 100dvh !important;
+        min-height: 100dvh !important;
+      }
+      #app-view-search,
+      #app-view-notifications,
+      #app-view-dashboard {
+        padding-bottom: calc(68px + env(safe-area-inset-bottom)) !important;
       }
       #app-view-messages .messages-shell {
         margin: 0 !important;
@@ -1696,7 +1714,8 @@
       }
 
       html.dark,
-      html.dark body {
+      html.dark body,
+      html.dark .spici-fluid-shell {
         background: #000000 !important;
       }
 
@@ -1826,7 +1845,8 @@
         transform: translateY(-100%);
       }
       body.mobile-nav-hidden #mobile-create-fab {
-        transform: translateY(calc(100% + 28px));
+        transform: translateY(calc(100% + 96px + env(safe-area-inset-bottom)));
+        pointer-events: none;
       }
       #mobile-app-bar .app-nav-btn {
         background: transparent !important;
