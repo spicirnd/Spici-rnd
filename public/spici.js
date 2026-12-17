@@ -1585,6 +1585,8 @@
         if (PAGE_KIND !== 'home') { window.location.href = '/'; return; }
         pushNavHistory();
         renderAll();
+        const centerSec = document.getElementById('app-center-section');
+        if (centerSec) centerSec.scrollTop = 0;
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
 
@@ -1604,6 +1606,8 @@
         if (PAGE_KIND !== 'home') { window.location.href = '/'; return; }
         pushNavHistory();
         renderAll();
+        const centerSec = document.getElementById('app-center-section');
+        if (centerSec) centerSec.scrollTop = 0;
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
 
@@ -1632,6 +1636,8 @@
         saveState();
         pushNavHistory();
         renderAll();
+        const centerSec = document.getElementById('app-center-section');
+        if (centerSec) centerSec.scrollTop = 0;
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
 
@@ -2828,7 +2834,7 @@
         }
         const caughtUpEl = document.getElementById('feed-caught-up-banner');
         if (caughtUpEl) {
-          caughtUpEl.classList.toggle('hidden', isLoadingFeed);
+          caughtUpEl.classList.toggle('hidden', isLoadingFeed || posts.length === 0);
         }
         const skeletonHTML = `
           <div class="space-y-4">
@@ -2851,9 +2857,7 @@
           ? posts.map(buildPostCardHTML).join('')
           : (feedLoadingSkeleton
               ? skeletonHTML
-              : (me
-                  ? `<div class="surface-subtle rounded-3xl p-7 text-center text-xs text-slate-400">No live posts shared today yet. Tap + Create to share today's first reflection!</div>`
-                  : `<button type="button" data-web-page="signin" class="w-full surface-subtle rounded-3xl p-7 text-center text-xs font-semibold text-amber-300 hover:underline">Sign in to share today's first reflection!</button>`)));
+              : `<p class="py-12 text-center text-sm text-[#536471] dark:text-slate-400">Today's space is open.</p>`));
         observeVisiblePostViews();
       }
 
@@ -6671,6 +6675,8 @@
         }
         if (pushHist) pushNavHistory('/@' + encodeURIComponent(u.username));
         renderAll();
+        const centerSec = document.getElementById('app-center-section');
+        if (centerSec) centerSec.scrollTop = 0;
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
 
@@ -7031,6 +7037,8 @@
         saveState();
         pushNavHistory();
         renderAll();
+        const centerSec = document.getElementById('app-center-section');
+        if (centerSec) centerSec.scrollTop = 0;
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
 
@@ -11605,6 +11613,8 @@
         }
         pushNavHistory();
         renderAll();
+        const centerSec = document.getElementById('app-center-section');
+        if (centerSec) centerSec.scrollTop = 0;
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
 
