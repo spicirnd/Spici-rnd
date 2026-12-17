@@ -5864,7 +5864,7 @@
                       ${[
                         'Meditation & Default Mode Network',
                         'Observer effect: Physics vs. Advaita',
-                        'Gita & Stoicism for handling stress',
+                        'Gita & Stoicism for stress',
                         'Can AI ever be conscious?'
                       ].map((prompt) => `<button type="button" data-bot-starter="${esc(prompt)}" class="spici-chip-sm spici-agent-starter-chip">${esc(prompt)}</button>`).join('')}
                     </div>
