@@ -1037,21 +1037,25 @@
   </div>
 
   <!-- Profile Sequential Posts Feed Modal -->
-  <div id="profile-feed-modal" class="hidden fixed inset-0 z-50 flex flex-col canvas-bg">
-    <div class="surface mx-auto flex w-full max-w-xl items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
-      <div class="flex items-center gap-2.5 min-w-0">
-        <button type="button" data-close-modal="profile-feed-modal" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/5 text-white hover:bg-white/10" aria-label="Back to Profile">
-          <i data-lucide="arrow-left" class="h-4 w-4"></i>
-        </button>
-        <div class="min-w-0">
-          <h3 id="profile-feed-modal-title" class="font-display truncate text-sm font-bold text-white">Posts</h3>
-          <p id="profile-feed-modal-sub" class="truncate text-[11px] text-slate-400">Swipe down to view in order</p>
+  <div id="profile-feed-modal" class="hidden fixed inset-0 z-50 spici-seq-reader" role="dialog" aria-modal="true" aria-labelledby="profile-feed-modal-title">
+    <div class="spici-seq-header">
+      <div class="spici-seq-header-inner">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <button type="button" data-close-modal="profile-feed-modal" class="spici-seq-icon-btn" aria-label="Back to Profile">
+            <i data-lucide="arrow-left" class="h-4 w-4"></i>
+          </button>
+          <div class="min-w-0">
+            <h3 id="profile-feed-modal-title" class="spici-seq-title truncate">Q&amp;A</h3>
+            <p id="profile-feed-modal-sub" class="spici-seq-sub truncate">0 posts</p>
+          </div>
         </div>
+        <button type="button" data-close-modal="profile-feed-modal" class="spici-seq-icon-btn" aria-label="Close reader">
+          <i data-lucide="x" class="h-5 w-5"></i>
+        </button>
       </div>
-      <button type="button" data-close-modal="profile-feed-modal" class="rounded-lg p-1.5 text-slate-400 hover:text-white"><i data-lucide="x" class="h-5 w-5"></i></button>
     </div>
-    <div id="profile-feed-scroll" class="flex-1 overflow-y-auto px-3 py-4 sm:px-4">
-      <div id="profile-feed-list" class="mx-auto w-full max-w-lg space-y-4 pb-16"></div>
+    <div id="profile-feed-scroll" class="spici-seq-scroll">
+      <div id="profile-feed-list" class="spici-seq-list"></div>
     </div>
   </div>
 

@@ -3309,7 +3309,7 @@
           const labelMap = { posts: 'Q&A', saved: 'Saved Q&A', tagged: 'Tagged Q&A', archived: 'Archived Q&A' };
           titleEl.textContent = `${profileUser ? '@' + profileUser.username + ' · ' : ''}${labelMap[listKind] || 'Q&A'}`;
         }
-        if (subEl) subEl.textContent = `${seq.length} ${seq.length === 1 ? 'item' : 'items'} · Swipe down in sequential order`;
+        if (subEl) subEl.textContent = `${seq.length} ${seq.length === 1 ? 'post' : 'posts'}`;
         if (listEl) {
           listEl.innerHTML = seq.map(({ post, repostedByUsername }) => buildPostCardHTML(post, { repostedByUsername })).join('');
         }
@@ -3319,16 +3319,30 @@
           if (pushHist) pushNavHistory();
         }
         if (window.lucide) window.lucide.createIcons();
-        if (scrollEl && postId) {
+        if (modal && postId) {
           requestAnimationFrame(() => {
             const targetCard = listEl && listEl.querySelector(`[data-post-id="${CSS.escape(postId)}"]`);
             if (targetCard) {
-              targetCard.scrollIntoView({ behavior: 'auto', block: 'start' });
+              targetCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              targetCard.classList.add('spici-seq-highlight');
+              setTimeout(() => targetCard.classList.remove('spici-seq-highlight'), 1400);
             } else {
-              scrollEl.scrollTop = 0;
+              modal.scrollTop = 0;
             }
           });
         }
+      }
+
+      if (!window.__spiciSeqEscBound) {
+        window.__spiciSeqEscBound = true;
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') {
+            const modal = document.getElementById('profile-feed-modal');
+            if (modal && !modal.classList.contains('hidden')) {
+              closeModal('profile-feed-modal');
+            }
+          }
+        });
       }
 
       function renderProfileFeedModalIfOpen() {
