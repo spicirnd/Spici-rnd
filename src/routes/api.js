@@ -746,6 +746,25 @@ router.get('/health', (req, res) => {
   });
 });
 
+// ── Lightweight Cached User Avatar Endpoint ─────────────────────────────────
+router.get('/users/:id/avatar', async (req, res) => {
+  try {
+    const user = await db.findByUuid(req.params.id);
+    const raw = user && user.avatar_url ? String(user.avatar_url).trim() : '';
+    if (!raw) return res.status(404).end();
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    const match = raw.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+    if (match) {
+      res.setHeader('Content-Type', match[1]);
+      return res.send(Buffer.from(match[2], 'base64'));
+    }
+    return res.redirect(raw);
+  } catch (err) {
+    console.error('Avatar fetch error:', err);
+    return res.status(500).end();
+  }
+});
+
 // ── Full State Snapshot ─────────────────────────────────────────────────────
 router.get('/state', async (req, res) => {
   try {

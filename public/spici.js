@@ -3348,8 +3348,7 @@
       function renderProfileFeedModalIfOpen() {
         const modal = document.getElementById('profile-feed-modal');
         if (!modal || modal.classList.contains('hidden') || !activeProfileFeedState.userId) return;
-        const scrollEl = document.getElementById('profile-feed-scroll');
-        const prevScrollTop = scrollEl ? scrollEl.scrollTop : 0;
+        const prevScrollTop = modal.scrollTop;
         const seq = getProfilePostsSequence(activeProfileFeedState.userId, activeProfileFeedState.listKind);
         const listEl = document.getElementById('profile-feed-list');
         if (listEl) {
@@ -3358,7 +3357,7 @@
             : '<p class="py-10 text-center text-xs text-slate-400">No posts remaining.</p>';
         }
         if (window.lucide) window.lucide.createIcons();
-        if (scrollEl) scrollEl.scrollTop = prevScrollTop;
+        modal.scrollTop = prevScrollTop;
       }
 
       function renderDashboard() {

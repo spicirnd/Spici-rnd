@@ -29,7 +29,9 @@ function formatUserForClient(row, includePrivate = false) {
     userNumber: Number(row.id || 0),
     name: row.display_name || row.username,
     username: row.username,
-    avatarUrl: row.avatar_url || '',
+    avatarUrl: (row.avatar_url && String(row.avatar_url).startsWith('data:image/') && row.uuid)
+      ? `/api/users/${encodeURIComponent(row.uuid)}/avatar`
+      : (row.avatar_url || ''),
     verified: Boolean(row.verified),
     role: row.role || 'member',
     streak: Number(row.streak || 1),
