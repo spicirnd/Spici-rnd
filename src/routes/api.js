@@ -755,7 +755,7 @@ router.get('/users/:id/avatar', async (req, res) => {
     const user = await db.findByUuid(req.params.id);
     const raw = user && user.avatar_url ? String(user.avatar_url).trim() : '';
     if (!raw) return res.status(404).end();
-    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Cache-Control', 'public, max-age=3600, must-revalidate');
 
     const b64Match = raw.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s);
     if (b64Match) {
@@ -797,6 +797,9 @@ router.get('/users/:id/avatar', async (req, res) => {
       try {
         decoded = decodeURIComponent(payload);
       } catch (_) {}
+      if (mime === 'image/svg+xml' && /<svg\b[^>]*\bviewBox=/i.test(decoded)) {
+        decoded = decoded.replace(/<svg\b(?![^>]*\b(?:width|height)=)/i, '<svg width="80" height="80"');
+      }
       const contentType = mime === 'image/svg+xml' ? 'image/svg+xml; charset=utf-8' : mime;
       res.setHeader('Content-Type', contentType);
       return res.status(200).send(decoded);

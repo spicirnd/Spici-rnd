@@ -4160,80 +4160,87 @@
       }
 
       async function streamLangGraphAgent({ sessionId, message, history, media, modelMode, styleRule, tempMode, customApiKey, botId, skillSlug, teamMode, approvalMode, preferredLang, voiceMode, onProgress, onToken }) {
-        const resp = await fetch('/api/agent/chat/stream', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            sessionId,
-            message,
-            history,
-            media,
-            modelMode,
-            styleRule,
-            tempMode,
-            customApiKey,
-            botId: botId || 'coordinator',
-            skillSlug: skillSlug || '',
-            teamMode: Boolean(teamMode),
-            approvalMode: approvalMode !== false,
-            preferredLang: preferredLang || '',
-            voiceMode: Boolean(voiceMode),
-            networkProfile: getClientNetworkProfile()
-          })
-        });
-        if (!resp.ok || !resp.body) {
-          let errMsg = `Agent stream failed (${resp.status})`;
-          try {
-            const errJson = await resp.json();
-            if (errJson && errJson.error) errMsg = errJson.error;
-          } catch {}
-          const err = new Error(errMsg);
-          err.status = resp.status;
-          throw err;
-        }
-        const reader = resp.body.getReader();
-        const decoder = new TextDecoder('utf-8');
-        let buffer = '';
-        let finalPayload = null;
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 45000);
+        try {
+          const resp = await fetch('/api/agent/chat/stream', {
+            method: 'POST',
+            credentials: 'same-origin',
+            signal: controller.signal,
+            headers: { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' },
+            body: JSON.stringify({
+              sessionId,
+              message,
+              history,
+              media,
+              modelMode,
+              styleRule,
+              tempMode,
+              customApiKey,
+              botId: botId || 'coordinator',
+              skillSlug: skillSlug || '',
+              teamMode: Boolean(teamMode),
+              approvalMode: approvalMode !== false,
+              preferredLang: preferredLang || '',
+              voiceMode: Boolean(voiceMode),
+              networkProfile: getClientNetworkProfile()
+            })
+          });
+          if (!resp.ok || !resp.body) {
+            let errMsg = `Agent stream failed (${resp.status})`;
+            try {
+              const errJson = await resp.json();
+              if (errJson && errJson.error) errMsg = errJson.error;
+            } catch {}
+            const err = new Error(errMsg);
+            err.status = resp.status;
+            throw err;
+          }
+          const reader = resp.body.getReader();
+          const decoder = new TextDecoder('utf-8');
+          let buffer = '';
+          let finalPayload = null;
 
-        const processFrame = (frame) => {
-          let evType = 'message';
-          let dataLine = '';
-          for (const line of frame.split(/\r?\n/)) {
-            if (line.startsWith('event:')) evType = line.slice(6).trim();
-            else if (line.startsWith('data:')) dataLine += line.slice(5).trim();
-          }
-          if (!dataLine) return;
-          let parsed = {};
-          try { parsed = JSON.parse(dataLine); } catch { return; }
-          if (evType === 'progress' && typeof onProgress === 'function') {
-            onProgress(parsed);
-          } else if (evType === 'chunk' && typeof onToken === 'function') {
-            onToken(parsed.delta || '');
-          } else if (evType === 'done') {
-            finalPayload = parsed;
-          } else if (evType === 'error') {
-            throw new Error(parsed.error || 'Agent error');
-          }
-        };
+          const processFrame = (frame) => {
+            let evType = 'message';
+            let dataLine = '';
+            for (const line of frame.split(/\r?\n/)) {
+              if (line.startsWith('event:')) evType = line.slice(6).trim();
+              else if (line.startsWith('data:')) dataLine += line.slice(5).trim();
+            }
+            if (!dataLine) return;
+            let parsed = {};
+            try { parsed = JSON.parse(dataLine); } catch { return; }
+            if (evType === 'progress' && typeof onProgress === 'function') {
+              onProgress(parsed);
+            } else if (evType === 'chunk' && typeof onToken === 'function') {
+              onToken(parsed.delta || '');
+            } else if (evType === 'done') {
+              finalPayload = parsed;
+            } else if (evType === 'error') {
+              throw new Error(parsed.error || 'Agent error');
+            }
+          };
 
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const frames = buffer.split(/\r?\n\r?\n/);
-          buffer = frames.pop() || '';
-          for (const frame of frames) processFrame(frame);
-        }
-        buffer += decoder.decode();
-        if (buffer.trim()) {
-          for (const frame of buffer.split(/\r?\n\r?\n/)) {
-            if (frame.trim()) processFrame(frame);
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const frames = buffer.split(/\r?\n\r?\n/);
+            buffer = frames.pop() || '';
+            for (const frame of frames) processFrame(frame);
           }
+          buffer += decoder.decode();
+          if (buffer.trim()) {
+            for (const frame of buffer.split(/\r?\n\r?\n/)) {
+              if (frame.trim()) processFrame(frame);
+            }
+          }
+          if (!finalPayload) throw new Error('Agent stream closed before completion.');
+          return finalPayload;
+        } finally {
+          clearTimeout(timeoutId);
         }
-        if (!finalPayload) throw new Error('Agent stream closed before completion.');
-        return finalPayload;
       }
 
       // Voice selector (strictly pairs Female with Female & Male with Male across Indian & global languages)
@@ -6159,7 +6166,6 @@
                   <div id="grok-app-menu" class="absolute bottom-14 left-0 right-0 z-30 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl space-y-0.5 text-xs fade-in">
                     <button type="button" data-app-tab="feed" class="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="home" class="h-3.5 w-3.5 text-amber-600"></i><span>Home Feed</span></button>
                     <button type="button" data-app-tab="search" class="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="search" class="h-3.5 w-3.5 text-sky-600"></i><span>Search &amp; Explore</span></button>
-                    <button type="button" data-app-tab="reels" class="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="clapperboard" class="h-3.5 w-3.5 text-violet-600"></i><span>Reels</span></button>
                     <button type="button" data-app-tab="dashboard" class="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="user" class="h-3.5 w-3.5 text-emerald-600"></i><span>Profile</span></button>
                   </div>
                 ` : ''}

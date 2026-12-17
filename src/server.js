@@ -40,7 +40,13 @@ app.use((req, res, next) => {
 // ── Middleware ──────────────────────────────────────────────────────────────
 app.use(compression({
   filter: (req, res) => {
-    if (req.headers.accept?.includes('text/event-stream')) return false;
+    if (
+      req.headers.accept?.includes('text/event-stream') ||
+      req.path.endsWith('/stream') ||
+      String(res.getHeader('Content-Type') || '').includes('text/event-stream')
+    ) {
+      return false;
+    }
     return compression.filter(req, res);
   }
 }));
