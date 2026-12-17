@@ -1656,6 +1656,110 @@
       }
     }
 
+    /* ========================================================================
+       Mobile Feed Bug Fixes (Full-Bleed, Avatar, Live Strip, Post Row, Nav, FAB)
+       ======================================================================== */
+    @media (max-width: 767px) {
+      html,
+      body,
+      #app-shell,
+      #app-workspace,
+      #app-view-feed,
+      .spici-fluid-shell {
+        background: #FFFFFF !important;
+        background-image: none !important;
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+        margin: 0 !important;
+        width: 100% !important;
+        max-width: 100% !important;
+      }
+
+      #app-view-feed {
+        padding-bottom: calc(76px + env(safe-area-inset-bottom)) !important;
+      }
+
+      #feed-auth-quick-actions,
+      #feed-guest-quick-bar {
+        position: sticky !important;
+        top: 0 !important;
+        width: 100% !important;
+        height: 48px !important;
+        margin: 0 !important;
+        border-radius: 0 !important;
+        background: #FFFFFF !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        border-bottom: 1px solid #EFF3F4 !important;
+      }
+
+      #mobile-header-avatar {
+        width: 32px !important;
+        height: 32px !important;
+        min-height: 32px !important;
+        border-radius: 50% !important;
+        padding: 0 !important;
+        overflow: hidden !important;
+      }
+
+      #feed-status-row {
+        font-size: 12px !important;
+        padding: 6px 12px !important;
+        gap: 6px !important;
+        white-space: nowrap !important;
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+      }
+      #feed-status-row::-webkit-scrollbar,
+      .no-scrollbar::-webkit-scrollbar {
+        display: none !important;
+      }
+      #feed-status-row > span {
+        height: 26px;
+        display: inline-flex;
+        align-items: center;
+      }
+
+      .spici-x-post-row {
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        margin: 0 !important;
+        padding: 12px 16px !important;
+        border-bottom: 1px solid #EFF3F4 !important;
+        background: #FFFFFF !important;
+        display: flex !important;
+        gap: 10px !important;
+        align-items: flex-start !important;
+      }
+
+      #mobile-app-bar {
+        background: #FFFFFF !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        z-index: 1000 !important;
+        border-top: 1px solid #EFF3F4 !important;
+        height: calc(52px + env(safe-area-inset-bottom)) !important;
+      }
+      #mobile-app-bar .app-nav-btn {
+        background: transparent !important;
+      }
+
+      #mobile-create-fab {
+        display: flex !important;
+        width: 56px !important;
+        height: 56px !important;
+        min-height: 56px !important;
+        border-radius: 50% !important;
+        background: #1D9BF0 !important;
+        color: #FFFFFF !important;
+        position: fixed !important;
+        right: 16px !important;
+        bottom: calc(68px + env(safe-area-inset-bottom)) !important;
+        z-index: 1100 !important;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2) !important;
+      }
+    }
+
     .spici-seq-highlight {
       border-color: var(--accent) !important;
       box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.2) !important;

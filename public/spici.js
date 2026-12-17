@@ -1709,6 +1709,8 @@
           if (me) {
             hAvatar.className = 'inline-flex shrink-0 items-center';
             hAvatar.innerHTML = renderAvatarHTML(me, 'h-5 w-5 text-[10px]');
+            const mAvatar = document.getElementById('mobile-header-avatar');
+            if (mAvatar) mAvatar.innerHTML = renderAvatarHTML(me, 'h-8 w-8 text-xs');
           } else {
             hAvatar.className = 'hidden';
             hAvatar.innerHTML = '';
