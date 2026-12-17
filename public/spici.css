@@ -1707,10 +1707,37 @@
       #mobile-header-avatar {
         width: 32px !important;
         height: 32px !important;
+        min-width: 32px !important;
         min-height: 32px !important;
+        flex: 0 0 32px !important;
+        aspect-ratio: 1 / 1 !important;
         border-radius: 50% !important;
         padding: 0 !important;
+        border: none !important;
+        background: transparent !important;
         overflow: hidden !important;
+      }
+      #mobile-header-avatar img {
+        width: 100% !important;
+        height: 100% !important;
+        object-fit: cover !important;
+        border-radius: 50% !important;
+        display: block !important;
+      }
+
+      #feed-spici-icon-btn,
+      #feed-spici-icon-btn svg,
+      #feed-spici-icon-btn img,
+      #app-left-rail .spici-brand-logo-btn,
+      #app-left-rail .spici-brand-logo-btn svg,
+      #app-left-rail .spici-brand-logo-btn img {
+        background: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
+        border-radius: 0 !important;
+        padding: 0 !important;
+        min-height: auto !important;
+        mix-blend-mode: multiply;
       }
 
       #feed-status-row {

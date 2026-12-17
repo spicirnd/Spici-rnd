@@ -1454,11 +1454,12 @@
 
       function renderAvatarHTML(u, sizeClass = 'h-9 w-9 text-xs', extraClass = '') {
         const user = u || { name: 'Member', avatarColor: 'from-amber-400 to-cyan-400' };
+        const avatarSrc = user.avatarUrl || user.avatar || user.avatar_url || user.profile_pic || '';
         const initials = esc(getInitials(user.name));
         const colorCls = esc(user.avatarColor || 'from-amber-400 to-cyan-400');
         const fallbackSpan = `<span class="flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${colorCls} font-bold text-white ${sizeClass} ${extraClass}">${initials}</span>`;
-        if (user.avatarUrl) {
-          return `<img src="${esc(user.avatarUrl)}" alt="${esc(user.name)}" class="shrink-0 rounded-full object-cover ${sizeClass} ${extraClass}" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex';" /><span style="display:none" class="shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${colorCls} font-bold text-white ${sizeClass} ${extraClass}">${initials}</span>`;
+        if (avatarSrc) {
+          return `<img src="${esc(avatarSrc)}" alt="${esc(user.name)}" class="shrink-0 rounded-full object-cover ${sizeClass} ${extraClass}" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex';" /><span style="display:none" class="shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${colorCls} font-bold text-white ${sizeClass} ${extraClass}">${initials}</span>`;
         }
         return fallbackSpan;
       }
@@ -1705,17 +1706,19 @@
         const me = getCurrentUser();
         const hAvatar = document.getElementById('header-user-avatar');
         const hName = document.getElementById('header-user-name');
+        const mAvatar = document.getElementById('mobile-header-avatar');
+        if (mAvatar) {
+          mAvatar.innerHTML = me
+            ? renderAvatarHTML(me, 'h-8 w-8 text-xs')
+            : '<i data-lucide="user" class="h-4 w-4"></i>';
+        }
         if (hAvatar) {
           if (me) {
             hAvatar.className = 'inline-flex shrink-0 items-center';
             hAvatar.innerHTML = renderAvatarHTML(me, 'h-5 w-5 text-[10px]');
-            const mAvatar = document.getElementById('mobile-header-avatar');
-            if (mAvatar) mAvatar.innerHTML = renderAvatarHTML(me, 'h-8 w-8 text-xs');
           } else {
             hAvatar.className = 'hidden';
             hAvatar.innerHTML = '';
-            const mAvatar = document.getElementById('mobile-header-avatar');
-            if (mAvatar) mAvatar.innerHTML = '<i data-lucide="user" class="h-4 w-4"></i>';
           }
         }
         if (hName) hName.textContent = me ? '@' + me.username : 'Login';
@@ -1840,18 +1843,22 @@
               wsGrid.className = isFullCanvasTab
                 ? 'grid grid-cols-1 items-start'
                 : isMessagesTab
-                  ? 'grid grid-cols-1 gap-5 lg:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[240px_minmax(0,1fr)] items-start'
-                  : 'grid grid-cols-1 gap-5 lg:grid-cols-[220px_minmax(0,1fr)_260px] xl:grid-cols-[240px_minmax(0,1fr)_280px] items-start';
+                  ? 'grid grid-cols-1 md:grid-cols-[72px_minmax(0,1fr)] xl:grid-cols-[240px_minmax(0,1fr)] items-start'
+                  : 'grid grid-cols-1 md:grid-cols-[72px_minmax(0,1fr)] lg:grid-cols-[72px_minmax(0,1fr)_320px] xl:grid-cols-[240px_minmax(0,1fr)_320px] items-start';
             }
-            if (leftRail) leftRail.classList.toggle('lg:hidden', isFullCanvasTab);
+            if (leftRail) leftRail.classList.toggle('md:hidden', isFullCanvasTab);
             if (rightRail) rightRail.classList.toggle('lg:hidden', isFullCanvasTab || isMessagesTab);
 
             document.querySelectorAll('.app-nav-btn').forEach((btn) => {
               const active = btn.dataset.appTab === state.appTab;
-              const accentText = state.activeRealm === 'Science' ? 'text-cyan-300' : 'text-amber-300';
-              btn.classList.remove('bg-white/10', 'text-amber-300', 'text-cyan-300', 'text-slate-400');
-              if (active) btn.classList.add('bg-white/10', accentText);
-              else btn.classList.add('text-slate-400');
+              btn.classList.remove('bg-white/10', 'text-amber-300', 'text-cyan-300', 'text-slate-400', 'text-[#0F1419]', 'text-[#536471]', 'font-bold');
+              if (active) {
+                btn.setAttribute('aria-current', 'page');
+                btn.classList.add('text-[#0F1419]', 'font-bold');
+              } else {
+                btn.removeAttribute('aria-current');
+                btn.classList.add('text-[#536471]');
+              }
             });
 
             document.querySelectorAll('.realm-pill').forEach((pill) => {
