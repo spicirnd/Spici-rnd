@@ -4829,7 +4829,7 @@
       function updateVoiceBubbleStatusUi(status, subtitleText = '') {
         const subEl = document.getElementById('spici-voice-live-subtitle');
         if (subEl) {
-          subEl.textContent = status === 'speaking' ? 'Speaking...' : status === 'thinking' ? 'Thinking...' : 'Listening...';
+          subEl.textContent = status === 'speaking' ? 'Speaking...' : 'Listening...';
         }
         const orbEl = document.querySelector('#spici-voice-bubble .voice-orb-ring');
         if (orbEl) {
@@ -6127,7 +6127,7 @@
                   <span></span><span></span><span></span><span></span><span></span>
                 </div>
               </div>
-              <p id="spici-voice-live-subtitle" class="w-full text-center text-[11px] font-bold leading-snug text-slate-800">${voiceStage === 'speaking' ? 'Speaking...' : voiceStage === 'thinking' ? 'Thinking...' : 'Listening...'}</p>
+              <p id="spici-voice-live-subtitle" class="w-full text-center text-[11px] font-bold leading-snug text-slate-800">${voiceStage === 'speaking' ? 'Speaking...' : 'Listening...'}</p>
               <p id="spici-voice-live-transcript" class="w-full line-clamp-2 text-center text-[11px] leading-snug text-slate-600 ${voiceLiveTranscript ? '' : 'hidden'}">${esc(voiceLiveTranscript || '')}</p>
             </div>
           </div>
@@ -10636,7 +10636,7 @@
           }
           if (spiciVoiceMode) isBotThinking = true;
           const msgId = 'bm-b-' + Date.now();
-          const botMsg = { id: msgId, role: 'bot', text: '', statusText: 'Thinking...', sources: [], time: nowLabel };
+          const botMsg = { id: msgId, role: 'bot', text: '', statusText: '', sources: [], time: nowLabel };
           state.botMessages.push(botMsg);
           renderBotView(); if (window.lucide) window.lucide.createIcons();
 

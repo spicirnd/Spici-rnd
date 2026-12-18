@@ -2801,8 +2801,20 @@ async function runSpiciAgent({
     };
   };
 
+  const isScientificQuery = /\b(?:science|scientific|neuro\w*|brain|cortisol|dopamine|serotonin|vagus|hrv|alpha\s*waves?|gamma\s*waves?|plasticity|research|stud(?:y|ies)|paper|papers|evidence|quantum|physics|relativity|entropy|cosmos|universe|biology|chemistry|psychology|mental\s*health|anxiety|stress|meditat\w*|pranayam\w*|breath(?:ing)?)\b|విజ్ఞానం|సైన్స్|శాస్త్ర|పరిశోధన|మెదడు|ధ్యానం|ప్రాణాయామం|विज्ञान|वैज्ञानिक|शोध|मस्तिष्क|दिमाग|ध्यान|प्राणायाम/i.test(retrievalQuery);
+
   const scienceResearchNode = async () => {
-    const livePapers = await searchLiveScience(retrievalQuery, 3);
+    if (!isScientificQuery) {
+      return {
+        scienceContext: '',
+        scienceSources: [],
+        steps: [{ node: 'science_research', status: 'skipped' }]
+      };
+    }
+    const livePapers = await Promise.race([
+      searchLiveScience(retrievalQuery, 3).catch(() => []),
+      new Promise((resolve) => setTimeout(() => resolve([]), 1500))
+    ]);
     const liveFormatted = formatScienceContext(livePapers);
     const scienceSources = livePapers
       .map((p) => {
@@ -2921,8 +2933,7 @@ async function runSpiciAgent({
     let content = '';
     let resolvedModelUsed = modelName;
 
-    const useNoReasoning = !isDualAnalysis || Boolean(voiceMode);
-    const callFreeLlm = async ({ targetModel, msgs, maxTok, temp, topP = 0.9, timeoutMs = 45000, noReasoning = useNoReasoning }) => {
+    const callFreeLlm = async ({ targetModel, msgs, maxTok, temp, topP = 0.9, timeoutMs = 45000, streamToClient = false }) => {
       const headers = { 'Content-Type': 'application/json' };
       if (freeLlmConfig.apiKey) {
         headers.Authorization = `Bearer ${freeLlmConfig.apiKey}`;
@@ -2930,12 +2941,13 @@ async function runSpiciAgent({
       const payload = {
         model: targetModel,
         messages: msgs,
+        reasoning_effort: 'none',
         max_tokens: maxTok,
         temperature: temp,
         top_p: topP
       };
-      if (noReasoning) {
-        payload.reasoning_effort = 'none';
+      if (streamToClient && typeof onToken === 'function' && !isCommentReply && !voiceMode) {
+        payload.stream = true;
       }
       const res = await fetch(freeLlmConfig.completionsUrl, {
         method: 'POST',
@@ -2946,6 +2958,46 @@ async function runSpiciAgent({
       if (!res.ok) {
         const errText = await res.text().catch(() => '');
         throw new Error(`FreeLLMAPI HTTP ${res.status}: ${errText || res.statusText}`);
+      }
+      if (payload.stream && res.body && typeof res.body.getReader === 'function') {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        const thoughtFilter = createStreamThoughtFilter();
+        let sseBuf = '';
+        let fullRaw = '';
+        let actualModel = targetModel;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          sseBuf += decoder.decode(value, { stream: true });
+          const lines = sseBuf.split('\n');
+          sseBuf = lines.pop() || '';
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith('data:')) continue;
+            const dataStr = trimmed.slice(5).trim();
+            if (!dataStr || dataStr === '[DONE]') continue;
+            try {
+              const chunk = JSON.parse(dataStr);
+              if (chunk?.model) actualModel = chunk.model;
+              const delta = chunk?.choices?.[0]?.delta?.content;
+              if (typeof delta === 'string' && delta) {
+                fullRaw += delta;
+                const cleanDelta = thoughtFilter.push(delta);
+                if (cleanDelta) {
+                  streamedReply = true;
+                  onToken(cleanDelta);
+                }
+              }
+            } catch {}
+          }
+        }
+        const tail = thoughtFilter.flush();
+        if (tail) {
+          streamedReply = true;
+          onToken(tail);
+        }
+        return { raw: fullRaw, model: actualModel };
       }
       const data = await res.json();
       return {
@@ -2958,13 +3010,30 @@ async function runSpiciAgent({
       try {
         const primaryMaxTok = isCommentReply ? 160 : (voiceMode ? 260 : (isDualAnalysis ? 2500 : 480));
         const primaryTemp = isCommentReply ? (isBanterComment ? 0.6 : 0.3) : (lang === 'te-IN' ? 0.55 : (isDualAnalysis ? 0.3 : 0.5));
-        const firstHit = await callFreeLlm({
-          targetModel: modelName,
-          msgs: messages,
-          maxTok: primaryMaxTok,
-          temp: primaryTemp,
-          topP: 0.9
-        });
+        let firstHit;
+        try {
+          firstHit = await callFreeLlm({
+            targetModel: modelName,
+            msgs: messages,
+            maxTok: primaryMaxTok,
+            temp: primaryTemp,
+            topP: 0.9,
+            streamToClient: true
+          });
+        } catch (primaryErr) {
+          if (modelName !== 'auto') {
+            firstHit = await callFreeLlm({
+              targetModel: 'auto',
+              msgs: messages,
+              maxTok: primaryMaxTok,
+              temp: primaryTemp,
+              topP: 0.9,
+              streamToClient: true
+            });
+          } else {
+            throw primaryErr;
+          }
+        }
         resolvedModelUsed = firstHit.model;
         let check = inspectAndSanitizeSpiciOutput(firstHit.raw, { isVoice: voiceMode, expectedLang: lang });
 
@@ -3225,7 +3294,7 @@ async function runSpiciAgent({
   let usedFallback = false;
   if (!replyText) {
     usedFallback = true;
-    replyText = spiciBot.generateReply(queryText, postContext ? postContext.category : 'Spirituality', false, lang);
+    replyText = 'Spici AI is temporarily busy. Please try again in a moment.';
   }
   replyText = isCommentReply
     ? postProcessCommentReply(replyText, { isBanter: isBanterComment })
