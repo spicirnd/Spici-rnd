@@ -407,6 +407,7 @@
     let callStartTime = 0;
     let activeRequestController = null;
     let speechFallbackTimer = null;
+    let speechResumeTimer = null;
     let guestTrialTimer = null;
     let silenceDebounceTimer = null;
     let finalBuffer = '';
@@ -500,12 +501,21 @@
     }
 
     function stripThinkingFromTranscript(text) {
-      return String(text || '')
+      let out = String(text || '')
         .replace(/<(?:think|thought|reasoning)>[\s\S]*?<\/(?:think|thought|reasoning)>/gi, '')
-        .replace(/<(?:think|thought|reasoning)>[\s\S]*$/gi, '')
-        .replace(/(?:^|\n)\s*(?:Here(?:'s| is) a |My )?thinking process\s*:[\s\S]*?(?=\n\s*(?:Final Answer|Response|Answer)\s*:|$)/gi, '')
-        .replace(/^\s*(?:Final Answer|Response|Answer)\s*:\s*/i, '')
-        .trim();
+        .replace(/<(?:think|thought|reasoning)>[\s\S]*$/gi, '');
+
+      const labeledMatch = out.match(/^(?:\s*(?:Here(?:'s| is) a |My )?thinking process\s*:[\s\S]*?)\n\s*(?:Final Answer|Response|Answer)\s*:\s*([\s\S]+)$/i);
+      if (labeledMatch && labeledMatch[1] && labeledMatch[1].trim()) {
+        return labeledMatch[1].trim();
+      }
+
+      const paraMatch = out.match(/^\s*(?:Here(?:'s| is) a |My )?thinking process\s*:[\s\S]*?\n\s*\n+([\s\S]+)$/i);
+      if (paraMatch && paraMatch[1] && paraMatch[1].trim()) {
+        return paraMatch[1].trim();
+      }
+
+      return out.trim();
     }
 
     function appendTranscript(role, text) {
@@ -715,6 +725,10 @@
     function stopSpeech() {
       isSpeaking = false;
       clearSpeechFallback();
+      if (speechResumeTimer) {
+        clearTimeout(speechResumeTimer);
+        speechResumeTimer = null;
+      }
       if (window.speechSynthesis) {
         try {
           window.speechSynthesis.cancel();
@@ -832,9 +846,9 @@
       }
 
       stopSpeech();
+      stopRecognition();
       isSpeaking = true;
       setOrbState('speaking');
-      if (!isMuted) startListening();
 
       const voices = await getVoicesReady();
       if (!isOpen || !isSpeaking) return;
@@ -847,8 +861,17 @@
         if (!isSpeaking) return;
         isSpeaking = false;
         clearSpeechFallback();
+        if (speechResumeTimer) {
+          clearTimeout(speechResumeTimer);
+          speechResumeTimer = null;
+        }
         if (isOpen && !isMuted) {
-          startListening();
+          speechResumeTimer = setTimeout(() => {
+            speechResumeTimer = null;
+            if (isOpen && !isMuted && !isProcessing && !isSpeaking) {
+              startListening();
+            }
+          }, 350);
         } else if (isOpen && isMuted) {
           setOrbState('muted');
         }
@@ -921,7 +944,7 @@
           throw new Error(data?.error || `Voice request failed (${res.status})`);
         }
 
-        const reply = String(data?.reply || '').trim();
+        const reply = stripThinkingFromTranscript(data?.reply);
         if (!reply) {
           throw new Error('Empty reply from @spici.');
         }

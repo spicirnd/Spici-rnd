@@ -49,10 +49,26 @@ function extractCleanMessageContent(content) {
   return '';
 }
 
-function cleanSpokenText(text) {
-  return String(text || '')
+function stripThinkingPreamble(text) {
+  let out = String(text || '')
     .replace(/<(?:think|thought|reasoning)>[\s\S]*?<\/(?:think|thought|reasoning)>/gi, '')
-    .replace(/<(?:think|thought|reasoning)>[\s\S]*$/gi, '')
+    .replace(/<(?:think|thought|reasoning)>[\s\S]*$/gi, '');
+
+  const labeledMatch = out.match(/^(?:\s*(?:Here(?:'s| is) a |My )?thinking process\s*:[\s\S]*?)\n\s*(?:Final Answer|Response|Answer)\s*:\s*([\s\S]+)$/i);
+  if (labeledMatch && labeledMatch[1] && labeledMatch[1].trim()) {
+    return labeledMatch[1].trim();
+  }
+
+  const paraMatch = out.match(/^\s*(?:Here(?:'s| is) a |My )?thinking process\s*:[\s\S]*?\n\s*\n+([\s\S]+)$/i);
+  if (paraMatch && paraMatch[1] && paraMatch[1].trim()) {
+    return paraMatch[1].trim();
+  }
+
+  return out;
+}
+
+function cleanSpokenText(text) {
+  return stripThinkingPreamble(text)
     .replace(/https?:\/\/\S+/gi, '')
     .replace(/\bdoi:\s*\S+/gi, '')
     .replace(/\b10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/gi, '')
@@ -106,6 +122,7 @@ router.post('/chat', async (req, res) => {
         : `The user's preferred voice language is ${langLabel}. Respond unmistakably and fluently in ${langLabel} by default for this entire conversation unless the user explicitly asks to switch to a different language.`;
 
     const systemPrompt = [
+      'CRITICAL: Never speak, output, or include any thinking process, step-by-step analysis, translation notes, or meta-commentary. Begin immediately with the concise final spoken reply in the user\'s language.',
       'You are @spici, a warm, super concise, helpful everyday + Spirituality & Science voice assistant.',
       'Answer general questions (travel, routes, everyday help, Spirituality, Science) directly and usefully in 2 to 3 short spoken sentences.',
       'NEVER say "I only do spirituality/science" and NEVER dump URLs, DOIs, paper titles, markdown, or bullets.',
