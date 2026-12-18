@@ -920,7 +920,14 @@
       const voices = await getVoicesReady();
       if (!isOpen || !isSpeaking) return;
 
-      const chunks = splitSentences(text);
+      const cleanForTts = String(text || '')
+        .replace(/https?:\/\/\S+/gi, '')
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+        .replace(/[*_`~#>|]/g, '')
+        .replace(/\p{Extended_Pictographic}/gu, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const chunks = splitSentences(cleanForTts);
       const voice = pickBestVoice(voices, langCode || selectedLang);
       let idx = 0;
 

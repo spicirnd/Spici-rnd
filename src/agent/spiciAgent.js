@@ -2881,11 +2881,34 @@ async function runSpiciAgent({
     const followUpExpansionNote = (isDetailFollowUp && lastSubstantiveUserMsg)
       ? `FOLLOW-UP DETAIL EXPANSION: The user is asking to expand in detail on their earlier topic: "${lastSubstantiveUserMsg}". Address that topic thoroughly with clear ## headings, bullet points, traditional/scriptural perspective, historical/scientific perspective, key timelines, and synthesis—do NOT write 2-3 flat paragraphs.`
       : '';
-    const dualHeadingGuide = lang === 'te-IN'
-      ? 'For Dual Analysis in Telugu, keep it clear and well-structured using clean Telugu `##` headings and bullet points:\n## ప్రాచీన / సంప్రదాయ దృక్కోణం\n## చారిత్రక / ఆధునిక విజ్ఞానం\n## కాలక్రమం & శాస్త్రీయ విశ్లేషణ (సమానతలు, తేడాలు, ఆధారాలు, ఇంకా అన్వేషించాల్సిన ప్రశ్నలు)\n## ఆధారాలు (exact verified URLs/citations only when present)\nCRITICAL: Translate and summarize ALL retrieved science/validation points into pure Telugu sentences—NEVER write English paragraphs in the body.'
-      : lang === 'hi-IN'
-        ? 'For Dual Analysis in Hindi, organize with clear Hindi `##` headings and bullet points: `## प्राचीन / पारंपरिक दृष्टिकोण`, `## ऐतिहासिक / आधुनिक विज्ञान`, `## समयरेखा और वैज्ञानिक विश्लेषण` (समानताएं, अंतर, वैज्ञानिक प्रमाण, अनुत्तरित प्रश्न), and `## संदर्भ` (verified URLs/citations only when present).'
-        : 'For Dual Analysis / Deep Knowledge answers, write a well-structured Markdown response (NOT 2-3 flat paragraphs) using clear `##` headings and concise bullet points:\n- `## Traditional & Scriptural View` (or `## Ancient Insight`)\n- `## Historical & Scientific View` (or `## Modern Science`)\n- `## Key Timelines & Comparison` / `## Critical Validation` (Similarities, Differences, Scientific Evidence, Open Questions)\n- `## References` (include exact verified `https://...` URLs and citations ONLY when present; omit empty sections).';
+    const dualHeadingGuide = voiceMode
+      ? ''
+      : lang === 'te-IN'
+        ? [
+            'MANDATORY 4-STAGE SPICI FORMAT (Telugu): Even if external retrieval is empty, ALWAYS structure your reply with these exact 4 `##` Markdown sections in pure natural Telugu:',
+            '- `## ప్రాచీన జ్ఞానం & ఆధారాలు` (Ancient Knowledge & Evidence: ముందుగా `[Ancient Research]` లోని Spici Library పుస్తకాలు, గ్రంథాలు, శ్లోకాలు/ఉల్లేఖనాలను స్పష్టంగా మూలం పేరుతో ఉటంకించండి; లేని భాగాలకు ప్రాచీన శాస్త్ర/సంప్రదాయ నేపథ్యాన్ని నిజాయితీగా చేర్చండి—నకిలీ లైబ్రరీ ఎంట్రీలు సృష్టించకండి)',
+            '- `## ఆధునిక విజ్ఞానం & చారిత్రక ఆధారాలు` (Modern Science & Historical Evidence: శాస్త్రీయ పరిశోధనలు, పురావస్తు/చారిత్రక ఏకాభిప్రాయం, పద్ధతులు, పరిమితులు)',
+            '- `## ఆధారాల విశ్లేషణ & పోలిక` (Evidence Analysis & Comparison: రెండింటినీ స్పష్టంగా పోల్చండి, తేడాలు చూపండి, ఇంకా నిరూపించని/వివాదాస్పద అంశాలను పేర్కొనండి)',
+            '- `## ఏకీకృత స్పైసీ సమాధానం` (Unified Spici Answer: వినియోగదారు ప్రశ్నకు సూటిగా, ఆధారాల ఆధారిత సంక్షిప్త సారాంశం)',
+            'Include concrete depth (bullet points, dates, named texts/studies, honest limitations—never generic 2-line filler). Do NOT invent fake URLs, DOIs, or arXiv IDs; only cite links from retrieval.'
+          ].join('\n')
+        : lang === 'hi-IN'
+          ? [
+              'MANDATORY 4-STAGE SPICI FORMAT (Hindi): Even if external retrieval is empty, ALWAYS structure your reply with these exact 4 `##` Markdown sections in pure natural Hindi:',
+              '- `## प्राचीन ज्ञान और प्रमाण` (Ancient Knowledge & Evidence: पहले `[Ancient Research]` में मिले Spici Library पुस्तकों, ग्रंथों, श्लोकों/उद्धरणों को स्रोत के नाम सहित उद्धृत करें; यदि कोई भाग न मिले तो बिना नकली लाइब्रेरी प्रविष्टि बनाए शास्त्रीय/पारंपरिक संदर्भ ईमानदारी से जोड़ें)',
+              '- `## आधुनिक विज्ञान और ऐतिहासिक प्रमाण` (Modern Science & Historical Evidence: पीयर-रिव्यूड विज्ञान, पुरातत्व, ऐतिहासिक सहमति, कार्यप्रणाली और सीमाएं)',
+              '- `## प्रमाण विश्लेषण और तुलना` (Evidence Analysis & Comparison: दोनों पक्षों की स्पष्ट तुलना, अंतर, और जो अप्रमाणित या विवादास्पद है)',
+              '- `## एकीकृत स्पाइसी उत्तर` (Unified Spici Answer: उपयोगकर्ता के प्रश्न का सटीक, प्रमाण-आधारित संक्षिप्त निष्कर्ष)',
+              'Include concrete depth (bullet points, dates, named texts/studies, honest limitations—never generic 2-line filler). Do NOT invent fake URLs, DOIs, or arXiv IDs; only cite links from retrieval.'
+            ].join('\n')
+          : [
+              'MANDATORY 4-STAGE SPICI FORMAT: Even if external retrieval is empty, ALWAYS structure your reply with these exact 4 `##` Markdown sections:',
+              '- `## Ancient Knowledge & Evidence`: Use and cite matched books, texts, verses/shlokas, and excerpts from `[Ancient Research]` (Spici Library) FIRST, clearly naming the Spici Library source. If Spici Library has no match for part of the query, supplement honestly with classical scriptural/traditional context without inventing fake library entries.',
+              '- `## Modern Science & Historical Evidence` (peer-reviewed science, archaeology, historical consensus, methodology, and limitations)',
+              '- `## Evidence Analysis & Comparison` (compare both sides clearly, point out differences, and note what is unproven or debated)',
+              '- `## Unified Spici Answer` (concise, evidence-based synthesis directly answering the user\'s question)',
+              'Require concrete depth (bullet points, dates, named texts/studies, and honest limitations—never generic 2-line filler). Do NOT invent fake URLs, DOIs, or arXiv IDs; only cite links that came from retrieval.'
+            ].join('\n');
 
     const synthPrompt = isCommentReply
       ? [

@@ -162,9 +162,15 @@ router.post('/chat', async (req, res) => {
     let scienceSnippet = '';
     let validationDirective = '';
     if (stage1Route === 'dual_analysis') {
+      const isScienceVoiceQuery = /\b(?:science|scientific|neuro\w*|brain|cortisol|dopamine|serotonin|vagus|hrv|alpha\s*waves?|gamma\s*waves?|plasticity|research|stud(?:y|ies)|paper|papers|evidence|quantum|physics|relativity|entropy|cosmos|universe|biology|chemistry|psychology|mental\s*health|anxiety|stress|meditat\w*|pranayam\w*|breath(?:ing)?)\b|విజ్ఞానం|సైన్స్|శాస్త్ర|పరిశోధన|మెదడు|ధ్యానం|ప్రాణాయామం|विज्ञान|वैज्ञानिक|शोध|मस्तिष्क|दिमाग|ध्यान|प्राणायाम/i.test(userText);
       const [libCtx, livePapers] = await Promise.all([
         Promise.resolve(getSpiciLibraryContext(userText)),
-        searchLiveScience(userText, 2).catch(() => [])
+        isScienceVoiceQuery
+          ? Promise.race([
+              searchLiveScience(userText, 2).catch(() => []),
+              new Promise((resolve) => setTimeout(() => resolve([]), 1500))
+            ])
+          : Promise.resolve([])
       ]);
       ancientSnippet = libCtx ? libCtx.slice(0, 700) : '';
       const formattedSci = formatScienceContext(livePapers);
@@ -230,14 +236,29 @@ router.post('/chat', async (req, res) => {
       return extractCleanAssistantContent(data);
     };
 
-    const rawReply = await callVoiceLlm({
-      targetModel: freeLlm.voiceModel,
-      msgs: [
-        { role: 'system', content: systemPrompt },
-        ...recentHistory,
-        { role: 'user', content: userText }
-      ]
-    });
+    const preferredVoiceModel = String(process.env.FREELLMAPI_VOICE_MODEL || 'gemma-4-26b-a4b').trim() || 'gemma-4-26b-a4b';
+    const voiceMessages = [
+      { role: 'system', content: systemPrompt },
+      ...recentHistory,
+      { role: 'user', content: userText }
+    ];
+
+    let rawReply = '';
+    try {
+      rawReply = await callVoiceLlm({
+        targetModel: preferredVoiceModel,
+        msgs: voiceMessages
+      });
+    } catch (voiceErr) {
+      if (preferredVoiceModel !== 'auto') {
+        rawReply = await callVoiceLlm({
+          targetModel: 'auto',
+          msgs: voiceMessages
+        });
+      } else {
+        throw voiceErr;
+      }
+    }
 
     let check = inspectAndSanitizeSpiciOutput(rawReply, { isVoice: true, expectedLang });
 
@@ -249,7 +270,7 @@ router.post('/chat', async (req, res) => {
           ? `You are Spici AI (spelled स्पाइसी). ${isFirstTurn ? 'Start with "नमस्ते!" and ' : ''}reply in 2-3 short, natural pure Hindi Devanagari sentences directly answering the user. Zero URLs, zero markdown, zero foreign words.`
           : `You are Spici AI. ${isFirstTurn ? 'Start with "Namaste!" and ' : ''}reply ONLY with 2-3 short spoken sentences in ${expectedLang}. Plain text only, zero URLs, zero markdown, zero non-English script.`;
       const retryRaw = await callVoiceLlm({
-        targetModel: freeLlm.voiceModel,
+        targetModel: preferredVoiceModel,
         msgs: [
           {
             role: 'system',
@@ -259,7 +280,14 @@ router.post('/chat', async (req, res) => {
         ],
         maxTok: 240,
         temp: 0.55
-      }).catch(() => '');
+      }).catch(() => (preferredVoiceModel !== 'auto'
+        ? callVoiceLlm({
+            targetModel: 'auto',
+            msgs: [{ role: 'system', content: retrySys }, { role: 'user', content: userText }],
+            maxTok: 240,
+            temp: 0.55
+          }).catch(() => '')
+        : ''));
       const retryCheck = inspectAndSanitizeSpiciOutput(retryRaw, { isVoice: true, expectedLang });
       if (retryCheck.text && !retryCheck.scriptCorrupted && !retryCheck.degenerateRepetition) {
         check = retryCheck;
