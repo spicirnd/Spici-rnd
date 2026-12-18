@@ -85,27 +85,42 @@
       border-color: rgba(6, 182, 212, 0.6);
       color: #67e8f9;
     }
-    .sv-lang-bar {
+    .sv-header-actions {
+      position: relative;
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
-      justify-content: center;
       gap: 8px;
     }
-    .sv-lang-pill {
-      background: rgba(255, 255, 255, 0.07);
-      color: #cbd5e1;
+    .sv-globe-btn {
+      background: rgba(255, 255, 255, 0.08);
+      color: #e2e8f0;
       border: 1px solid rgba(255, 255, 255, 0.14);
       border-radius: 9999px;
-      padding: 6px 14px;
-      font-size: 13px;
+      width: 32px;
+      height: 32px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
       cursor: pointer;
-      transition: all 0.15s ease;
     }
-    .sv-lang-pill.active {
-      background: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(139, 92, 246, 0.35));
-      border-color: rgba(245, 158, 11, 0.75);
-      color: #ffffff;
+    .sv-lang-popover {
+      position: absolute;
+      top: 40px;
+      right: 0;
+      z-index: 20;
+      background: #16161d;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 14px;
+      padding: 8px;
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 190px;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+    }
+    .sv-lang-popover.open {
+      display: flex;
     }
     .sv-lang-select {
       appearance: none;
@@ -275,16 +290,19 @@
       <div class="sv-top">
         <div class="sv-header-row">
           <div class="sv-brand">@spici Voice</div>
-          <button type="button" class="sv-transcript-toggle" id="sv-transcript-btn">Live Transcript</button>
-        </div>
-        <div class="sv-lang-bar">
-          <button type="button" class="sv-lang-pill" data-lang="te-IN">తెలుగు</button>
-          <button type="button" class="sv-lang-pill" data-lang="hi-IN">हिन्दी</button>
-          <button type="button" class="sv-lang-pill active" data-lang="en-IN">English</button>
-          <select class="sv-lang-select" id="sv-more-langs" aria-label="More Indian Languages">
-            <option value="">More Indian Languages</option>
-            ${MORE_INDIAN_LANGUAGES.map((l) => `<option value="${l.code}">${l.label}</option>`).join('')}
-          </select>
+          <div class="sv-header-actions">
+            <button type="button" class="sv-transcript-toggle" id="sv-transcript-btn">Live Transcript</button>
+            <button type="button" class="sv-globe-btn" id="sv-globe-btn" title="Language" aria-label="Language">🌐</button>
+            <div class="sv-lang-popover" id="sv-lang-popover">
+              <select class="sv-lang-select" id="sv-more-langs" aria-label="Select Language">
+                <option value="auto">Auto-Detect (Default)</option>
+                <option value="te-IN">తెలుగు (Telugu)</option>
+                <option value="hi-IN">हिन्दी (Hindi)</option>
+                <option value="en-IN">English</option>
+                ${MORE_INDIAN_LANGUAGES.map((l) => `<option value="${l.code}">${l.label}</option>`).join('')}
+              </select>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -336,16 +354,53 @@
     const transcriptBox = document.getElementById('sv-transcript-box');
     const muteBtn = document.getElementById('sv-mute-btn');
     const endBtn = document.getElementById('sv-end-btn');
+    const globeBtn = document.getElementById('sv-globe-btn');
+    const langPopover = document.getElementById('sv-lang-popover');
     const moreLangs = document.getElementById('sv-more-langs');
-    const langPills = Array.from(modal.querySelectorAll('.sv-lang-pill'));
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    const PREFERRED_LANG_KEY = 'spici_voice_preferred_lang';
+
+    function getSavedPreferredLang() {
+      try {
+        return localStorage.getItem(PREFERRED_LANG_KEY) || 'auto';
+      } catch {
+        return 'auto';
+      }
+    }
+
+    function savePreferredLang(lang) {
+      try {
+        localStorage.setItem(PREFERRED_LANG_KEY, lang || 'auto');
+      } catch {}
+    }
+
+    function detectExplicitLangRequest(text) {
+      const t = String(text || '').toLowerCase();
+      if (/(?:తెలుగు|telugu)/i.test(t) && /(?:speak|talk|reply|మాట్లాడు|చెప్పు|matladu|bolo|in telugu)/i.test(t)) return 'te-IN';
+      if (/(?:हिन्दी|हिंदी|hindi)/i.test(t) && /(?:speak|talk|reply|bolo|baat|in hindi)/i.test(t)) return 'hi-IN';
+      if (/(?:english)/i.test(t) && /(?:speak|talk|reply|please|in english)/i.test(t)) return 'en-IN';
+      if (/(?:தமிழ்|tamil|తమిళ్)/i.test(t) && /(?:speak|talk|reply|in tamil|మాట్లాడు|bolo)/i.test(t)) return 'ta-IN';
+      if (/(?:ಕನ್ನಡ|kannada)/i.test(t) && /(?:speak|talk|reply|in kannada)/i.test(t)) return 'kn-IN';
+      if (/(?:മലയാളം|malayalam)/i.test(t) && /(?:speak|talk|reply|in malayalam)/i.test(t)) return 'ml-IN';
+      if (/(?:मराठी|marathi)/i.test(t) && /(?:speak|talk|reply|in marathi)/i.test(t)) return 'mr-IN';
+      if (/(?:বাংলা|bengali)/i.test(t) && /(?:speak|talk|reply|in bengali)/i.test(t)) return 'bn-IN';
+      if (/(?:ગુજરાતી|gujarati)/i.test(t) && /(?:speak|talk|reply|in gujarati)/i.test(t)) return 'gu-IN';
+      if (/(?:ਪੰਜਾਬੀ|punjabi)/i.test(t) && /(?:speak|talk|reply|in punjabi)/i.test(t)) return 'pa-IN';
+      if (/(?:ଓଡ଼ିଆ|odia)/i.test(t) && /(?:speak|talk|reply|in odia)/i.test(t)) return 'or-IN';
+      if (/(?:اردو|urdu)/i.test(t) && /(?:speak|talk|reply|in urdu)/i.test(t)) return 'ur-IN';
+      return null;
+    }
 
     let isOpen = false;
     let isMuted = false;
     let isProcessing = false;
     let isSpeaking = false;
-    let selectedLang = 'en-IN';
+    let selectedLang = getSavedPreferredLang();
+    let recognitionLang = selectedLang !== 'auto' ? selectedLang : 'en-IN';
+    let consecutiveLang = '';
+    let consecutiveCount = 0;
     let recognition = null;
     let history = [];
     let callTurns = [];
@@ -353,6 +408,11 @@
     let activeRequestController = null;
     let speechFallbackTimer = null;
     let guestTrialTimer = null;
+    let silenceDebounceTimer = null;
+    let finalBuffer = '';
+    let latestInterim = '';
+
+    const STOP_WORDS_RE = /^(?:stop|wait|ఆపు|ఆగు|ruko|bas)[.!?\s]*$/i;
 
     const GUEST_TRIAL_LIMIT_SEC = 120;
     const GUEST_TRIAL_KEY = 'spici_guest_voice_seconds';
@@ -651,19 +711,26 @@
       }
     }
 
+    function clearSilenceDebounce() {
+      if (silenceDebounceTimer) {
+        clearTimeout(silenceDebounceTimer);
+        silenceDebounceTimer = null;
+      }
+    }
+
     function startListening() {
-      if (!isOpen || isMuted || isProcessing || isSpeaking) return;
+      if (!isOpen || isMuted || isProcessing) return;
+      if (recognition) return;
       if (!SpeechRecognition) {
         setOrbState('muted');
         console.error('[spici-voice] Speech recognition is not supported in this browser.');
         return;
       }
 
-      stopRecognition();
       const rec = new SpeechRecognition();
-      rec.lang = selectedLang;
-      rec.interimResults = false;
-      rec.continuous = false;
+      rec.lang = selectedLang === 'auto' ? recognitionLang : selectedLang;
+      rec.interimResults = true;
+      rec.continuous = true;
       rec.maxAlternatives = 1;
 
       rec.onstart = () => {
@@ -673,26 +740,68 @@
       };
 
       rec.onresult = (event) => {
-        const transcript = event?.results?.[0]?.[0]?.transcript?.trim();
-        if (transcript) {
-          stopRecognition();
-          handleUserSpeech(transcript);
+        if (!isOpen || isMuted) return;
+
+        let interim = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const res = event.results[i];
+          const txt = res?.[0]?.transcript || '';
+          if (res.isFinal) {
+            finalBuffer = `${finalBuffer} ${txt}`.trim();
+          } else {
+            interim += txt;
+          }
         }
+        latestInterim = interim.trim();
+        const combined = `${finalBuffer} ${latestInterim}`.trim();
+        if (!combined) return;
+
+        // Real-time barge-in while Spici is speaking
+        if (isSpeaking) {
+          stopSpeech();
+          if (activeRequestController) {
+            activeRequestController.abort();
+            activeRequestController = null;
+          }
+          setOrbState('listening');
+          if (STOP_WORDS_RE.test(combined)) {
+            finalBuffer = '';
+            latestInterim = '';
+            clearSilenceDebounce();
+            return;
+          }
+        }
+
+        if (isProcessing) return;
+
+        clearSilenceDebounce();
+        silenceDebounceTimer = setTimeout(() => {
+          const utterance = `${finalBuffer} ${latestInterim}`.trim();
+          finalBuffer = '';
+          latestInterim = '';
+          if (!utterance || STOP_WORDS_RE.test(utterance)) {
+            return;
+          }
+          handleUserSpeech(utterance);
+        }, 1100);
       };
 
       rec.onerror = (event) => {
-        if (!isOpen || isMuted || isProcessing || isSpeaking) return;
+        if (!isOpen || isMuted) return;
         if (event?.error === 'not-allowed' || event?.error === 'service-not-allowed') {
           setOrbState('muted');
           console.error('[spici-voice] Microphone permission denied.');
           return;
         }
-        setTimeout(() => startListening(), 400);
+        recognition = null;
+        if (!isProcessing) {
+          setTimeout(() => startListening(), 400);
+        }
       };
 
       rec.onend = () => {
         recognition = null;
-        if (isOpen && !isMuted && !isProcessing && !isSpeaking) {
+        if (isOpen && !isMuted && !isProcessing) {
           setTimeout(() => startListening(), 250);
         }
       };
@@ -714,6 +823,7 @@
       stopSpeech();
       isSpeaking = true;
       setOrbState('speaking');
+      if (!isMuted) startListening();
 
       const voices = await getVoicesReady();
       if (!isOpen || !isSpeaking) return;
@@ -766,8 +876,16 @@
       setOrbState('thinking');
       appendTranscript('user', text);
 
+      const explicitLang = detectExplicitLangRequest(text);
+      if (explicitLang) {
+        selectedLang = explicitLang;
+        recognitionLang = explicitLang;
+        moreLangs.value = explicitLang;
+        savePreferredLang(explicitLang);
+      }
+
       history.push({ role: 'user', content: text });
-      if (history.length > 12) history = history.slice(-12);
+      if (history.length > 20) history = history.slice(-20);
 
       if (activeRequestController) {
         activeRequestController.abort();
@@ -781,7 +899,8 @@
           body: JSON.stringify({
             message: text,
             language: selectedLang,
-            history: history.slice(-6)
+            preferredLanguage: selectedLang,
+            history: history.slice(0, -1)
           }),
           signal: activeRequestController.signal
         });
@@ -796,7 +915,21 @@
           throw new Error('Empty reply from @spici.');
         }
 
-        const detectedLang = data.detectedLang || selectedLang;
+        const detectedLang = data.detectedLang || (selectedLang === 'auto' ? recognitionLang : selectedLang);
+        if (selectedLang === 'auto' && detectedLang) {
+          recognitionLang = detectedLang;
+          if (consecutiveLang === detectedLang) {
+            consecutiveCount += 1;
+          } else {
+            consecutiveLang = detectedLang;
+            consecutiveCount = 1;
+          }
+          if (consecutiveCount >= 2) {
+            selectedLang = detectedLang;
+            moreLangs.value = detectedLang;
+            savePreferredLang(detectedLang);
+          }
+        }
         isProcessing = false;
         if (!isOpen) return;
 
@@ -877,25 +1010,61 @@
       }
     });
 
-    langPills.forEach((pill) => {
-      pill.addEventListener('click', () => {
-        selectedLang = pill.getAttribute('data-lang') || 'en-IN';
-        langPills.forEach((p) => p.classList.toggle('active', p === pill));
-        moreLangs.value = '';
-        if (isOpen && !isMuted && !isProcessing && !isSpeaking) {
-          startListening();
-        }
-      });
+    globeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      langPopover.classList.toggle('open');
     });
 
+    moreLangs.value = selectedLang;
     moreLangs.addEventListener('change', () => {
-      if (!moreLangs.value) return;
-      selectedLang = moreLangs.value;
-      langPills.forEach((p) => p.classList.remove('active'));
+      selectedLang = moreLangs.value || 'auto';
+      savePreferredLang(selectedLang);
+      if (selectedLang !== 'auto') {
+        recognitionLang = selectedLang;
+      }
+      langPopover.classList.remove('open');
       if (isOpen && !isMuted && !isProcessing && !isSpeaking) {
         startListening();
       }
     });
+
+    function injectVoiceSettingsRow() {
+      const settingsContainer =
+        document.querySelector('#profile-settings-modal .space-y-4, #bot-settings-modal .space-y-4, [data-settings-panel]');
+      if (!settingsContainer || document.getElementById('spici-voice-settings-row')) return;
+
+      const row = document.createElement('div');
+      row.id = 'spici-voice-settings-row';
+      row.className = 'flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5';
+      row.innerHTML = `
+        <div>
+          <div class="text-xs font-semibold text-slate-900">Preferred Voice Language (Voice Mode only)</div>
+          <div class="text-[11px] text-slate-500">Applies only to @spici Voice calls</div>
+        </div>
+        <select id="spici-settings-voice-lang" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800">
+          <option value="auto">Auto-detect</option>
+          <option value="te-IN">తెలుగు (Telugu)</option>
+          <option value="hi-IN">हिन्दी (Hindi)</option>
+          <option value="en-IN">English</option>
+          ${MORE_INDIAN_LANGUAGES.map((l) => `<option value="${l.code}">${l.label}</option>`).join('')}
+        </select>
+      `;
+      const sel = row.querySelector('#spici-settings-voice-lang');
+      sel.value = getSavedPreferredLang();
+      sel.addEventListener('change', () => {
+        selectedLang = sel.value || 'auto';
+        moreLangs.value = selectedLang;
+        savePreferredLang(selectedLang);
+        if (selectedLang !== 'auto') {
+          recognitionLang = selectedLang;
+        }
+      });
+      settingsContainer.appendChild(row);
+    }
+
+    const settingsObserver = new MutationObserver(() => injectVoiceSettingsRow());
+    settingsObserver.observe(document.body, { childList: true, subtree: true });
+    injectVoiceSettingsRow();
   }
 
   if (document.readyState === 'loading') {
