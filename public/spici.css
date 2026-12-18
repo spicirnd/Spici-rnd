@@ -1988,3 +1988,16 @@
     }
 
 
+
+/* Mobile Agent view: keep bottom nav pinned & composer directly above bottom nav */
+@media (max-width: 1023px) {
+  body:has(#app-view-bot:not(.hidden)) #mobile-app-bar {
+    transform: translateY(0) !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+  }
+  #app-view-bot:not(.hidden) {
+    height: calc(100dvh - 52px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+    bottom: calc(52px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
