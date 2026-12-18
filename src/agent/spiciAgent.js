@@ -2304,6 +2304,14 @@ async function runSpiciAgent({
         teamMode,
         activeSkill
       });
+  const isDetailFollowUp = /\b(?:explain\s+in\s+detail|in\s+detail|elaborate|tell\s+me\s+more|more\s+details?|go\s+deeper|expand(?:\s+on)?|explain\s+more)\b|^(?:more|explain|elaborate|details|continue)[!.,?]*$/i.test(rawQueryText || queryText) ||
+    /వివరంగా|ఇంకా\s+చెప్పు|विस्तार\s+से|और\s+बताओ/i.test(rawQueryText || queryText);
+  const lastSubstantiveUserMsg = [...baseHistory]
+    .reverse()
+    .find((h) => h.role === 'user' && String(h.text || '').trim() && String(h.text || '').trim().toLowerCase() !== String(rawQueryText || queryText).trim().toLowerCase())?.text || '';
+  const retrievalQuery = (isDetailFollowUp && lastSubstantiveUserMsg)
+    ? `${lastSubstantiveUserMsg} ${queryText}`.trim()
+    : queryText;
 
   let evidenceContext = null;
   if (modules.useEvidenceCompare && stage1Route === 'dual_analysis') {
@@ -2786,7 +2794,7 @@ async function runSpiciAgent({
   };
 
   const ancientResearchNode = async () => {
-    const libCtx = getSpiciLibraryContext(queryText);
+    const libCtx = getSpiciLibraryContext(retrievalQuery);
     return {
       ancientContext: libCtx || '',
       steps: [{ node: 'ancient_research', status: 'done' }]
@@ -2794,7 +2802,7 @@ async function runSpiciAgent({
   };
 
   const scienceResearchNode = async () => {
-    const livePapers = await searchLiveScience(queryText, 3);
+    const livePapers = await searchLiveScience(retrievalQuery, 3);
     const liveFormatted = formatScienceContext(livePapers);
     const scienceSources = livePapers
       .map((p) => {
@@ -2858,11 +2866,14 @@ async function runSpiciAgent({
     });
 
     const isDualAnalysis = stage1Route === 'dual_analysis';
+    const followUpExpansionNote = (isDetailFollowUp && lastSubstantiveUserMsg)
+      ? `FOLLOW-UP DETAIL EXPANSION: The user is asking to expand in detail on their earlier topic: "${lastSubstantiveUserMsg}". Address that topic thoroughly with clear ## headings, bullet points, traditional/scriptural perspective, historical/scientific perspective, key timelines, and synthesis—do NOT write 2-3 flat paragraphs.`
+      : '';
     const dualHeadingGuide = lang === 'te-IN'
-      ? 'For Dual Analysis in Telugu, keep it clear and concise (2-3 crisp sentences per section, under 220 words total) and organize ONLY branches with real relevant data using clean Telugu headings on their own lines:\n## ప్రాచీన జ్ఞానం\n## ఆధునిక విజ్ఞానం\n## శాస్త్రీయ విశ్లేషణ (సమానతలు, తేడాలు, శాస్త్రీయ ఆధారాలు, ఇంకా అన్వేషించాల్సిన ప్రశ్నలు)\n## ఆధారాలు (exact verified URLs/citations only when present)\nCRITICAL: Translate and summarize ALL retrieved science/validation points into pure Telugu sentences—NEVER write English paragraphs in the body.'
+      ? 'For Dual Analysis in Telugu, keep it clear and well-structured using clean Telugu `##` headings and bullet points:\n## ప్రాచీన / సంప్రదాయ దృక్కోణం\n## చారిత్రక / ఆధునిక విజ్ఞానం\n## కాలక్రమం & శాస్త్రీయ విశ్లేషణ (సమానతలు, తేడాలు, ఆధారాలు, ఇంకా అన్వేషించాల్సిన ప్రశ్నలు)\n## ఆధారాలు (exact verified URLs/citations only when present)\nCRITICAL: Translate and summarize ALL retrieved science/validation points into pure Telugu sentences—NEVER write English paragraphs in the body.'
       : lang === 'hi-IN'
-        ? 'For Dual Analysis in Hindi, organize ONLY the branches that have real relevant data using clean Hindi headings: `## प्राचीन ज्ञान`, `## आधुनिक विज्ञान`, `## वैज्ञानिक विश्लेषण` (समानताएं, अंतर, वैज्ञानिक प्रमाण, अनुत्तरित प्रश्न), and `## संदर्भ` (verified URLs/citations only when present).'
-        : 'For Dual Analysis, organize ONLY the branches that have real relevant data using clean Markdown sections: `## Ancient Insight`, `## Modern Science`, `## Critical Validation` (Similarities, Differences, Scientific Evidence, Open Questions), and `## References` (exact verified `https://...` URLs and verse citations only when present).';
+        ? 'For Dual Analysis in Hindi, organize with clear Hindi `##` headings and bullet points: `## प्राचीन / पारंपरिक दृष्टिकोण`, `## ऐतिहासिक / आधुनिक विज्ञान`, `## समयरेखा और वैज्ञानिक विश्लेषण` (समानताएं, अंतर, वैज्ञानिक प्रमाण, अनुत्तरित प्रश्न), and `## संदर्भ` (verified URLs/citations only when present).'
+        : 'For Dual Analysis / Deep Knowledge answers, write a well-structured Markdown response (NOT 2-3 flat paragraphs) using clear `##` headings and concise bullet points:\n- `## Traditional & Scriptural View` (or `## Ancient Insight`)\n- `## Historical & Scientific View` (or `## Modern Science`)\n- `## Key Timelines & Comparison` / `## Critical Validation` (Similarities, Differences, Scientific Evidence, Open Questions)\n- `## References` (include exact verified `https://...` URLs and citations ONLY when present; omit empty sections).';
 
     const synthPrompt = isCommentReply
       ? [
@@ -2877,6 +2888,7 @@ async function runSpiciAgent({
         ? [
             baseSysPrompt,
             profileBlock,
+            followUpExpansionNote,
             dualHeadingGuide,
             'Start naturally with your answer—NEVER output "Direct Answer" or any thinking/analysis notes.',
             'Include a branch ONLY when real, relevant data exists for that branch; omit empty branches completely.',
@@ -2909,22 +2921,26 @@ async function runSpiciAgent({
     let content = '';
     let resolvedModelUsed = modelName;
 
-    const callFreeLlm = async ({ targetModel, msgs, maxTok, temp, topP = 0.9, timeoutMs = 45000 }) => {
+    const useNoReasoning = !isDualAnalysis || Boolean(voiceMode);
+    const callFreeLlm = async ({ targetModel, msgs, maxTok, temp, topP = 0.9, timeoutMs = 45000, noReasoning = useNoReasoning }) => {
       const headers = { 'Content-Type': 'application/json' };
       if (freeLlmConfig.apiKey) {
         headers.Authorization = `Bearer ${freeLlmConfig.apiKey}`;
       }
+      const payload = {
+        model: targetModel,
+        messages: msgs,
+        max_tokens: maxTok,
+        temperature: temp,
+        top_p: topP
+      };
+      if (noReasoning) {
+        payload.reasoning_effort = 'none';
+      }
       const res = await fetch(freeLlmConfig.completionsUrl, {
         method: 'POST',
         headers,
-        body: JSON.stringify({
-          model: targetModel,
-          messages: msgs,
-          reasoning_effort: 'none',
-          max_tokens: maxTok,
-          temperature: temp,
-          top_p: topP
-        }),
+        body: JSON.stringify(payload),
         signal: AbortSignal.timeout(timeoutMs)
       });
       if (!res.ok) {

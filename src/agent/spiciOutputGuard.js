@@ -251,8 +251,10 @@ function sanitizeSpiciOutput(rawText, { isVoice = false } = {}) {
 
 /**
  * Stage 1 Smart Router:
- * Routes casual/everyday/identity/travel/math queries to `casual_fast`
- * (skipping spiciLibrary & scienceResearch) and Spirituality/Science queries to `dual_analysis`.
+ * Routes ONLY short greetings, thanks, or bot-identity questions to `casual_fast`.
+ * Routes ALL factual, spiritual, historical, scientific, comparison, and follow-up
+ * expansion prompts ("explain in detail", "elaborate", "tell me more", "why", "how", "compare")
+ * to `dual_analysis`.
  */
 function classifySpiciStage1Route(queryText = '', { isBanterComment = false, media = null, teamMode = false, activeSkill = null } = {}) {
   if (isBanterComment) return 'casual_fast';
@@ -260,26 +262,19 @@ function classifySpiciStage1Route(queryText = '', { isBanterComment = false, med
   if (!q) return 'casual_fast';
   if (media || teamMode || activeSkill) return 'dual_analysis';
 
-  const identityOrFeatureRe = /\b(?:who are you|what can you do|your features|features|help me with|about you|introduce yourself|what are you|how do you work|capabilities)\b|నీ\s*ఫీచర్స్|నీ\s*గురించి|నువ్వు\s*ఎవరు|ఏం\s*చేయగలవు|तुम\s*कौन|क्या\s*कर\s*सकते|फीचर्स/i;
-  const greetingRe = /^(?:hi+|hello+|hey+|namaste|namaskaram|నమస్తే|నమస్కారం|नमस्ते|హలో|హాయ్|good\s*(?:morning|afternoon|evening|night)|how are you|ela unnav|ela unnaru|kaise ho|kya haal)[\s!.,?🙏]*$/i;
+  const wordCount = q.split(/\s+/).filter(Boolean).length;
 
-  const deepDomainRe = new RegExp([
-    // English / Romanized Spirituality & Science
-    '\\b(?:meditat\\w*|dhyan\\w*|yoga|pranayam\\w*|breath(?:ing)?|mindful\\w*|vedas?|vedic|upanishad\\w*|gita|bhagavad|ramayan\\w*|mahabharat\\w*|bhagavatam|patanjali|sankhya|advaita|dharma|karma|atman|brahman|moksha|spiritu\\w*|conscious\\w*|soul|neuro\\w*|brain|cortisol|dopamine|serotonin|vagus|hrv|heart\\s*rate|alpha\\s*waves?|gamma\\s*waves?|plasticity|science|scientific|research|stud(?:y|ies)|paper|papers|evidence|proof|prove|quantum|physics|relativity|entropy|cosmos|universe|creation|big\\s*bang|nasadiya|psychology|mental\\s*health|anxiety|stress|ancient|scripture\\w*|verse\\w*|shloka\\w*|mantra\\w*|chakra\\w*|pineal|ayurved\\w*)\\b',
-    // Telugu Spirituality & Science
-    '(?:ధ్యానం|ధ్యాన|యోగా|యోగ|ప్రాణాయామం|శ్వాస|వేదం|వేదాలు|ఉపనిషత్|భగవద్గీత|గీత|రామాయణం|మహాభారతం|ఆధ్యాత్మిక|ఆత్మ|బ్రహ్మం|చేతన|మనస్సు|మెదడు|మెదడుపై|విజ్ఞానం|సైన్స్|శాస్త్ర|పరిశోధన|విశ్వం|సృష్టి|కర్మ|ధర్మం|మంత్రం|ఆందోళన|ఒత్తిడి)',
-    // Hindi Spirituality & Science
-    '(?:ध्यान|योग|प्राणायाम|सांस|वेद|उपनिषद|गीता|भगवद्गीता|रामायण|महाभारत|आध्यात्म|आत्मा|ब्रह्म|चेतना|मन|मस्तिष्क|दिमाग|विज्ञान|वैज्ञानिक|शोध|अध्ययन|ब्रह्मांड|सृष्टि|कर्म|धर्म|मंत्र|तनाव|चिंता)'
-  ].join('|'), 'i');
+  const greetingRe = /^(?:hi+|hello+|hey+|yo+|sup+|namaste|namaskaram|నమస్తే|నమస్కారం|नमस्ते|హలో|హాయ్|good\s*(?:morning|afternoon|evening|night)|how are you|ela unnav|ela unnaru|kaise ho|kya haal)[\s!.,?🙏]*$/i;
+  const thanksRe = /^(?:thanks?(?:\s+you)?|thx|ty|ok(?:ay)?|cool|great|nice|awesome|got\s*it|bye|goodbye|ధన్యవాదాలు|धन्यवाद|शुक्रिया)[\s!.,?🙏]*$/i;
+  const identityOrFeatureRe = /^(?:(?:hi+|hello+|hey+|namaste|నమస్తే|नमस्ते)[\s,!.]*)?(?:(?:who|what)\s+are\s+you|what\s+can\s+you\s+do(?:\s+for\s+me)?|what\s+are\s+your\s+features|your\s+features|introduce\s+yourself|tell\s+me\s+about\s+yourself|how\s+do\s+you\s+work|what\s+is\s+spici|spici\s+(?:nee\s+)?features.*|నీ\s*ఫీచర్స్(?:\s*ఏంటో\s*చెప్పు)?|స్పైసీ\s*నీ\s*ఫీచర్స్.*|నీ\s*గురించి\s*చెప్పు|నువ్వు\s*ఎవరు|ఏం\s*చేయగలవు|तुम\s*कौन\s*हो|आप\s*क्या\s*कर\s*सकते\s*हैं|फीचर्स.*)[\s!.,?]*$/i;
 
-  if (deepDomainRe.test(q)) {
-    return 'dual_analysis';
-  }
-  if (greetingRe.test(q) || identityOrFeatureRe.test(q)) {
+  const factualOrExpansionRe = /\b(?:explain\s+in\s+detail|in\s+detail|elaborate|tell\s+me\s+more|more\s+details?|go\s+deeper|expand|why|how|compare|versus|vs|who\s+born\s+first|born\s+first|timeline|history|historical|evidence|science|scientific|spiritual|religion|religious|rama|jesus|krishna|buddha|shiva|vedas?|gita|bible|quran|meditation|dhyana|yoga)\b/i;
+
+  if (!factualOrExpansionRe.test(q) && (greetingRe.test(q) || thanksRe.test(q) || (wordCount <= 12 && identityOrFeatureRe.test(q)))) {
     return 'casual_fast';
   }
 
-  return 'casual_fast';
+  return 'dual_analysis';
 }
 
 module.exports = {
