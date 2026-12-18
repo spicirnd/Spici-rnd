@@ -267,19 +267,81 @@ function setCachedResponse(normalizedPrompt, reply) {
   responseLruCache.set(normalizedPrompt, { reply, ts: Date.now() });
 }
 
-function extractMessageText(content) {
-  if (typeof content === 'string') return content.trim();
+function stripThinkingTags(text) {
+  return String(text || '')
+    .replace(/<(?:think|thought|reasoning)>[\s\S]*?<\/(?:think|thought|reasoning)>/gi, '')
+    .replace(/<(?:think|thought|reasoning)>[\s\S]*$/gi, '')
+    .trim();
+}
+
+function createStreamThoughtFilter() {
+  let inThought = false;
+  let pending = '';
+  const openRe = /<(think|thought|reasoning)>/i;
+  const closeRe = /<\/(?:think|thought|reasoning)>/i;
+  return {
+    push(chunkText) {
+      let buf = pending + String(chunkText || '');
+      pending = '';
+      let out = '';
+      while (buf.length > 0) {
+        if (inThought) {
+          const closeMatch = closeRe.exec(buf);
+          if (closeMatch) {
+            buf = buf.slice(closeMatch.index + closeMatch[0].length);
+            inThought = false;
+            continue;
+          }
+          const lastLt = buf.lastIndexOf('<');
+          if (lastLt !== -1 && buf.length - lastLt < 14) {
+            pending = buf.slice(lastLt);
+          }
+          buf = '';
+        } else {
+          const openMatch = openRe.exec(buf);
+          if (openMatch) {
+            out += buf.slice(0, openMatch.index);
+            buf = buf.slice(openMatch.index + openMatch[0].length);
+            inThought = true;
+            continue;
+          }
+          const lastLt = buf.lastIndexOf('<');
+          if (lastLt !== -1 && buf.length - lastLt < 12) {
+            out += buf.slice(0, lastLt);
+            pending = buf.slice(lastLt);
+            buf = '';
+          } else {
+            out += buf;
+            buf = '';
+          }
+        }
+      }
+      return out;
+    },
+    flush() {
+      const tail = inThought ? '' : pending;
+      pending = '';
+      return tail;
+    }
+  };
+}
+
+function extractMessageText(content, { trim = true } = {}) {
+  if (typeof content === 'string') return trim ? stripThinkingTags(content) : content;
   if (Array.isArray(content)) {
-    return content
+    const joined = content
+      .filter((part) => part && part.thought !== true && part.type !== 'thinking' && part.type !== 'reasoning')
       .map((part) => {
         if (typeof part === 'string') return part;
         if (part && typeof part.text === 'string') return part.text;
         return '';
       })
-      .join('')
-      .trim();
+      .join('');
+    return trim ? stripThinkingTags(joined) : joined;
   }
-  if (content && typeof content.text === 'string') return content.text.trim();
+  if (content && content.thought !== true && content.type !== 'thinking' && content.type !== 'reasoning' && typeof content.text === 'string') {
+    return trim ? stripThinkingTags(content.text) : content.text;
+  }
   return '';
 }
 
@@ -1527,7 +1589,7 @@ async function invokeWithTimeout(runnable, messages, timeoutMs = 25000, modelNam
   }
 }
 
-async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, onProgress, onToken, maxOutputTokens = 550, mode = 'full_agent', isBanter = false }) {
+async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, onProgress, onToken, maxOutputTokens = 550, mode = 'full_agent', isBanter = false, voiceMode = false }) {
   let lastErr = null;
   for (let i = 0; i < modelOrder.length; i++) {
     const modelName = modelOrder[i];
@@ -1548,7 +1610,7 @@ async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, 
       };
       if (commentCfg) {
         llmConfig.thinkingConfig = commentCfg.thinkingConfig;
-      } else if (!isProModel) {
+      } else if (voiceMode || !isProModel) {
         llmConfig.thinkingConfig = { thinkingBudget: 0 };
       }
       if (GEMINI_BASE_URL) {
@@ -1564,16 +1626,24 @@ async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, 
             const stream = await runnable.stream(lcMessages);
             let aggregated = null;
             let streamedAny = false;
+            const thoughtFilter = createStreamThoughtFilter();
             for await (const chunk of stream) {
               aggregated = aggregated && typeof aggregated.concat === 'function'
                 ? aggregated.concat(chunk)
                 : chunk;
-              const delta = extractMessageText(chunk && chunk.content);
+              const rawDelta = extractMessageText(chunk && chunk.content, { trim: false });
+              const delta = thoughtFilter.push(rawDelta);
               const hasTools = aggregated && Array.isArray(aggregated.tool_calls) && aggregated.tool_calls.length > 0;
               if (delta && !hasTools) {
                 streamedAny = true;
                 onToken(delta);
               }
+            }
+            const tail = thoughtFilter.flush();
+            const hasTools = aggregated && Array.isArray(aggregated.tool_calls) && aggregated.tool_calls.length > 0;
+            if (tail && !hasTools) {
+              streamedAny = true;
+              onToken(tail);
             }
             return { response: aggregated, modelUsed: modelName, streamed: streamedAny };
           })();
@@ -1710,9 +1780,10 @@ async function invokeOpenAICompatFallback({ queryText, history = [], systemPromp
         continue;
       }
       const data = await resp.json();
-      const txt = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content
-        ? String(data.choices[0].message.content).trim()
+      const rawContent = data && data.choices && data.choices[0] && data.choices[0].message
+        ? data.choices[0].message.content
         : '';
+      const txt = extractMessageText(rawContent);
       if (txt) return { text: txt, provider: prov.name, model: prov.model };
     } catch (err) {
       console.warn(`[SpiciAgent] Compat "${prov.name}" (${prov.model}) exception:`, (err && err.message) || err);
@@ -1721,7 +1792,7 @@ async function invokeOpenAICompatFallback({ queryText, history = [], systemPromp
   return lastCompatReason ? { text: '', provider: '', errorReason: lastCompatReason } : null;
 }
 
-async function invokeGeminiDirectFallback({ apiKey, queryText, history = [], systemPrompt = '', media = null, modelOrder = null, maxOutputTokens = 550, mode = 'full_agent', isBanter = false }) {
+async function invokeGeminiDirectFallback({ apiKey, queryText, history = [], systemPrompt = '', media = null, modelOrder = null, maxOutputTokens = 550, mode = 'full_agent', isBanter = false, voiceMode = false }) {
   const key = String(apiKey || '').trim();
   if (!key) return { text: '', modelUsed: '', isLocationBlocked: false };
 
@@ -1760,7 +1831,7 @@ async function invokeGeminiDirectFallback({ apiKey, queryText, history = [], sys
             thinkingConfig: commentCfg.thinkingConfig
           }
         : { temperature: isProModel ? 0.3 : 0.4, maxOutputTokens };
-      if (!commentCfg && !isProModel) {
+      if (!commentCfg && (voiceMode || !isProModel)) {
         generationConfig.thinkingConfig = { thinkingBudget: 0 };
       }
       const body = {
@@ -1798,7 +1869,9 @@ async function invokeGeminiDirectFallback({ apiKey, queryText, history = [], sys
       }
       const data = await resp.json();
       const parts = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts;
-      const out = Array.isArray(parts) ? parts.map((p) => p.text || '').join('').trim() : '';
+      const out = Array.isArray(parts)
+        ? stripThinkingTags(parts.filter((p) => p && p.thought !== true && typeof p.text === 'string').map((p) => p.text).join(''))
+        : '';
       if (out) {
         return { text: out, modelUsed: modelName, isLocationBlocked: false, errorReason: '' };
       }
@@ -1858,7 +1931,9 @@ async function invokeGeminiWithGoogleSearch({ queryText, history = [], systemPro
         const data = await resp.json().catch(() => ({}));
         const cand = data?.candidates?.[0];
         const parts = cand?.content?.parts;
-        const out = Array.isArray(parts) ? parts.map((p) => p.text || '').join('').trim() : '';
+        const out = Array.isArray(parts)
+          ? stripThinkingTags(parts.filter((p) => p && p.thought !== true && typeof p.text === 'string').map((p) => p.text).join(''))
+          : '';
         if (out) {
           const chunks = cand?.groundingMetadata?.groundingChunks || [];
           const sources = chunks
@@ -1873,12 +1948,12 @@ async function invokeGeminiWithGoogleSearch({ queryText, history = [], systemPro
   return null;
 }
 
-async function buildSmartFallback({ queryText, history = [], systemPrompt = '', postContext = null, isLocationBlocked = false, errorReason = '', lang = 'en-IN', apiKey = '', backupGeminiKeys = [], media = null, modelOrder = null, maxTokens = 550, mode = 'full_agent', isBanter = false }) {
+async function buildSmartFallback({ queryText, history = [], systemPrompt = '', postContext = null, isLocationBlocked = false, errorReason = '', lang = 'en-IN', apiKey = '', backupGeminiKeys = [], media = null, modelOrder = null, maxTokens = 550, mode = 'full_agent', isBanter = false, voiceMode = false }) {
   let geoBlocked = Boolean(isLocationBlocked);
   let reason = errorReason || (geoBlocked ? 'geo_blocked' : '');
   const skipDirect = geoBlocked || reason === 'credits_depleted' || reason === 'invalid_key';
   if (apiKey && !skipDirect) {
-    const directGemini = await invokeGeminiDirectFallback({ apiKey, queryText, history, systemPrompt, media, modelOrder, maxOutputTokens: maxTokens, mode, isBanter });
+    const directGemini = await invokeGeminiDirectFallback({ apiKey, queryText, history, systemPrompt, media, modelOrder, maxOutputTokens: maxTokens, mode, isBanter, voiceMode });
     if (directGemini.isLocationBlocked) geoBlocked = true;
     if (directGemini.errorReason) reason = directGemini.errorReason;
     if (directGemini.text) {
@@ -1887,7 +1962,7 @@ async function buildSmartFallback({ queryText, history = [], systemPrompt = '', 
   }
   if (!geoBlocked && Array.isArray(backupGeminiKeys) && backupGeminiKeys.length) {
     for (const bk of backupGeminiKeys) {
-      const directBackup = await invokeGeminiDirectFallback({ apiKey: bk, queryText, history, systemPrompt, media, modelOrder, maxOutputTokens: maxTokens, mode, isBanter });
+      const directBackup = await invokeGeminiDirectFallback({ apiKey: bk, queryText, history, systemPrompt, media, modelOrder, maxOutputTokens: maxTokens, mode, isBanter, voiceMode });
       if (directBackup.text) {
         return { text: directBackup.text, sources: [], usedDirectAi: true, modelUsed: 'Spici AI' };
       }
@@ -2566,7 +2641,8 @@ async function runSpiciAgent({
       lcMessages: graphState.messages,
       onProgress,
       onToken,
-      maxOutputTokens: maxTokens
+      maxOutputTokens: maxTokens,
+      voiceMode
     });
     if (streamed) streamedReply = true;
     return {
@@ -2818,9 +2894,7 @@ async function runSpiciAgent({
         }
 
         const data = await res.json();
-        content = String(data?.choices?.[0]?.message?.content || '')
-          .replace(/<think>[\s\S]*?<\/think>/gi, '')
-          .trim();
+        content = extractMessageText(data?.choices?.[0]?.message?.content);
         resolvedModelUsed = data?.model || modelName;
       } catch (freeErr) {
         if (!isCommentReply) throw freeErr;
@@ -2948,7 +3022,8 @@ async function runSpiciAgent({
       modelOrder,
       maxTokens,
       mode: resolvedMode,
-      isBanter: isBanterComment
+      isBanter: isBanterComment,
+      voiceMode
     });
     const usedLiveFallback = Boolean(smart.usedDirectAi || smart.usedCompatAi);
     let fallback = isCommentReply
@@ -3126,7 +3201,7 @@ async function runSpiciAgent({
   }
 
 function sanitizeSpiciPublicReply(text) {
-  return String(text || '')
+  return stripThinkingTags(text)
     .replace(/\n*\[Sources?:[^\]]*\]\s*/gi, '')
     .replace(/\b(Gemini|Groq|OpenAI|OpenRouter)\b/gi, 'Spici AI')
     .trim();
@@ -3283,5 +3358,8 @@ module.exports = {
   detectLanguage,
   isCasualBanterComment,
   getCommentReplyGeminiConfig,
-  postProcessCommentReply
+  postProcessCommentReply,
+  extractMessageText,
+  stripThinkingTags,
+  createStreamThoughtFilter
 };

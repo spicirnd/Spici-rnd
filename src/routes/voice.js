@@ -35,10 +35,24 @@ function detectLanguageCode(text, requestedLang) {
   return 'en-IN';
 }
 
+function extractCleanMessageContent(content) {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content
+      .filter((part) => part && part.thought !== true && part.type !== 'thinking' && part.type !== 'reasoning')
+      .map((part) => (typeof part === 'string' ? part : (typeof part.text === 'string' ? part.text : '')))
+      .join('');
+  }
+  if (content && typeof content === 'object' && content.thought !== true && typeof content.text === 'string') {
+    return content.text;
+  }
+  return '';
+}
+
 function cleanSpokenText(text) {
   return String(text || '')
-    .replace(/<think>[\s\S]*?<\/think>/gi, '')
-    .replace(/<think>[\s\S]*$/gi, '')
+    .replace(/<(?:think|thought|reasoning)>[\s\S]*?<\/(?:think|thought|reasoning)>/gi, '')
+    .replace(/<(?:think|thought|reasoning)>[\s\S]*$/gi, '')
     .replace(/https?:\/\/\S+/gi, '')
     .replace(/\bdoi:\s*\S+/gi, '')
     .replace(/\b10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/gi, '')
@@ -138,7 +152,7 @@ router.post('/chat', async (req, res) => {
 
     const data = await upstream.json();
     const rawReply =
-      data?.choices?.[0]?.message?.content ||
+      extractCleanMessageContent(data?.choices?.[0]?.message?.content) ||
       data?.reply ||
       data?.response ||
       '';

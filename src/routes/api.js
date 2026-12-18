@@ -409,7 +409,13 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
           }
         );
         const data = await resp.json().catch(() => ({}));
-        const rawOut = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        const parts = data?.candidates?.[0]?.content?.parts;
+        const rawOut = Array.isArray(parts)
+          ? parts
+              .filter((p) => p && p.thought !== true && typeof p.text === 'string')
+              .map((p) => p.text)
+              .join('')
+          : '';
         const parsed = resp.ok ? parseVoiceJsonPayload(rawOut) : null;
         if (resp.ok && parsed && !String(parsed.transcript || '').trim()) {
           return res.json({ ok: true, empty: true, language: 'en-IN', transcript: '', reply: '' });
@@ -470,7 +476,10 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
           })
         });
         const chatData = await chatResp.json().catch(() => ({}));
-        const reply = String(chatData?.choices?.[0]?.message?.content || '').replace(/[*#`_~>|]+/g, '').trim();
+        const rawCompat = String(chatData?.choices?.[0]?.message?.content || '')
+          .replace(/<(?:think|thought|reasoning)>[\s\S]*?<\/(?:think|thought|reasoning)>/gi, '')
+          .replace(/<(?:think|thought|reasoning)>[\s\S]*$/gi, '');
+        const reply = rawCompat.replace(/[*#`_~>|]+/g, '').trim();
         if (chatResp.ok && reply) {
           return res.json({ success: true, language, lang: language, transcript, reply });
         }
@@ -646,7 +655,13 @@ router.post('/ai/transcribe', dictateUpload.single('audio'), async (req, res) =>
           }
         );
         const data = await resp.json().catch(() => ({}));
-        const text = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+        const tParts = data?.candidates?.[0]?.content?.parts;
+        const text = (Array.isArray(tParts)
+          ? tParts
+              .filter((p) => p && p.thought !== true && typeof p.text === 'string')
+              .map((p) => p.text)
+              .join('')
+          : '').trim();
         if (resp.ok && text) {
           return res.json({ success: true, text, lang: detectTranscriptScriptLang(text) });
         }
