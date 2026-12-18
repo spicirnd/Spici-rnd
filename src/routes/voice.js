@@ -162,7 +162,7 @@ async function callOpenAICompatible({ name, endpoint, apiKey, model, messages })
     body: JSON.stringify({
       model,
       messages,
-      temperature: 0.7,
+      temperature: 0.35,
       max_tokens: 220
     }),
     signal: AbortSignal.timeout(25000)
@@ -201,7 +201,7 @@ async function callGeminiFallback({ apiKey, systemPrompt, recentHistory, userTex
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: systemPrompt }] },
       contents,
-      generationConfig: { temperature: 0.7, maxOutputTokens: 220 }
+      generationConfig: { temperature: 0.35, maxOutputTokens: 220 }
     }),
     signal: AbortSignal.timeout(25000)
   });
@@ -248,7 +248,8 @@ router.post('/chat', validateVoiceBody, attachOptionalUser, checkVoiceRateLimit,
 
     const systemPrompt = [
       'You are @spici, a warm, super concise, helpful everyday + Spirituality & Science voice assistant.',
-      'Answer general questions (travel, routes, everyday help, Spirituality, Science) directly and usefully in 2 to 3 short spoken sentences.',
+      'Answer general questions (travel, routes, everyday help, Spirituality, Science) directly and usefully in 1 to 3 short spoken sentences.',
+      'Use natural, grammatically correct, everyday spoken Telugu, Hindi, or Indian language without invented, garbled, or misspelled words.',
       'NEVER say "I only do spirituality/science" and NEVER dump URLs, DOIs, paper titles, markdown, or bullets.',
       autoDetectRule,
       'In Telugu replies, always spell the brand name as స్పైసీ (never ప్రైసీ or English Spici AI).',
