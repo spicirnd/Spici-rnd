@@ -33,74 +33,87 @@ const PLANS = [
     name: 'Free',
     badge: 'Free Tier',
     priceInr: 0,
-    billingLabel: '₹0 / month',
+    annualPriceInr: 0,
+    billingLabel: '₹0',
+    annualBillingLabel: '₹0',
     effectiveMonthlyInr: 0,
     durationDays: 30,
-    description: 'Explore Spici AI, Today-Only Feed, and core Knowledge Vault.',
+    description: 'Explore Today\'s Live Feed, @spici AI chats, and standard Voice Mode.',
+    benefits: [
+      'Today\'s Live Feed & Q&A',
+      '15 @spici AI text chats / day',
+      '3 Dual-Analysis deep reports / day',
+      '10 mins / day standard Voice Mode'
+    ],
     quotas: {
-      textRequestsPerMonth: 40,
-      voiceMinutesPerMonth: 5,
-      documentUploadsPerMonth: 3
+      dailyTextChats: 15,
+      dailyDualAnalysis: 3,
+      dailyStandardVoiceMins: 10,
+      monthlyLiveVoiceMins: 0,
+      monthlyImages: 0,
+      textRequestsPerMonth: 450,
+      voiceMinutesPerMonth: 10,
+      documentUploadsPerMonth: 5
     }
   },
   {
-    id: 'starter',
-    name: 'Starter',
-    badge: 'Popular',
-    priceInr: 49,
-    billingLabel: '₹49 / month',
-    effectiveMonthlyInr: 49,
+    id: 'plus',
+    name: 'Spici Plus',
+    badge: 'Most Popular',
+    priceInr: 99,
+    annualPriceInr: 899,
+    billingLabel: '₹99 / month',
+    annualBillingLabel: '₹899 / year',
+    annualSaveBadge: 'Save 24%',
+    effectiveMonthlyInr: 99,
     durationDays: 30,
-    description: 'Daily reflections, voice sessions, and private document Q&A.',
+    description: 'Daily @spici AI chats, Dual-Analysis reports, Live Voice & AI images.',
+    benefits: [
+      '150 @spici AI chats / day',
+      '20 Dual-Analysis reports / day',
+      '60 mins / month Real-Time Live Voice (Telugu, Hindi, English & Indian languages) + unlimited standard voice',
+      '15 AI images / month',
+      'Saved Voice Transcripts & PDF export',
+      'Spici Plus badge'
+    ],
     quotas: {
-      textRequestsPerMonth: 300,
-      voiceMinutesPerMonth: 30,
-      documentUploadsPerMonth: 15
+      dailyTextChats: 150,
+      dailyDualAnalysis: 20,
+      dailyStandardVoiceMins: -1,
+      monthlyLiveVoiceMins: 60,
+      monthlyImages: 15,
+      textRequestsPerMonth: 4500,
+      voiceMinutesPerMonth: 60,
+      documentUploadsPerMonth: 30
     }
   },
   {
     id: 'pro',
-    name: 'Pro',
+    name: 'Spici Pro',
     badge: 'Best Value',
-    priceInr: 149,
-    billingLabel: '₹149 / month',
-    effectiveMonthlyInr: 149,
+    priceInr: 249,
+    annualPriceInr: 2199,
+    billingLabel: '₹249 / month',
+    annualBillingLabel: '₹2,199 / year',
+    annualSaveBadge: 'Save 26%',
+    effectiveMonthlyInr: 249,
     durationDays: 30,
-    description: 'Deep Ancient + Modern Science evidence comparisons & multi-doc RAG.',
+    description: 'Unlimited fair-use @spici AI chats & Dual-Analysis with priority Live Voice.',
+    benefits: [
+      'Unlimited fair-use @spici AI chats & Dual-Analysis',
+      '200 mins / month Real-Time Live Voice (priority speed)',
+      '60 AI images / month',
+      'Full SPICI_Library verse & citation explorer'
+    ],
     quotas: {
-      textRequestsPerMonth: 1200,
-      voiceMinutesPerMonth: 120,
-      documentUploadsPerMonth: 60
-    }
-  },
-  {
-    id: 'annual_intro',
-    name: 'Annual Intro',
-    badge: 'Save 44%',
-    priceInr: 999,
-    billingLabel: '₹999 / year (~₹83/mo)',
-    effectiveMonthlyInr: 83,
-    durationDays: 365,
-    description: 'Full-year research & contemplative intelligence access.',
-    quotas: {
-      textRequestsPerMonth: 1500,
-      voiceMinutesPerMonth: 150,
-      documentUploadsPerMonth: 75
-    }
-  },
-  {
-    id: 'business_pilot',
-    name: 'Business Founding Pilot',
-    badge: 'Founding Pilot',
-    priceInr: 1499,
-    billingLabel: '₹1,499 / 30 days',
-    effectiveMonthlyInr: 1499,
-    durationDays: 30,
-    description: 'High-volume team & R&D workspace pilot with priority verification.',
-    quotas: {
-      textRequestsPerMonth: 5000,
-      voiceMinutesPerMonth: 300,
-      documentUploadsPerMonth: 250
+      dailyTextChats: -1,
+      dailyDualAnalysis: -1,
+      dailyStandardVoiceMins: -1,
+      monthlyLiveVoiceMins: 200,
+      monthlyImages: 60,
+      textRequestsPerMonth: -1,
+      voiceMinutesPerMonth: 200,
+      documentUploadsPerMonth: -1
     }
   }
 ];

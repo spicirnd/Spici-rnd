@@ -178,19 +178,21 @@ router.post('/register', rateLimitAuth('register', 10, 15 * 60 * 1000), async (r
     const bio = String(req.body.headline || req.body.bio || '').trim();
     const avatarUrl = String(req.body.avatarUrl || req.body.avatar_url || '').trim();
 
-    if (!rawUsername || !rawEmail || !rawPassword || !phone) {
+    if (!rawUsername || !rawEmail || !rawPassword) {
       return res.status(400).json({
         success: false,
-        error: 'Username, email, mobile number, and password are required.'
+        error: 'Username, email, and password are required.'
       });
     }
 
-    const phoneDigits = phone.replace(/\D+/g, '');
-    if (phoneDigits.length < 10) {
-      return res.status(400).json({
-        success: false,
-        error: 'Please enter a valid mobile number (at least 10 digits).'
-      });
+    if (phone) {
+      const phoneDigits = phone.replace(/\D+/g, '');
+      if (phoneDigits.length < 10) {
+        return res.status(400).json({
+          success: false,
+          error: 'Please enter a valid mobile number (at least 10 digits).'
+        });
+      }
     }
 
     if (rawUsername.length < 3 || rawUsername.length > 30) {

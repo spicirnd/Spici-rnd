@@ -1452,13 +1452,13 @@
       }
 
       function renderAvatarHTML(u, sizeClass = 'h-9 w-9 text-xs', extraClass = '') {
-        const user = u || { name: 'Member', avatarColor: 'from-amber-400 to-cyan-400' };
+        const user = u || { name: 'Member' };
         const avatarSrc = user.avatarUrl || user.avatar || user.avatar_url || user.profile_pic || '';
         const initials = esc(getInitials(user.name));
-        const colorCls = esc(user.avatarColor || 'from-amber-400 to-cyan-400');
-        const fallbackSpan = `<span class="flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${colorCls} font-bold text-white ${sizeClass} ${extraClass}">${initials}</span>`;
+        const prismStyle = 'background: linear-gradient(135deg, #f59e0b 0%, #06b6d4 52%, #7c3aed 100%); color: #ffffff; font-weight: 700; letter-spacing: 0.5px; border: 2px solid rgba(255,255,255,0.35); box-shadow: 0 2px 10px rgba(124, 58, 237, 0.35);';
+        const fallbackSpan = `<span style="${prismStyle}" class="flex shrink-0 items-center justify-center rounded-full ${sizeClass} ${extraClass}">${initials}</span>`;
         if (avatarSrc) {
-          return `<img src="${esc(avatarSrc)}" alt="${esc(user.name)}" class="shrink-0 rounded-full object-cover ${sizeClass} ${extraClass}" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex';" /><span style="display:none" class="shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${colorCls} font-bold text-white ${sizeClass} ${extraClass}">${initials}</span>`;
+          return `<img src="${esc(avatarSrc)}" alt="${esc(user.name)}" class="shrink-0 rounded-full object-cover ${sizeClass} ${extraClass}" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex';" /><span style="display:none;${prismStyle}" class="shrink-0 items-center justify-center rounded-full ${sizeClass} ${extraClass}">${initials}</span>`;
         }
         return fallbackSpan;
       }
@@ -2036,7 +2036,7 @@
         if (!webShell || !appShell) return;
 
         const isWorkspaceActive = state.mode === 'app';
-        if (siteHeader) siteHeader.classList.toggle('hidden', isWorkspaceActive);
+        if (siteHeader) siteHeader.classList.toggle('hidden', isWorkspaceActive || state.webPage === 'signin');
 
         if (state.mode === 'website') {
           webShell.classList.remove('hidden');
@@ -2108,6 +2108,8 @@
               );
               const line = pill.querySelector('.realm-underline');
               if (line) line.classList.toggle('hidden', !active);
+              const chevron = pill.querySelector('.realm-chevron');
+              if (chevron) chevron.classList.toggle('hidden', !active);
             });
         }
       }
@@ -2929,8 +2931,8 @@
         showToast('Quote Card downloaded & link copied!');
       }
 
-      const SPIRITUALITY_FEED_TOPICS = ['All', 'Meditation', 'Philosophy', 'Consciousness'];
-      const SCIENCE_FEED_TOPICS = ['All', 'Neuroscience', 'Physics', 'Cosmos', 'Habits'];
+      const SPIRITUALITY_FEED_TOPICS = ['All', ...(window.SPICI_CATEGORIES ? window.SPICI_CATEGORIES.spirituality.map((c) => c.label) : ['Meditation', 'Philosophy', 'Consciousness'])];
+      const SCIENCE_FEED_TOPICS = ['All', ...(window.SPICI_CATEGORIES ? window.SPICI_CATEGORIES.science.map((c) => c.label) : ['Neuroscience', 'Physics', 'Cosmos', 'Habits'])];
       function getActiveFeedTopics() {
         return state.activeRealm === 'Science' ? SCIENCE_FEED_TOPICS : SPIRITUALITY_FEED_TOPICS;
       }
@@ -3040,11 +3042,6 @@
 
       function renderFeed() {
         const me = getCurrentUser();
-        const todayKey = getDateKeyOffset(0);
-        const [todayY, todayM, todayD] = String(todayKey || '').split('-');
-        const todayDisplay = (todayY && todayM && todayD) ? `${todayD}-${todayM}-${todayY}` : todayKey;
-        const titleEl = document.getElementById('feed-live-date-title');
-        if (titleEl) titleEl.textContent = `Live • ${todayDisplay}`;
         document.getElementById('composer-user-badge').textContent = me ? `@${me.username}` : 'Login to post';
         const feedTopics = getActiveFeedTopics();
         const activeTopic = feedTopics.includes(state.activeTopicFilter) ? state.activeTopicFilter : 'All';
@@ -3099,6 +3096,30 @@
         if (!box) return;
         const rawQ = (state.searchQuery || '').trim().toLowerCase();
         const q = rawQ.replace(/^[@#]+/, '');
+
+        const tagsStrip = document.getElementById('search-hashtags-strip');
+        if (tagsStrip && window.SPICI_CATEGORIES) {
+          const seen = new Set();
+          const spiritTags = window.SPICI_CATEGORIES.spirituality.flatMap((c) => c.hashtags).map((t) => ({ tag: t, realm: 'spirit' }));
+          const sciTags = window.SPICI_CATEGORIES.science.flatMap((c) => c.hashtags).map((t) => ({ tag: t, realm: 'science' }));
+          const allTags = [...spiritTags, ...sciTags].filter((item) => {
+            const k = item.tag.toLowerCase();
+            if (seen.has(k)) return false;
+            seen.add(k);
+            return true;
+          });
+          tagsStrip.innerHTML = [
+            `<button type="button" data-search-tag="" class="shrink-0 rounded-full border ${!q ? 'border-white/30 bg-white/15 text-white' : 'border-white/10 bg-white/[0.04] text-slate-200'} px-2.5 py-0.5 text-[11px] font-semibold">All</button>`,
+            ...allTags.map(({ tag, realm }) => {
+              const clean = tag.replace(/^#/, '').toLowerCase();
+              const isActive = q === clean;
+              const cls = realm === 'spirit'
+                ? (isActive ? 'border-amber-400 bg-amber-400/25 text-white' : 'border-amber-400/25 bg-amber-400/10 text-amber-200')
+                : (isActive ? 'border-cyan-400 bg-cyan-400/25 text-white' : 'border-cyan-400/25 bg-cyan-400/10 text-cyan-200');
+              return `<button type="button" data-search-tag="${esc(clean)}" class="shrink-0 rounded-full border ${cls} px-2.5 py-0.5 text-[11px]">${esc(tag)}</button>`;
+            })
+          ].join('');
+        }
 
         // Matching User Accounts (Username & Name search)
         const matchedUsers = q
@@ -5128,21 +5149,17 @@
         // 1. Settings Modal (10 tabs: Account, Appearance, Behavior, Notifications, Customize, Connect Apps, Skills, Automation, Bots, Data Controls)
         if (state.botSettingsOpen) {
           const allTabs = [
-            { id: 'account', label: 'Account', icon: 'user' },
-            { id: 'appearance', label: 'Appearance', icon: 'palette' },
             { id: 'behavior', label: 'Behavior', icon: 'sliders-horizontal' },
-            { id: 'notifications', label: 'Notifications', icon: 'bell' },
             { id: 'customize', label: 'Customize', icon: 'sparkles' },
             { id: 'connect_apps', label: 'Connect Apps', icon: 'blocks' },
             { id: 'skills', label: 'Skills', icon: 'wand-2' },
             { id: 'automation', label: 'Automation', icon: 'zap' },
-            { id: 'bots', label: 'Spici AI', icon: 'sparkles' },
-            { id: 'billing', label: 'Plans & Billing', icon: 'credit-card' },
+            { id: 'bots', label: 'Agent', icon: 'sparkles' },
             { id: 'data_controls', label: 'Data Controls', icon: 'shield-check' }
           ];
           const sq = (state.botSettingsSearch || '').trim().toLowerCase();
           const filteredTabs = sq ? allTabs.filter((t) => t.label.toLowerCase().includes(sq)) : allTabs;
-          const activeTab = allTabs.some((t) => t.id === state.botSettingsTab) ? state.botSettingsTab : 'account';
+          const activeTab = allTabs.some((t) => t.id === state.botSettingsTab) ? state.botSettingsTab : 'behavior';
 
           let bodyHtml = '';
           if (activeTab === 'account') {
@@ -6067,16 +6084,24 @@
         const composerHTML = `
           <div class="w-full space-y-2">
             <div id="bot-composer-extras" class="space-y-2">${composerExtrasHTML}</div>
-            <form id="bot-chat-form" autocomplete="off" class="grok-pill-composer flex flex-nowrap items-center gap-1.5 rounded-full px-3 py-1.5 sm:px-3.5 sm:py-2">
-              <input id="bot-media-input" type="file" accept="image/*,video/*" class="hidden" />
-              <button type="button" id="bot-upload-media-btn" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900" title="Attach image or video">
-                <i data-lucide="plus" class="h-4 w-4"></i>
+            <div class="flex justify-start mb-2">
+              <button type="button" id="bot-composer-upgrade-btn" class="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 transition hover:bg-amber-100" title="Upgrade Plan">
+                <i data-lucide="sparkles" class="h-3 w-3 text-amber-600"></i>
+                <span>Upgrade Plan</span>
               </button>
-              <input id="bot-prompt-input" type="text" autocomplete="off" aria-autocomplete="none" autocorrect="off" value="${esc(botPromptDraft)}" placeholder="Ask Spici AI anything..." class="min-w-0 flex-1 bg-transparent px-1.5 py-1.5 text-base text-slate-900 placeholder-slate-400 focus:outline-none" />
-              <button type="submit" id="bot-send-btn" class="grok-send-btn ${pendingBotMedia ? 'inline-flex' : 'hidden'} h-8 w-8 shrink-0 items-center justify-center rounded-full transition" title="Send">
-                <i data-lucide="arrow-up" class="h-4 w-4"></i>
-              </button>
-            </form>
+            </div>
+            <div id="bot-composer-row" class="flex items-center gap-2.5 w-full">
+              <form id="bot-chat-form" autocomplete="off" class="grok-pill-composer flex-1 min-w-0 flex flex-nowrap items-center gap-1.5 rounded-full px-3 py-1.5 sm:px-3.5 sm:py-2">
+                <input id="bot-media-input" type="file" accept="image/*,video/*" class="hidden" />
+                <button type="button" id="bot-upload-media-btn" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900" title="Attach image or video">
+                  <i data-lucide="plus" class="h-4 w-4"></i>
+                </button>
+                <input id="bot-prompt-input" type="text" autocomplete="off" aria-autocomplete="none" autocorrect="off" value="${esc(botPromptDraft)}" placeholder="Ask Spici AI anything..." class="min-w-0 flex-1 bg-transparent px-1.5 py-1.5 text-base text-slate-900 placeholder-slate-400 focus:outline-none" />
+                <button type="submit" id="bot-send-btn" class="grok-send-btn ${pendingBotMedia ? 'inline-flex' : 'hidden'} h-8 w-8 shrink-0 items-center justify-center rounded-full transition" title="Send">
+                  <i data-lucide="arrow-up" class="h-4 w-4"></i>
+                </button>
+              </form>
+            </div>
           </div>
         `;
 
@@ -6390,9 +6415,6 @@
                     ${me ? renderAvatarHTML(me, 'h-7 w-7 text-[10px]') : `<span class="flex h-7 w-7 items-center justify-center rounded-full bg-slate-900 text-[10px] font-bold text-white">S</span>`}
                     <span class="truncate text-xs font-semibold text-slate-800">${me ? esc(me.name) : 'Guest'}</span>
                   </button>
-                  <button type="button" id="bot-app-switcher-btn" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100" title="Switch Spici Tabs (Feed, Search, Reels, Profile)">
-                    <i data-lucide="layout-grid" class="h-4 w-4"></i>
-                  </button>
                 </div>
               </div>
             </aside>
@@ -6411,10 +6433,6 @@
                   <span class="text-sm sm:text-base font-extrabold tracking-tight text-slate-900">Spici <span class="text-sky-600">AI</span></span>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0 z-10">
-                  <button type="button" id="bot-composer-upgrade-btn" class="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 transition hover:bg-amber-100" title="Upgrade Plan">
-                    <i data-lucide="sparkles" class="h-3 w-3 text-amber-600"></i>
-                    <span class="hidden sm:inline">Upgrade</span>
-                  </button>
                   <button type="button" id="bot-temp-toggle-btn" class="${!isFresh || (botPromptDraft || '').trim().length > 0 || pendingBotMedia ? 'hidden' : 'inline-flex'} h-8 w-8 items-center justify-center rounded-full border transition ${state.botTempMode ? 'border-slate-900 bg-slate-900 text-white shadow-sm' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'}" title="Incognito" aria-label="Incognito">
                     <svg viewBox="0 0 24 24" class="h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <path d="M3 11h18"/>
@@ -7217,9 +7235,6 @@
             <div class="${showChatOnMobile ? 'hidden lg:flex' : 'flex'} w-full shrink-0 flex-col border-r border-white/10">
               <div class="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
                 <div class="flex items-center gap-2 min-w-0">
-                  <button type="button" data-app-tab="feed" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-[#05070E] text-slate-200 hover:border-cyan-400" title="Back to Home">
-                    <i data-lucide="arrow-left" class="h-4 w-4"></i>
-                  </button>
                   <div class="min-w-0">
                     <h2 class="font-display truncate text-base font-bold text-white">Messages</h2>
                     <p class="truncate text-[11px] text-slate-400">@${esc(me.username)}</p>
@@ -11073,7 +11088,12 @@
         });
 
         const floatingBanner = document.getElementById('app-download-banner');
-        if (floatingBanner) floatingBanner.classList.add('hidden');
+        if (floatingBanner) {
+          let dismissed = false;
+          try { dismissed = sessionStorage.getItem('spici_banner_dismissed') === '1'; } catch {}
+          const shouldShow = Boolean(getCurrentUser()) && !isSpiciInstalled() && !dismissed;
+          floatingBanner.classList.toggle('hidden', !shouldShow);
+        }
       }
 
       function openInstallAppModal() {
@@ -12140,29 +12160,12 @@
         const name = document.getElementById('reg-name').value.trim();
         const username = document.getElementById('reg-username').value.trim().replace(/^@/, '').replace(/[^a-zA-Z0-9_]/g, '');
         const email = document.getElementById('reg-email').value.trim().toLowerCase();
-        const phoneEl = document.getElementById('reg-phone');
-        const codeEl = document.getElementById('reg-country-code');
-        const countryCode = codeEl ? codeEl.value.trim() : '+91';
-        const rawPhone = phoneEl ? phoneEl.value.trim() : '';
-        const phone = rawPhone ? (rawPhone.startsWith('+') ? rawPhone : `${countryCode} ${rawPhone}`) : '';
-        const country = (document.getElementById('reg-country') && document.getElementById('reg-country').value || 'India').trim() || 'India';
-        const city = (document.getElementById('reg-city') && document.getElementById('reg-city').value || '').trim();
         const password = document.getElementById('reg-password').value;
         const err = document.getElementById('register-error');
         const submitBtn = document.getElementById('register-submit-btn');
 
         if (username.length < 3) {
           err.textContent = 'Username must be at least 3 letters/numbers (underscores allowed).';
-          err.classList.remove('hidden');
-          return;
-        }
-        if (rawPhone.replace(/\D+/g, '').length < 10) {
-          err.textContent = 'Please enter a valid 10+ digit mobile number.';
-          err.classList.remove('hidden');
-          return;
-        }
-        if (!city) {
-          err.textContent = 'Please enter your city.';
           err.classList.remove('hidden');
           return;
         }
@@ -12182,19 +12185,28 @@
               name,
               username,
               email,
-              phone,
+              phone: '',
               gender: '',
-              country,
-              city,
+              country: 'India',
+              city: '',
               education: '',
               password,
               focus: 'Both',
               bio: '',
-              avatarUrl: regPhotoPicker ? regPhotoPicker.getPhoto() : '',
+              avatarUrl: '',
               ref: (() => { try { return localStorage.getItem('spici_ref') || ''; } catch { return ''; } })()
             }
           });
           pendingRegistration = { email, username, name };
+          try {
+            localStorage.setItem('spici_pending_otp', JSON.stringify({
+              step: 'verify_otp',
+              email,
+              name,
+              username,
+              sentAt: Date.now()
+            }));
+          } catch {}
           document.getElementById('register-form').classList.add('hidden');
           const otpErr = document.getElementById('verify-otp-error');
           if (otpErr) otpErr.classList.add('hidden');
@@ -12234,6 +12246,7 @@
           });
           applyServerSnapshot(data.state, data.user);
           pendingRegistration = null;
+          try { localStorage.removeItem('spici_pending_otp'); } catch {}
           if (regPhotoPicker) regPhotoPicker.reset();
           const regForm = document.getElementById('register-form');
           if (regForm) regForm.reset();
@@ -12277,9 +12290,36 @@
       });
 
       on('back-to-register-btn', 'click', () => {
+        try { localStorage.removeItem('spici_pending_otp'); } catch {}
+        pendingRegistration = null;
         document.getElementById('verify-email-step').classList.add('hidden');
         document.getElementById('register-form').classList.remove('hidden');
       });
+
+      // Restore pending OTP verification across Android Chrome reloads (valid 10 min)
+      try {
+        const rawOtp = localStorage.getItem('spici_pending_otp');
+        if (rawOtp) {
+          const parsedOtp = JSON.parse(rawOtp);
+          if (parsedOtp && parsedOtp.email && parsedOtp.sentAt && (Date.now() - parsedOtp.sentAt < 10 * 60 * 1000)) {
+            pendingRegistration = {
+              email: parsedOtp.email,
+              username: parsedOtp.username || '',
+              name: parsedOtp.name || ''
+            };
+            const tabReg = document.getElementById('auth-tab-register');
+            if (tabReg) tabReg.click();
+            const regFormEl = document.getElementById('register-form');
+            if (regFormEl) regFormEl.classList.add('hidden');
+            const hintEl = document.getElementById('verify-email-hint');
+            if (hintEl) hintEl.textContent = `Enter the 6-digit OTP sent to ${parsedOtp.email}`;
+            const verifyStepEl = document.getElementById('verify-email-step');
+            if (verifyStepEl) verifyStepEl.classList.remove('hidden');
+          } else {
+            localStorage.removeItem('spici_pending_otp');
+          }
+        }
+      } catch {}
 
       // Q15 Queries form + Q16 Search
       on('query-form', 'submit', async (e) => {

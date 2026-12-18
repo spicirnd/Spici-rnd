@@ -50,7 +50,7 @@
   <link rel="stylesheet" href="/spici.css?v=fix21" />
 </head>
 <body id="app-body" data-page="home" class="canvas-bg min-h-screen text-slate-900 antialiased selection:bg-amber-200/40 selection:text-slate-900">
-  <header id="site-main-header" class="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-xl">
+  <header id="site-main-header" class="hidden sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-xl">
     <div class="spici-fluid-shell flex items-center justify-between gap-2 px-3 py-2.5 sm:px-5 lg:px-8 xl:px-10">
       <a href="spici-merged.html" id="brand-home-btn" class="group flex items-center gap-2.5 text-left shrink-0">
         <!-- Mobile Compact Monogram (36px) -->
@@ -96,7 +96,7 @@
         </div>
       </a>
       <div class="flex shrink-0 items-center gap-2">
-        <button type="button" id="spici-theme-toggle" aria-label="Toggle theme" title="Toggle Dark / Light theme" class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[var(--border)] bg-[var(--surface)] text-sm font-medium text-[var(--text)] transition hover:opacity-90">
+        <button type="button" id="spici-theme-toggle" aria-label="Toggle theme" title="Toggle Dark / Light theme" class="hidden inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[var(--border)] bg-[var(--surface)] text-sm font-medium text-[var(--text)] transition hover:opacity-90">
           <span id="spici-theme-toggle-icon" aria-hidden="true">☀️</span>
         </button>
         <button type="button" id="header-user-btn" class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-bold shadow-sm transition hover:opacity-90 sm:text-[13px]">
@@ -108,20 +108,8 @@
   </header>
   <main id="website-shell" class="hidden spici-fluid-shell px-3 pb-16 pt-4 sm:px-5 lg:px-8 xl:px-10 lg:pt-6">
     <!-- SIGN IN / REGISTER (Real-Time Email OTP Ready + Strong Password + Photo + Optional Phone) -->
-    <section id="page-signin" class="web-page fade-in">
-      <div class="mx-auto w-full max-w-xl space-y-3">
-        <!-- Slim Persistent Install Banner (Top of Login) -->
-        <div class="spici-install-banner flex flex-nowrap items-center justify-between gap-2 rounded-2xl border border-slate-200 dark:border-white/15 bg-white/95 dark:bg-[#14171f] px-3.5 py-2.5 shadow-sm">
-          <div class="flex items-center gap-2.5 min-w-0 flex-1">
-            <img src="/spici-icon-192.png?v=white2" alt="Spici" class="h-7 w-7 shrink-0 rounded-lg border border-slate-200 bg-white" />
-            <div class="min-w-0 flex-1">
-              <p class="truncate text-xs font-bold text-slate-900 dark:text-white">Install Spici App for a better experience</p>
-              <p class="spici-install-sub truncate text-[10.5px] text-slate-500 dark:text-slate-400">Fast full-screen Home Feed &amp; Q&amp;A</p>
-            </div>
-          </div>
-          <button type="button" class="spici-install-trigger shrink-0 rounded-full bg-slate-900 dark:bg-white px-3.5 py-1 text-[11px] font-bold text-white dark:text-slate-950 hover:opacity-90 transition">Install</button>
-        </div>
-
+    <section id="page-signin" class="web-page fade-in" style="min-height: 100dvh; max-height: 100dvh; display: flex; align-items: center; justify-content: center; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; padding: 16px 0 48px;">
+      <div class="mx-auto w-full max-w-xl">
         <div class="surface rounded-2xl p-6">
           <div id="signin-active-card" class="hidden space-y-4 text-center py-4">
             <div id="signin-active-avatar" class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-[#F5B041] to-[#22D3EE] text-xl font-bold text-slate-950"></div>
@@ -224,76 +212,10 @@
 
             <form id="register-form" class="hidden space-y-3">
               <input id="reg-honeypot" type="text" tabindex="-1" autocomplete="off" class="hidden" aria-hidden="true" />
-              <input id="reg-photo-input" type="file" accept="image/*" class="hidden" />
-              <input id="reg-camera-fallback-input" type="file" accept="image/*" capture="user" class="hidden" />
-
-              <!-- 1. Profile Picture (Click to reveal 4 options) -->
-              <div class="rounded-2xl border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                <button type="button" id="reg-photo-trigger" aria-expanded="false" class="flex w-full items-center gap-3 text-left">
-                  <div id="reg-photo-preview" class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-dashed border-slate-300 bg-white text-slate-500">
-                    <i data-lucide="camera" class="h-5 w-5"></i>
-                  </div>
-                  <div class="flex-1 min-w-0">
-                    <span class="block text-xs font-bold text-slate-900">Add a Profile Photo</span>
-                    <span class="block text-[11px] text-slate-500">Tap to choose: Browse Illustrations, Upload, Google Photos, or Take a Picture</span>
-                  </div>
-                  <span class="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700">Choose</span>
-                </button>
-
-                <!-- Hidden until user clicks "Add a Profile Photo" -->
-                <div id="reg-photo-menu" class="hidden border-t border-slate-200 pt-2.5 space-y-2.5">
-                  <div class="grid grid-cols-2 gap-2">
-                    <button type="button" id="opt-browse-illustrations" class="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-xs font-semibold text-slate-800 transition hover:border-sky-400">
-                      <i data-lucide="sparkles" class="h-3.5 w-3.5 text-amber-600 shrink-0"></i><span>Browse Illustrations</span>
-                    </button>
-                    <button type="button" id="opt-upload-device" class="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-xs font-semibold text-slate-800 transition hover:border-sky-400">
-                      <i data-lucide="upload" class="h-3.5 w-3.5 text-sky-600 shrink-0"></i><span>Upload from Device</span>
-                    </button>
-                    <button type="button" id="opt-google-photos" class="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-xs font-semibold text-slate-800 transition hover:border-sky-400">
-                      <i data-lucide="image" class="h-3.5 w-3.5 text-emerald-600 shrink-0"></i><span>Google Photos</span>
-                    </button>
-                    <button type="button" id="opt-take-picture" class="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-xs font-semibold text-slate-800 transition hover:border-sky-400">
-                      <i data-lucide="camera" class="h-3.5 w-3.5 text-violet-600 shrink-0"></i><span>Take a Picture</span>
-                    </button>
-                  </div>
-
-                  <!-- Sub-panel A: Browse Illustrations (10 Spirituality & Science Logos) -->
-                  <div id="reg-illustrations-drawer" class="hidden rounded-xl border border-slate-200 bg-white p-2.5 space-y-2">
-                    <div class="flex items-center justify-between text-[11px]">
-                      <span class="font-semibold text-slate-700">Deep Space &amp; Cosmos Illustrations (Top 10):</span>
-                      <button type="button" id="reg-avatar-clear-btn" class="hidden font-semibold text-sky-600 hover:underline">Clear</button>
-                    </div>
-                    <div id="reg-avatar-presets" class="grid grid-cols-5 gap-2"></div>
-                  </div>
-
-                  <!-- Sub-panel B: Google Photos -->
-                  <div id="reg-google-photos-box" class="hidden rounded-xl border border-slate-200 bg-white p-2.5 space-y-2 text-xs">
-                    <div class="flex items-center justify-between">
-                      <span class="font-semibold text-slate-800">Google Photos</span>
-                      <a href="https://photos.google.com/" target="_blank" rel="noopener noreferrer" class="font-semibold text-sky-600 hover:underline">Open Google Photos &nearr;</a>
-                    </div>
-                    <div class="flex gap-1.5">
-                      <input id="reg-google-photo-url" type="url" placeholder="Paste Google Photos or image link..." class="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900" />
-                      <button type="button" id="reg-apply-photo-url-btn" class="rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-bold text-white">Use</button>
-                    </div>
-                  </div>
-
-                  <!-- Sub-panel C: Take a Picture (Live Camera Capture) -->
-                  <div id="reg-camera-box" class="hidden rounded-xl border border-slate-200 bg-white p-2.5 space-y-2 text-xs">
-                    <video id="reg-camera-video" autoplay playsinline class="w-full max-h-44 rounded-lg bg-slate-900 object-cover"></video>
-                    <canvas id="reg-camera-canvas" class="hidden"></canvas>
-                    <div class="flex gap-2 justify-end">
-                      <button type="button" id="reg-camera-cancel-btn" class="rounded-lg border border-slate-300 px-3 py-1 text-[11px] font-semibold text-slate-700">Cancel</button>
-                      <button type="button" id="reg-camera-capture-btn" class="rounded-lg bg-slate-900 px-3 py-1 text-[11px] font-bold text-white">Capture Photo</button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- 2. Full Name -->
+              <!-- 1. Full Name -->
               <input id="reg-name" type="text" required autocomplete="name" placeholder="Full Name *" class="w-full rounded-xl border border-white/10 bg-[#060913] px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
 
-              <!-- 3. Username (+ Smart Suggestions) -->
+              <!-- 2. Username (+ Smart Suggestions) -->
               <div class="space-y-1.5">
                 <input id="reg-username" type="text" required minlength="3" autocomplete="username" placeholder="Username *" class="w-full rounded-xl border border-white/10 bg-[#060913] px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
                 <div id="reg-username-suggestions-wrap" class="hidden space-y-1">
@@ -302,45 +224,10 @@
                 </div>
               </div>
 
-              <!-- 4. Email ID -->
+              <!-- 3. Email ID -->
               <input id="reg-email" type="email" required autocomplete="email" placeholder="Email ID *" class="w-full rounded-xl border border-white/10 bg-[#060913] px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
 
-              <!-- 5. Mobile Number (+91 India Default + Real Colored Flags & Dial Codes) -->
-              <div class="flex gap-1.5 min-w-0 items-center">
-                <div id="reg-dial-picker" class="relative shrink-0">
-                  <button type="button" id="reg-dial-picker-btn" aria-haspopup="listbox" aria-expanded="false" class="inline-flex h-[38px] max-w-[168px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-900 hover:border-sky-400 focus:border-sky-500 focus:outline-none">
-                    <span id="reg-dial-flag" class="inline-flex items-center justify-center shrink-0" aria-hidden="true"></span>
-                    <span id="reg-dial-label" class="truncate">India (+91)</span>
-                    <span class="text-[10px] text-slate-400 shrink-0">&#9662;</span>
-                  </button>
-                  <select id="reg-country-code" aria-label="Country code" class="hidden">
-                    <option value="+91" data-iso="IN" selected>India (+91)</option>
-                  </select>
-                </div>
-                <input id="reg-phone" type="tel" required autocomplete="tel" placeholder="Mobile number *" class="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#060913] px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
-              </div>
-
-              <!-- 9. Country / Region (Label left, All Countries with Flags, India default) -->
-              <div class="space-y-1">
-                <label for="reg-country-picker-btn" class="block text-left text-[11px] font-medium text-slate-500 pl-0.5">Select your Country or Region</label>
-                <div id="reg-country-picker" class="relative">
-                  <button type="button" id="reg-country-picker-btn" aria-haspopup="listbox" aria-expanded="false" class="flex w-full h-[38px] items-center justify-between gap-2 rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 hover:border-sky-400 focus:border-sky-500 focus:outline-none">
-                    <span class="flex items-center gap-2.5 min-w-0">
-                      <span id="reg-country-flag" class="inline-flex items-center justify-center shrink-0" aria-hidden="true"></span>
-                      <span id="reg-country-label" class="truncate">India</span>
-                    </span>
-                    <span class="text-xs text-slate-400 shrink-0">&#9662;</span>
-                  </button>
-                  <select id="reg-country" required class="hidden">
-                    <option value="India" selected>India</option>
-                  </select>
-                </div>
-              </div>
-
-              <!-- 10. City -->
-              <input id="reg-city" type="text" required placeholder="City (Address) *" class="w-full rounded-xl border border-white/10 bg-[#060913] px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
-
-              <!-- 11. Create a strong password (8+ characters) -->
+              <!-- 4. Password (8+ characters) -->
               <div class="space-y-1">
                 <div class="relative">
                   <input id="reg-password" type="password" required minlength="8" autocomplete="new-password" placeholder="Create a strong password (8+ characters)" class="w-full rounded-xl border border-white/10 bg-[#060913] py-2 pl-3.5 pr-16 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
@@ -392,6 +279,10 @@
         </div>
       </div>
     </section>
+          </div>
+        </div>
+      </div>
+    </section>
     <!-- Footer: Minimal -->
     <footer class="mt-8 pt-4 text-center text-[11px] text-slate-500 space-y-2.5">
       <div class="flex flex-wrap items-center justify-center gap-2">
@@ -438,7 +329,7 @@
               </button>
               <button type="button" data-app-tab="feed" class="app-nav-btn flex w-full items-center justify-center xl:justify-start gap-3.5 rounded-full px-3 py-2.5 text-[15px] font-semibold text-[#0F1419] transition hover:bg-[#EFF3F4]"><i data-lucide="home" class="h-6 w-6 shrink-0"></i> <span class="hidden xl:inline">Home</span></button>
               <button type="button" data-app-tab="search" class="app-nav-btn flex w-full items-center justify-center xl:justify-start gap-3.5 rounded-full px-3 py-2.5 text-[15px] font-semibold text-[#0F1419] transition hover:bg-[#EFF3F4]"><i data-lucide="search" class="h-6 w-6 shrink-0"></i> <span class="hidden xl:inline">Search</span></button>
-              <button type="button" data-app-tab="bot" class="app-nav-btn flex w-full items-center justify-center xl:justify-start gap-3.5 rounded-full px-3 py-2.5 text-[15px] font-semibold text-[#0F1419] transition hover:bg-[#EFF3F4]"><svg viewBox="0 0 64 64" class="h-6 w-6 shrink-0 rounded-md border border-[#EFF3F4] bg-white" aria-hidden="true"><defs><linearGradient id="spiciNavBotL" x1="0" y1="1" x2="1" y2="0"><stop offset="0%" stop-color="#d97706"/><stop offset="52%" stop-color="#0284c7"/><stop offset="100%" stop-color="#7c3aed"/></linearGradient></defs><rect width="64" height="64" rx="14" fill="#ffffff"/><text x="10" y="45" font-family="Georgia, serif" font-weight="800" font-size="35" fill="#0f172a">S</text><line x1="33" y1="50" x2="49" y2="14" stroke="url(#spiciNavBotL)" stroke-width="4.8" stroke-linecap="round"/><circle cx="52" cy="46" r="4.2" fill="#0f172a"/></svg> <span class="hidden xl:inline">Spici AI</span></button>
+              <button type="button" data-app-tab="bot" aria-label="Agent" title="Agent" class="app-nav-btn flex w-full items-center justify-center xl:justify-start gap-3.5 rounded-full px-3 py-2.5 text-[15px] font-semibold text-[#0F1419] transition hover:bg-[#EFF3F4]"><svg viewBox="0 0 64 64" class="h-6 w-6 shrink-0 rounded-md border border-[#EFF3F4] bg-white" aria-hidden="true"><defs><linearGradient id="spiciNavBotL" x1="0" y1="1" x2="1" y2="0"><stop offset="0%" stop-color="#d97706"/><stop offset="52%" stop-color="#0284c7"/><stop offset="100%" stop-color="#7c3aed"/></linearGradient></defs><rect width="64" height="64" rx="14" fill="#ffffff"/><text x="10" y="45" font-family="Georgia, serif" font-weight="800" font-size="35" fill="#0f172a">S</text><line x1="33" y1="50" x2="49" y2="14" stroke="url(#spiciNavBotL)" stroke-width="4.8" stroke-linecap="round"/><circle cx="52" cy="46" r="4.2" fill="#0f172a"/></svg> <span class="hidden xl:inline">Agent</span></button>
               <button type="button" data-app-tab="notifications" class="app-nav-btn relative flex w-full items-center justify-center xl:justify-start gap-3.5 rounded-full px-3 py-2.5 text-[15px] font-semibold text-[#0F1419] transition hover:bg-[#EFF3F4]"><i data-lucide="bell" class="h-6 w-6 shrink-0"></i> <span class="hidden xl:inline">Notifications</span><span class="notif-unread-dot hidden h-2 w-2 rounded-full bg-[#1D9BF0]"></span></button>
               <button type="button" data-app-tab="messages" class="app-nav-btn relative flex w-full items-center justify-center xl:justify-start gap-3.5 rounded-full px-3 py-2.5 text-[15px] font-semibold text-[#0F1419] transition hover:bg-[#EFF3F4]"><i data-lucide="mail" class="h-6 w-6 shrink-0"></i> <span class="hidden xl:inline">Messages</span><span class="messages-unread-badge hidden rounded-full bg-[#1D9BF0] px-1.5 py-0.5 text-[10px] font-bold text-white">0</span></button>
               <button type="button" data-app-tab="dashboard" class="app-nav-btn flex w-full items-center justify-center xl:justify-start gap-3.5 rounded-full px-3 py-2.5 text-[15px] font-semibold text-[#0F1419] transition hover:bg-[#EFF3F4]"><i data-lucide="user" class="h-6 w-6 shrink-0"></i> <span class="hidden xl:inline">Profile</span></button>
@@ -494,20 +385,16 @@
             <!-- X-style For You / Following Split Tabs: Spirituality (Left) | Science (Right) -->
             <div>
               <div class="grid grid-cols-2 border-b border-[#EFF3F4]">
-                <button type="button" data-switch-realm="Spirituality" class="realm-pill relative flex h-[44px] items-center justify-center text-[15px] font-bold transition">
+                <button type="button" data-switch-realm="Spirituality" class="realm-pill relative flex h-[44px] items-center justify-center gap-[5px] text-[15px] font-bold transition">
                   <span>Spirituality</span>
+                  <svg class="realm-chevron hidden h-3 w-3 text-[#F59E0B] transition-opacity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
                   <span class="realm-underline hidden absolute bottom-0 h-[3px] w-16 rounded-full bg-[#1D9BF0]"></span>
                 </button>
-                <button type="button" data-switch-realm="Science" class="realm-pill relative flex h-[44px] items-center justify-center text-[15px] font-bold transition">
+                <button type="button" data-switch-realm="Science" class="realm-pill relative flex h-[44px] items-center justify-center gap-[5px] text-[15px] font-bold transition">
                   <span>Science</span>
+                  <svg class="realm-chevron hidden h-3 w-3 text-[#1D9BF0] transition-opacity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
                   <span class="realm-underline hidden absolute bottom-0 h-[3px] w-16 rounded-full bg-[#1D9BF0]"></span>
                 </button>
-              </div>
-              <div id="feed-status-row" class="no-scrollbar flex items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-[#EFF3F4] px-3 py-2 text-[13px] text-[#536471]">
-                <span id="feed-live-date-title" class="shrink-0 font-semibold text-[#0F1419]">Live • --</span>
-                <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#EFF3F4] px-2.5 py-0.5 text-[12px] font-medium text-[#0F1419]"><span class="h-1.5 w-1.5 rounded-full bg-[#16A34A]"></span><span id="feed-presence-count">1</span> online</span>
-                <span id="feed-reset-countdown" class="shrink-0 rounded-full bg-[#EFF3F4] px-2.5 py-0.5 text-[12px] font-medium text-[#536471]">⏳ --h --m</span>
-                <span id="feed-post-count" class="shrink-0 rounded-full bg-[#EFF3F4] px-2.5 py-0.5 text-[12px] font-medium text-[#536471]">0 today</span>
               </div>
             </div>
 
@@ -522,18 +409,7 @@
                 <input id="app-search-input" type="text" autocomplete="off" aria-autocomplete="none" placeholder="Search people, Q&amp;A, or #tags..." class="w-full rounded-full border border-[#EFF3F4] bg-[#EFF3F4] py-2.5 pl-10 pr-4 text-sm text-[#0F1419] placeholder-slate-500 focus:border-cyan-400 focus:outline-none dark:border-white/10 dark:bg-[#05070E] dark:text-white" />
               </div>
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap w-full" style="-webkit-overflow-scrolling: touch; touch-action: pan-x;">
-                  <button type="button" data-search-tag="" class="shrink-0 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-semibold text-slate-200">All</button>
-                  <button type="button" data-search-tag="spirituality" class="shrink-0 rounded-full border border-amber-400/25 bg-amber-400/10 px-2.5 py-0.5 text-[11px] text-amber-200">#spirituality</button>
-                  <button type="button" data-search-tag="meditation" class="shrink-0 rounded-full border border-amber-400/25 bg-amber-400/10 px-2.5 py-0.5 text-[11px] text-amber-200">#meditation</button>
-                  <button type="button" data-search-tag="philosophy" class="shrink-0 rounded-full border border-amber-400/25 bg-amber-400/10 px-2.5 py-0.5 text-[11px] text-amber-200">#philosophy</button>
-                  <button type="button" data-search-tag="consciousness" class="shrink-0 rounded-full border border-amber-400/25 bg-amber-400/10 px-2.5 py-0.5 text-[11px] text-amber-200">#consciousness</button>
-                  <button type="button" data-search-tag="science" class="shrink-0 rounded-full border border-cyan-400/25 bg-cyan-400/10 px-2.5 py-0.5 text-[11px] text-cyan-200">#science</button>
-                  <button type="button" data-search-tag="neuroscience" class="shrink-0 rounded-full border border-cyan-400/25 bg-cyan-400/10 px-2.5 py-0.5 text-[11px] text-cyan-200">#neuroscience</button>
-                  <button type="button" data-search-tag="physics" class="shrink-0 rounded-full border border-cyan-400/25 bg-cyan-400/10 px-2.5 py-0.5 text-[11px] text-cyan-200">#physics</button>
-                  <button type="button" data-search-tag="cosmos" class="shrink-0 rounded-full border border-cyan-400/25 bg-cyan-400/10 px-2.5 py-0.5 text-[11px] text-cyan-200">#cosmos</button>
-                  <button type="button" data-search-tag="habits" class="shrink-0 rounded-full border border-cyan-400/25 bg-cyan-400/10 px-2.5 py-0.5 text-[11px] text-cyan-200">#habits</button>
-                </div>
+                <div id="search-hashtags-strip" class="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap w-full" style="scroll-behavior: smooth; -webkit-overflow-scrolling: touch; touch-action: pan-x; scrollbar-width: none;"></div>
                 <span id="search-results-count" class="text-[11px] text-slate-400"></span>
               </div>
             </div>
@@ -613,7 +489,7 @@
     <div class="grid h-[52px] w-full grid-cols-5 items-center">
       <button type="button" data-app-tab="feed" aria-label="Home" class="app-nav-btn flex h-full items-center justify-center text-[#536471]"><i data-lucide="home" class="h-6 w-6"></i></button>
       <button type="button" data-app-tab="search" aria-label="Search" class="app-nav-btn flex h-full items-center justify-center text-[#536471]"><i data-lucide="search" class="h-6 w-6"></i></button>
-      <button type="button" data-app-tab="bot" aria-label="Spici AI" class="app-nav-btn flex h-full items-center justify-center text-[#536471]"><svg viewBox="0 0 64 64" class="h-6 w-6 rounded-md border border-[#EFF3F4] bg-white" aria-hidden="true"><defs><linearGradient id="spiciNavBotM" x1="0" y1="1" x2="1" y2="0"><stop offset="0%" stop-color="#d97706"/><stop offset="52%" stop-color="#0284c7"/><stop offset="100%" stop-color="#7c3aed"/></linearGradient></defs><rect width="64" height="64" rx="14" fill="#ffffff"/><text x="10" y="45" font-family="Georgia, serif" font-weight="800" font-size="35" fill="#0f172a">S</text><line x1="33" y1="50" x2="49" y2="14" stroke="url(#spiciNavBotM)" stroke-width="4.8" stroke-linecap="round"/><circle cx="52" cy="46" r="4.2" fill="#0f172a"/></svg></button>
+      <button type="button" data-app-tab="bot" aria-label="Agent" title="Agent" class="app-nav-btn flex h-full items-center justify-center text-[#536471]"><svg viewBox="0 0 64 64" class="h-6 w-6 rounded-md border border-[#EFF3F4] bg-white" aria-hidden="true"><defs><linearGradient id="spiciNavBotM" x1="0" y1="1" x2="1" y2="0"><stop offset="0%" stop-color="#d97706"/><stop offset="52%" stop-color="#0284c7"/><stop offset="100%" stop-color="#7c3aed"/></linearGradient></defs><rect width="64" height="64" rx="14" fill="#ffffff"/><text x="10" y="45" font-family="Georgia, serif" font-weight="800" font-size="35" fill="#0f172a">S</text><line x1="33" y1="50" x2="49" y2="14" stroke="url(#spiciNavBotM)" stroke-width="4.8" stroke-linecap="round"/><circle cx="52" cy="46" r="4.2" fill="#0f172a"/></svg></button>
       <button type="button" data-app-tab="notifications" aria-label="Notifications" class="app-nav-btn relative flex h-full items-center justify-center text-[#536471]"><i data-lucide="bell" class="h-6 w-6"></i><span class="notif-unread-dot hidden absolute right-4 top-2.5 h-2 w-2 rounded-full bg-[#1D9BF0]"></span></button>
       <button type="button" data-app-tab="messages" aria-label="Messages" class="app-nav-btn relative flex h-full items-center justify-center text-[#536471]"><i data-lucide="mail" class="h-6 w-6"></i><span class="messages-unread-badge hidden absolute right-3 top-2 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#1D9BF0] px-1 text-[10px] font-bold text-white">0</span></button>
     </div>
@@ -994,20 +870,12 @@
     </div>
   </div>
 
-  <!-- Web App Install Banner Pop-up -->
-  <div id="app-download-banner" class="hidden fixed bottom-20 left-3 right-3 z-40 sm:left-auto sm:right-5 sm:bottom-5 sm:w-[390px] fade-in">
-    <div class="surface flex flex-col gap-2.5 rounded-2xl border border-cyan-400/35 p-3.5 shadow-2xl">
-      <div class="flex items-center gap-3">
-        <img src="/spici-icon-192.png" alt="Spici App" class="h-11 w-11 shrink-0 rounded-2xl shadow-md" />
-        <div class="min-w-0 flex-1">
-          <p id="app-download-banner-title" class="text-xs font-extrabold text-white">Install Spici App for a better experience</p>
-          <p id="app-download-banner-sub" class="text-[11px] leading-snug text-slate-400">Instant Home Feed, Q&amp;A &amp; Spici AI on your home screen.</p>
-        </div>
-      </div>
-      <div class="flex items-center justify-end gap-2">
-        <button type="button" id="app-download-banner-close" class="rounded-full border border-white/15 px-3 py-1.5 text-[11px] font-semibold text-slate-300 hover:text-white whitespace-nowrap">Continue Free</button>
-        <button type="button" id="app-download-banner-btn" class="rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-3.5 py-1.5 text-[11px] font-bold text-slate-950 shadow hover:brightness-110 whitespace-nowrap">Install App</button>
-      </div>
+  <!-- Web App Install Banner Pop-up (Minimal 3-item Post-Login) -->
+  <div id="app-download-banner" class="hidden fixed bottom-20 right-4 z-40 sm:right-5 sm:bottom-5 fade-in">
+    <div class="surface flex items-center gap-2.5 rounded-2xl border border-[var(--border)] px-3 py-2 shadow-xl">
+      <img src="/spici-icon-192.png" alt="Spici App" class="h-8 w-8 shrink-0 rounded-xl shadow-sm" />
+      <button type="button" id="app-download-banner-btn" class="rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-3.5 py-1.5 text-xs font-bold text-slate-950 shadow hover:brightness-110 whitespace-nowrap">Install</button>
+      <button type="button" id="app-download-banner-close" class="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-400 hover:bg-black/10 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white transition" aria-label="Close">&times;</button>
     </div>
   </div>
 
@@ -1038,6 +906,7 @@
   <div id="toast-container" class="pointer-events-none fixed inset-x-0 z-[9999] flex flex-col items-center gap-2 px-4"></div>
 
   <script src="/spici-live-voice.js?v=fix10"></script>
+  <script src="/js/spici-categories.js?v=1"></script>
   <script src="/spici.js?v=fix21"></script>
   <script src="/js/spici-voice.js?v=8" defer></script>
 </body>
