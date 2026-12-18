@@ -195,6 +195,13 @@
       0%, 100% { transform: scale(1); }
       50% { transform: scale(1.14); }
     }
+    .sv-status {
+      font-size: 16px;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      color: rgba(226, 232, 240, 0.9);
+      text-align: center;
+    }
     .sv-transcript-box {
       width: 100%;
       max-height: 185px;
@@ -327,6 +334,7 @@
         <div class="sv-orb-wrap" id="sv-orb-wrap" data-state="listening">
           <div class="sv-orb"></div>
         </div>
+        <div class="sv-status" id="sv-status">Listening...</div>
         <div class="sv-transcript-box" id="sv-transcript-box"></div>
       </div>
 
@@ -372,6 +380,7 @@
     observer.observe(document.body, { childList: true, subtree: true });
 
     const orbWrap = document.getElementById('sv-orb-wrap');
+    const statusEl = document.getElementById('sv-status');
     const transcriptBtn = document.getElementById('sv-transcript-btn');
     const transcriptBox = document.getElementById('sv-transcript-box');
     const muteBtn = document.getElementById('sv-mute-btn');
@@ -519,6 +528,15 @@
 
     function setOrbState(state) {
       orbWrap.setAttribute('data-state', state);
+      if (statusEl) {
+        const labels = {
+          listening: 'Listening...',
+          thinking: 'Thinking...',
+          speaking: 'Speaking...',
+          muted: 'Muted'
+        };
+        statusEl.textContent = labels[state] || 'Listening...';
+      }
     }
 
     function appendTranscript(role, text) {
@@ -962,6 +980,7 @@
         isProcessing = false;
         if (err?.name === 'AbortError' || !isOpen) return;
         console.error('[spici-voice] chat error:', err);
+        appendTranscript('assistant', err?.message || 'Sorry, I could not respond right now. Please try again.');
         setOrbState(isMuted ? 'muted' : 'listening');
         if (!isMuted) startListening();
       }
