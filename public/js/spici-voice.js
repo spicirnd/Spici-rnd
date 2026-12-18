@@ -16,9 +16,10 @@
 
   const CSS = `
     #spici-voice-fab {
-      width: 44px;
-      height: 44px;
+      width: 38px;
+      height: 38px;
       flex-shrink: 0;
+      margin-left: 2px;
       border-radius: 9999px;
       border: 1px solid rgba(255, 255, 255, 0.25);
       background: radial-gradient(circle at 30% 30%, #f59e0b, #8b5cf6 58%, #06b6d4);
@@ -334,13 +335,8 @@
   }
 
   function mountFabInChatForm(fab) {
-    const row = document.getElementById('bot-composer-row');
-    if (row && fab.parentElement !== row) {
-      row.appendChild(fab);
-      return;
-    }
     const form = document.getElementById('bot-chat-form');
-    if (!row && form && fab.parentElement !== form) {
+    if (form && fab.parentElement !== form) {
       form.appendChild(fab);
     }
   }
