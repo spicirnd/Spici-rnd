@@ -59,7 +59,8 @@ router.get('/me', requireAuth, async (req, res) => {
 
 // ── POST /api/billing/orders ────────────────────────────────────────────────
 const createOrderSchema = z.object({
-  planId: z.string().trim().min(1).max(32)
+  planId: z.string().trim().min(1).max(32),
+  billingCycle: z.enum(['monthly', 'annual']).optional().default('monthly')
 });
 
 router.post('/orders', requireAuth, async (req, res) => {

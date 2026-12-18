@@ -34,86 +34,112 @@ const PLANS = [
     badge: 'Free Tier',
     priceInr: 0,
     annualPriceInr: 0,
-    billingLabel: '₹0',
-    annualBillingLabel: '₹0',
+    billingLabel: '₹0 / month',
+    annualBillingLabel: '₹0 / year',
     effectiveMonthlyInr: 0,
     durationDays: 30,
-    description: 'Explore Today\'s Live Feed, @spici AI chats, and standard Voice Mode.',
+    description: 'Explore Today\'s Live Feed, fast AI messages, and Voice Mode.',
     benefits: [
-      'Today\'s Live Feed & Q&A',
-      '15 @spici AI text chats / day',
-      '3 Dual-Analysis deep reports / day',
-      '10 mins / day standard Voice Mode'
+      '25 AI messages / day (Fast model)',
+      '2 document or image uploads / day (up to 5MB)',
+      '5 mins / day Voice Mode (30 mins / month)',
+      'Today\'s Live Feed & Q&A'
     ],
     quotas: {
-      dailyTextChats: 15,
-      dailyDualAnalysis: 3,
-      dailyStandardVoiceMins: 10,
-      monthlyLiveVoiceMins: 0,
-      monthlyImages: 0,
-      textRequestsPerMonth: 450,
-      voiceMinutesPerMonth: 10,
-      documentUploadsPerMonth: 5
+      dailyMessages: 25,
+      dailyFileUploads: 2,
+      maxFileSizeMb: 5,
+      dailyVoiceMins: 5,
+      monthlyVoiceMins: 30,
+      rateLimitPerMin: 6,
+      textRequestsPerMonth: 750,
+      voiceMinutesPerMonth: 30,
+      documentUploadsPerMonth: 60
     }
   },
   {
     id: 'plus',
-    name: 'Spici Plus',
+    name: 'Plus',
     badge: 'Most Popular',
-    priceInr: 99,
-    annualPriceInr: 899,
-    billingLabel: '₹99 / month',
-    annualBillingLabel: '₹899 / year',
-    annualSaveBadge: 'Save 24%',
-    effectiveMonthlyInr: 99,
+    priceInr: 199,
+    annualPriceInr: 1999,
+    billingLabel: '₹199 / month',
+    annualBillingLabel: '₹1,999 / year',
+    annualSaveBadge: '2 months free',
+    effectiveMonthlyInr: 199,
     durationDays: 30,
-    description: 'Daily @spici AI chats, Dual-Analysis reports, Live Voice & AI images.',
+    description: 'Daily Smart Dual-Analysis, PDF & image uploads, and 2 hours of Voice Mode.',
     benefits: [
-      '150 @spici AI chats / day',
-      '20 Dual-Analysis reports / day',
-      '60 mins / month Real-Time Live Voice (Telugu, Hindi, English & Indian languages) + unlimited standard voice',
-      '15 AI images / month',
-      'Saved Voice Transcripts & PDF export',
-      'Spici Plus badge'
+      '200 messages / day + 40 Smart Dual-Analysis / day',
+      '12 PDF & image uploads / day (up to 15MB)',
+      '120 mins / month Voice Mode (Telugu, Hindi, English & Indian languages)',
+      'Saved Chat History, Voice Transcript PDF & Ad-free'
     ],
     quotas: {
-      dailyTextChats: 150,
-      dailyDualAnalysis: 20,
-      dailyStandardVoiceMins: -1,
-      monthlyLiveVoiceMins: 60,
-      monthlyImages: 15,
-      textRequestsPerMonth: 4500,
-      voiceMinutesPerMonth: 60,
-      documentUploadsPerMonth: 30
+      dailyMessages: 200,
+      dailySmartMessages: 40,
+      dailyFileUploads: 12,
+      maxFileSizeMb: 15,
+      monthlyVoiceMins: 120,
+      textRequestsPerMonth: 6000,
+      voiceMinutesPerMonth: 120,
+      documentUploadsPerMonth: 360
     }
   },
   {
     id: 'pro',
-    name: 'Spici Pro',
+    name: 'Pro',
     badge: 'Best Value',
-    priceInr: 249,
-    annualPriceInr: 2199,
-    billingLabel: '₹249 / month',
-    annualBillingLabel: '₹2,199 / year',
-    annualSaveBadge: 'Save 26%',
-    effectiveMonthlyInr: 249,
+    priceInr: 499,
+    annualPriceInr: 4999,
+    billingLabel: '₹499 / month',
+    annualBillingLabel: '₹4,999 / year',
+    annualSaveBadge: '2 months free',
+    effectiveMonthlyInr: 499,
     durationDays: 30,
-    description: 'Unlimited fair-use @spici AI chats & Dual-Analysis with priority Live Voice.',
+    description: 'High-speed priority & smart models, large uploads, and 5 hours of Voice Mode.',
     benefits: [
-      'Unlimited fair-use @spici AI chats & Dual-Analysis',
-      '200 mins / month Real-Time Live Voice (priority speed)',
-      '60 AI images / month',
-      'Full SPICI_Library verse & citation explorer'
+      '500+ priority messages / day (Smart & Dual-Analysis)',
+      '50 large PDF & media uploads / day (up to 50MB)',
+      '300 mins / month Real-Time Voice Mode',
+      'Early access to new features & Founding Pro badge'
     ],
     quotas: {
-      dailyTextChats: -1,
-      dailyDualAnalysis: -1,
-      dailyStandardVoiceMins: -1,
-      monthlyLiveVoiceMins: 200,
-      monthlyImages: 60,
-      textRequestsPerMonth: -1,
-      voiceMinutesPerMonth: 200,
-      documentUploadsPerMonth: -1
+      dailyMessages: 500,
+      dailyFileUploads: 50,
+      maxFileSizeMb: 50,
+      monthlyVoiceMins: 300,
+      textRequestsPerMonth: 15000,
+      voiceMinutesPerMonth: 300,
+      documentUploadsPerMonth: 1500
+    }
+  },
+  {
+    id: 'weekly',
+    name: 'Student Weekly Pass',
+    badge: '7-Day Pass',
+    priceInr: 49,
+    annualPriceInr: 49,
+    billingLabel: '₹49 / 7 days',
+    annualBillingLabel: '₹49 / 7 days',
+    effectiveMonthlyInr: 49,
+    durationDays: 7,
+    description: 'Same Plus benefits valid for 7 days—great for exams/projects via instant BharatPe UPI QR.',
+    benefits: [
+      '200 messages / day + 40 Smart Dual-Analysis / day',
+      '12 PDF & image uploads / day (up to 15MB)',
+      '120 mins Voice Mode (valid 7 days)',
+      'Saved Chat History, Voice Transcript PDF & Ad-free'
+    ],
+    quotas: {
+      dailyMessages: 200,
+      dailySmartMessages: 40,
+      dailyFileUploads: 12,
+      maxFileSizeMb: 15,
+      monthlyVoiceMins: 120,
+      textRequestsPerMonth: 1400,
+      voiceMinutesPerMonth: 120,
+      documentUploadsPerMonth: 84
     }
   }
 ];
@@ -131,8 +157,15 @@ const REFUND_POLICY = {
   ]
 };
 
+const LEGACY_PLAN_ALIASES = {
+  starter: 'plus',
+  annual_intro: 'plus',
+  business_pilot: 'pro'
+};
+
 function getPlanById(planId) {
-  const key = String(planId || 'free').trim().toLowerCase();
+  const raw = String(planId || 'free').trim().toLowerCase();
+  const key = LEGACY_PLAN_ALIASES[raw] || raw;
   return PLAN_MAP.get(key) || PLAN_MAP.get('free');
 }
 
@@ -147,8 +180,17 @@ function getAdminEmails() {
     .filter(Boolean);
 }
 
+function isFounderUser(user) {
+  if (!user) return false;
+  const uname = String(user.username || '').trim().toLowerCase();
+  const email = String(user.email || '').trim().toLowerCase();
+  const role = String(user.role || '').trim().toLowerCase();
+  return uname === 'spici_founder' || email === 'spicirnd@gmail.com' || role === 'admin';
+}
+
 function isAdminUser(user) {
   if (!user) return false;
+  if (isFounderUser(user)) return true;
   const adminEmails = getAdminEmails();
   const userEmail = String(user.email || '').trim().toLowerCase();
   if (adminEmails.length > 0) {
@@ -165,5 +207,6 @@ module.exports = {
   getPlanById,
   listPublicPlans,
   getAdminEmails,
+  isFounderUser,
   isAdminUser
 };

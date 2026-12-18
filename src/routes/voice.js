@@ -1,5 +1,30 @@
 const express = require('express');
 const router = express.Router();
+const { isFounderUser } = require('../config/plans');
+
+const voiceRateMap = new Map();
+const VOICE_RATE_LIMIT = 6;
+const VOICE_RATE_WINDOW_MS = 60 * 1000;
+
+function checkVoiceRateLimit(req, res, next) {
+  if (isFounderUser(req.currentUser)) {
+    return next();
+  }
+  const key = (req.currentUser && req.currentUser.uuid) || req.ip || 'anon';
+  const now = Date.now();
+  const entry = voiceRateMap.get(key);
+  if (!entry || now - entry.windowStart >= VOICE_RATE_WINDOW_MS) {
+    voiceRateMap.set(key, { windowStart: now, count: 1 });
+    return next();
+  }
+  if (entry.count >= VOICE_RATE_LIMIT) {
+    return res.status(429).json({
+      error: 'Rate limit exceeded (max 6 voice requests/minute on Free tier). Please wait a moment.'
+    });
+  }
+  entry.count += 1;
+  return next();
+}
 
 const LANGUAGE_NAMES = {
   auto: 'the same language the user spoke (Telugu, Tenglish, Hindi, Hinglish, English, or any Indian language)',
@@ -60,7 +85,7 @@ function buildCompletionsUrl(rawUrl) {
   return `${base}/v1/chat/completions`;
 }
 
-router.post('/chat', async (req, res) => {
+router.post('/chat', checkVoiceRateLimit, async (req, res) => {
   try {
     const { message, language = 'auto', preferredLanguage = 'auto', history = [] } = req.body || {};
     const userText = String(message || '').trim();
