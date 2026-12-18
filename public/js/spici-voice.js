@@ -371,9 +371,60 @@
     }
 
     function savePreferredLang(lang) {
+      const next = lang || 'auto';
       try {
-        localStorage.setItem(PREFERRED_LANG_KEY, lang || 'auto');
+        localStorage.setItem(PREFERRED_LANG_KEY, next);
       } catch {}
+      const settingsSel = document.getElementById('spici-settings-voice-lang');
+      if (settingsSel && settingsSel.value !== next) {
+        settingsSel.value = next;
+      }
+    }
+
+    function detectLangFromScript(text) {
+      const sample = String(text || '');
+      if (!sample.trim()) return '';
+      if (/[\u0C00-\u0C7F]/.test(sample)) return 'te-IN';
+      if (/[\u0900-\u097F]/.test(sample)) return 'hi-IN';
+      if (/[\u0B80-\u0BFF]/.test(sample)) return 'ta-IN';
+      if (/[\u0C80-\u0CFF]/.test(sample)) return 'kn-IN';
+      if (/[\u0D00-\u0D7F]/.test(sample)) return 'ml-IN';
+      if (/[\u0980-\u09FF]/.test(sample)) return 'bn-IN';
+      if (/[\u0A80-\u0AFF]/.test(sample)) return 'gu-IN';
+      if (/[\u0A00-\u0A7F]/.test(sample)) return 'pa-IN';
+      if (/[\u0B00-\u0B7F]/.test(sample)) return 'or-IN';
+      if (/[\u0600-\u06FF]/.test(sample)) return 'ur-IN';
+      if (/[A-Za-z]/.test(sample)) return 'en-IN';
+      return '';
+    }
+
+    function learnPreferredLangFromTurn(userText, replyText) {
+      const explicitLang = detectExplicitLangRequest(userText);
+      if (explicitLang) {
+        selectedLang = explicitLang;
+        recognitionLang = explicitLang;
+        consecutiveLang = explicitLang;
+        consecutiveCount = 2;
+        moreLangs.value = explicitLang;
+        savePreferredLang(explicitLang);
+        return;
+      }
+      const detectedLang = detectLangFromScript(replyText || userText);
+      if (!detectedLang) return;
+      if (selectedLang === 'auto') {
+        recognitionLang = detectedLang;
+      }
+      if (consecutiveLang === detectedLang) {
+        consecutiveCount += 1;
+      } else {
+        consecutiveLang = detectedLang;
+        consecutiveCount = 1;
+      }
+      if (consecutiveCount >= 2 && selectedLang !== detectedLang && selectedLang === 'auto') {
+        selectedLang = detectedLang;
+        moreLangs.value = detectedLang;
+        savePreferredLang(detectedLang);
+      }
     }
 
     function detectExplicitLangRequest(text) {
@@ -412,6 +463,22 @@
     let silenceDebounceTimer = null;
     let finalBuffer = '';
     let latestInterim = '';
+
+    // Gemini Live WebSocket audio engine state
+    let voiceEngineMode = 'fallback'; // 'live' | 'fallback'
+    let liveSessionGen = 0;
+    let liveWs = null;
+    let liveAudioCtx = null;
+    let liveMicStream = null;
+    let liveMicSource = null;
+    let liveMicProcessor = null;
+    let liveActiveSources = [];
+    let liveNextPlayTime = 0;
+    let livePlaybackCooldownUntil = 0;
+    let liveUserTurnBuffer = '';
+    let liveAiTurnBuffer = '';
+    let liveUserPreviewEl = null;
+    let liveAiPreviewEl = null;
 
     const STOP_WORDS_RE = /^(?:stop|wait|ఆపు|ఆగు|ruko|bas)[.!?\s]*$/i;
 
@@ -979,6 +1046,474 @@
       }
     }
 
+    function updateOrbVolumeGlow(rms) {
+      const orbEl = orbWrap ? orbWrap.querySelector('.sv-orb') : null;
+      if (!orbEl) return;
+      const clamped = Math.min(1, Math.max(0, (rms || 0) * 6));
+      if (clamped > 0.02) {
+        const scale = (1 + clamped * 0.14).toFixed(3);
+        const spread = Math.round(28 + clamped * 44);
+        orbEl.style.transform = `scale(${scale})`;
+        orbEl.style.boxShadow = `0 0 ${spread}px rgba(139, 92, 246, ${(0.45 + clamped * 0.4).toFixed(2)}), 0 0 ${spread + 14}px rgba(6, 182, 212, ${(0.25 + clamped * 0.35).toFixed(2)})`;
+      } else {
+        orbEl.style.transform = '';
+        orbEl.style.boxShadow = '';
+      }
+    }
+
+    function clearLivePlaybackQueue() {
+      for (let i = 0; i < liveActiveSources.length; i++) {
+        try {
+          liveActiveSources[i].onended = null;
+          liveActiveSources[i].stop();
+        } catch {}
+      }
+      liveActiveSources = [];
+      liveNextPlayTime = 0;
+      livePlaybackCooldownUntil = 0;
+      isSpeaking = false;
+      updateOrbVolumeGlow(0);
+    }
+
+    function updateLivePreviewLine(role, text) {
+      const clean = role === 'assistant' ? stripThinkingFromTranscript(text) : String(text || '').trim();
+      if (!clean) return;
+      if (role === 'user') {
+        if (!liveUserPreviewEl) {
+          liveUserPreviewEl = document.createElement('div');
+          liveUserPreviewEl.className = 'sv-t-line user';
+          liveUserPreviewEl.innerHTML = '<strong>You:</strong><span></span>';
+          transcriptBox.appendChild(liveUserPreviewEl);
+        }
+        liveUserPreviewEl.querySelector('span').textContent = clean;
+      } else {
+        if (!liveAiPreviewEl) {
+          liveAiPreviewEl = document.createElement('div');
+          liveAiPreviewEl.className = 'sv-t-line assistant';
+          liveAiPreviewEl.innerHTML = '<strong>Spici:</strong><span></span>';
+          transcriptBox.appendChild(liveAiPreviewEl);
+        }
+        liveAiPreviewEl.querySelector('span').textContent = clean;
+      }
+      requestAnimationFrame(() => {
+        transcriptBox.scrollTop = transcriptBox.scrollHeight;
+      });
+    }
+
+    function flushLiveTranscriptTurns() {
+      const userTxt = String(liveUserTurnBuffer || '').trim();
+      liveUserTurnBuffer = '';
+      if (liveUserPreviewEl) {
+        liveUserPreviewEl.remove();
+        liveUserPreviewEl = null;
+      }
+      if (userTxt) {
+        appendTranscript('user', userTxt);
+      }
+
+      const aiTxt = stripThinkingFromTranscript(liveAiTurnBuffer);
+      liveAiTurnBuffer = '';
+      if (liveAiPreviewEl) {
+        liveAiPreviewEl.remove();
+        liveAiPreviewEl = null;
+      }
+      if (aiTxt) {
+        appendTranscript('assistant', aiTxt);
+      }
+      if (userTxt || aiTxt) {
+        learnPreferredLangFromTurn(userTxt, aiTxt);
+      }
+    }
+
+    function stopLiveMode() {
+      liveSessionGen += 1;
+      flushLiveTranscriptTurns();
+      clearLivePlaybackQueue();
+      updateOrbVolumeGlow(0);
+
+      if (liveMicProcessor) {
+        try {
+          liveMicProcessor.onaudioprocess = null;
+          liveMicProcessor.disconnect();
+        } catch {}
+        liveMicProcessor = null;
+      }
+      if (liveMicSource) {
+        try { liveMicSource.disconnect(); } catch {}
+        liveMicSource = null;
+      }
+      if (liveMicStream) {
+        try {
+          liveMicStream.getTracks().forEach((tr) => tr.stop());
+        } catch {}
+        liveMicStream = null;
+      }
+      if (liveWs) {
+        try {
+          liveWs.onopen = null;
+          liveWs.onmessage = null;
+          liveWs.onerror = null;
+          liveWs.onclose = null;
+          if (liveWs.readyState === WebSocket.OPEN || liveWs.readyState === WebSocket.CONNECTING) {
+            liveWs.close();
+          }
+        } catch {}
+        liveWs = null;
+      }
+      if (liveAudioCtx) {
+        try {
+          if (liveAudioCtx.state !== 'closed') liveAudioCtx.close().catch(() => {});
+        } catch {}
+        liveAudioCtx = null;
+      }
+    }
+
+    function base64FromInt16(int16Arr) {
+      const bytes = new Uint8Array(int16Arr.buffer, int16Arr.byteOffset, int16Arr.byteLength);
+      let bin = '';
+      const chunkSize = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+      }
+      return btoa(bin);
+    }
+
+    function downsampleFloat32ToInt16(input, inputRate, targetRate) {
+      if (inputRate === targetRate) {
+        const out = new Int16Array(input.length);
+        for (let i = 0; i < input.length; i++) {
+          const s = Math.max(-1, Math.min(1, input[i]));
+          out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+        }
+        return out;
+      }
+      const ratio = inputRate / targetRate;
+      const outLen = Math.max(1, Math.floor(input.length / ratio));
+      const out = new Int16Array(outLen);
+      for (let i = 0; i < outLen; i++) {
+        const start = Math.floor(i * ratio);
+        const end = Math.min(input.length, Math.floor((i + 1) * ratio));
+        let sum = 0;
+        let count = 0;
+        for (let j = start; j < end; j++) {
+          sum += input[j];
+          count += 1;
+        }
+        const sample = count ? sum / count : input[start] || 0;
+        const clamped = Math.max(-1, Math.min(1, sample));
+        out[i] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
+      }
+      return out;
+    }
+
+    function playLivePcm24k(base64Data) {
+      if (!liveAudioCtx || !isOpen) return;
+      if (liveAudioCtx.state === 'suspended') {
+        liveAudioCtx.resume().catch(() => {});
+      }
+      const bin = atob(base64Data);
+      const len = bin.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = bin.charCodeAt(i);
+      }
+      const int16 = new Int16Array(bytes.buffer);
+      if (!int16.length) return;
+
+      const float32 = new Float32Array(int16.length);
+      let sumSq = 0;
+      for (let i = 0; i < int16.length; i++) {
+        const v = int16[i] / 32768;
+        float32[i] = v;
+        sumSq += v * v;
+      }
+      const rms = Math.sqrt(sumSq / float32.length);
+      updateOrbVolumeGlow(rms);
+
+      const audioBuf = liveAudioCtx.createBuffer(1, float32.length, 24000);
+      audioBuf.getChannelData(0).set(float32);
+
+      const src = liveAudioCtx.createBufferSource();
+      src.buffer = audioBuf;
+      src.connect(liveAudioCtx.destination);
+
+      const now = liveAudioCtx.currentTime;
+      if (liveNextPlayTime < now) {
+        liveNextPlayTime = now + 0.02;
+      }
+      const startAt = liveNextPlayTime;
+      liveNextPlayTime = startAt + audioBuf.duration;
+
+      isSpeaking = true;
+      setOrbState('speaking');
+      liveActiveSources.push(src);
+
+      src.onended = () => {
+        const idx = liveActiveSources.indexOf(src);
+        if (idx !== -1) liveActiveSources.splice(idx, 1);
+        if (liveActiveSources.length === 0) {
+          livePlaybackCooldownUntil = Date.now() + 300;
+          isSpeaking = false;
+          updateOrbVolumeGlow(0);
+          if (isOpen) {
+            setOrbState(isMuted ? 'muted' : 'listening');
+          }
+        }
+      };
+
+      src.start(startAt);
+    }
+
+    function startFallbackChatMode() {
+      voiceEngineMode = 'fallback';
+      stopLiveMode();
+      if (!isOpen) return;
+      if (window.speechSynthesis) {
+        window.speechSynthesis.getVoices();
+      }
+      setOrbState(isMuted ? 'muted' : 'listening');
+      if (!isMuted) startListening();
+    }
+
+    async function connectLiveWebSocket(sessionData, modelName, allowFallbackModel, gen) {
+      if (!isOpen || gen !== liveSessionGen) return;
+
+      const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(sessionData.token)}`;
+      let setupCompleted = false;
+      let handledClose = false;
+
+      const ws = new WebSocket(wsUrl);
+      liveWs = ws;
+
+      const handleConnectFailure = () => {
+        if (handledClose || !isOpen || gen !== liveSessionGen) return;
+        handledClose = true;
+        if (allowFallbackModel && sessionData.fallbackModel && sessionData.fallbackModel !== modelName) {
+          connectLiveWebSocket(sessionData, sessionData.fallbackModel, false, gen);
+        } else {
+          startFallbackChatMode();
+        }
+      };
+
+      ws.onopen = async () => {
+        if (!isOpen || gen !== liveSessionGen) {
+          try { ws.close(); } catch {}
+          return;
+        }
+        ws.send(JSON.stringify({
+          setup: {
+            model: `models/${modelName}`,
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: 'Sulafat' }
+                }
+              },
+              thinkingConfig: { thinkingBudget: 0 }
+            },
+            systemInstruction: {
+              parts: [{ text: sessionData.systemInstruction || '' }]
+            },
+            inputAudioTranscription: {},
+            outputAudioTranscription: {}
+          }
+        }));
+      };
+
+      ws.onmessage = async (ev) => {
+        if (!isOpen || gen !== liveSessionGen) return;
+        let msg = null;
+        try {
+          const raw = ev.data instanceof Blob ? await ev.data.text() : ev.data;
+          msg = JSON.parse(raw);
+        } catch {
+          return;
+        }
+        if (!msg) return;
+
+        if (msg.setupComplete) {
+          setupCompleted = true;
+          setOrbState(isMuted ? 'muted' : 'listening');
+          return;
+        }
+
+        const sc = msg.serverContent;
+        if (!sc) return;
+
+        if (sc.interrupted) {
+          clearLivePlaybackQueue();
+          flushLiveTranscriptTurns();
+          if (isOpen) setOrbState(isMuted ? 'muted' : 'listening');
+          return;
+        }
+
+        if (sc.inputTranscription && typeof sc.inputTranscription.text === 'string') {
+          liveUserTurnBuffer += sc.inputTranscription.text;
+          updateLivePreviewLine('user', liveUserTurnBuffer);
+        }
+
+        if (sc.outputTranscription && typeof sc.outputTranscription.text === 'string') {
+          if (liveUserTurnBuffer.trim()) {
+            const uTxt = liveUserTurnBuffer.trim();
+            liveUserTurnBuffer = '';
+            if (liveUserPreviewEl) {
+              liveUserPreviewEl.remove();
+              liveUserPreviewEl = null;
+            }
+            appendTranscript('user', uTxt);
+          }
+          liveAiTurnBuffer += sc.outputTranscription.text;
+          updateLivePreviewLine('assistant', liveAiTurnBuffer);
+        }
+
+        const parts = sc.modelTurn && Array.isArray(sc.modelTurn.parts) ? sc.modelTurn.parts : [];
+        for (let i = 0; i < parts.length; i++) {
+          const part = parts[i];
+          if (!part || part.thought === true || part.type === 'thinking' || part.type === 'reasoning') {
+            continue;
+          }
+          if (part.inlineData && part.inlineData.data && String(part.inlineData.mimeType || '').startsWith('audio/pcm')) {
+            playLivePcm24k(part.inlineData.data);
+          }
+        }
+
+        if (sc.turnComplete) {
+          flushLiveTranscriptTurns();
+        }
+      };
+
+      ws.onerror = () => {
+        if (!setupCompleted) {
+          handleConnectFailure();
+        }
+      };
+
+      ws.onclose = () => {
+        if (!setupCompleted) {
+          handleConnectFailure();
+        } else if (isOpen && gen === liveSessionGen) {
+          flushLiveTranscriptTurns();
+        }
+      };
+    }
+
+    async function startLiveMode(sessionData) {
+      stopLiveMode();
+      voiceEngineMode = 'live';
+      liveSessionGen += 1;
+      const gen = liveSessionGen;
+
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          startFallbackChatMode();
+          return;
+        }
+
+        liveAudioCtx = new AC();
+        if (liveAudioCtx.state === 'suspended') {
+          await liveAudioCtx.resume().catch(() => {});
+        }
+
+        liveMicStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          }
+        });
+        if (!isOpen || gen !== liveSessionGen) {
+          stopLiveMode();
+          return;
+        }
+
+        liveMicSource = liveAudioCtx.createMediaStreamSource(liveMicStream);
+        liveMicProcessor = liveAudioCtx.createScriptProcessor(4096, 1, 1);
+
+        let pcmQueue = [];
+        let pcmSampleCount = 0;
+        const CHUNK_SAMPLES_16K = 1600; // ~100ms at 16kHz
+
+        liveMicProcessor.onaudioprocess = (e) => {
+          if (!isOpen || gen !== liveSessionGen || isMuted) return;
+          if (!liveWs || liveWs.readyState !== WebSocket.OPEN) return;
+
+          // Suppress outgoing mic PCM while Spici audio is playing + 300ms tail cooldown to prevent echo loop
+          if (liveActiveSources.length > 0 || Date.now() < livePlaybackCooldownUntil) {
+            pcmQueue = [];
+            pcmSampleCount = 0;
+            return;
+          }
+
+          const inputData = e.inputBuffer.getChannelData(0);
+          let sumSq = 0;
+          for (let i = 0; i < inputData.length; i++) {
+            sumSq += inputData[i] * inputData[i];
+          }
+          const rms = Math.sqrt(sumSq / inputData.length);
+          if (!isSpeaking) updateOrbVolumeGlow(rms);
+
+          const int16 = downsampleFloat32ToInt16(inputData, liveAudioCtx.sampleRate, 16000);
+          pcmQueue.push(int16);
+          pcmSampleCount += int16.length;
+
+          if (pcmSampleCount >= CHUNK_SAMPLES_16K) {
+            const merged = new Int16Array(pcmSampleCount);
+            let offset = 0;
+            for (let i = 0; i < pcmQueue.length; i++) {
+              merged.set(pcmQueue[i], offset);
+              offset += pcmQueue[i].length;
+            }
+            pcmQueue = [];
+            pcmSampleCount = 0;
+            try {
+              liveWs.send(JSON.stringify({
+                realtimeInput: {
+                  mediaChunks: [{
+                    mimeType: 'audio/pcm;rate=16000',
+                    data: base64FromInt16(merged)
+                  }]
+                }
+              }));
+            } catch {}
+          }
+        };
+
+        liveMicSource.connect(liveMicProcessor);
+        liveMicProcessor.connect(liveAudioCtx.destination);
+
+        const primaryModel = sessionData.model || 'gemini-4-live';
+        connectLiveWebSocket(sessionData, primaryModel, true, gen);
+      } catch (err) {
+        console.warn('[spici-voice] live mode init failed, falling back:', err?.message || err);
+        startFallbackChatMode();
+      }
+    }
+
+    async function startVoiceSession() {
+      setOrbState('thinking');
+      try {
+        const res = await fetch('/api/voice/session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            language: selectedLang,
+            preferredLanguage: selectedLang
+          })
+        });
+        if (!isOpen) return;
+        const data = await res.json().catch(() => null);
+        if (res.ok && data && data.mode === 'live' && data.token) {
+          await startLiveMode(data);
+          return;
+        }
+      } catch {}
+      if (isOpen) {
+        startFallbackChatMode();
+      }
+    }
+
     function openModal() {
       isOpen = true;
       isMuted = false;
@@ -989,11 +1524,8 @@
       transcriptBox.innerHTML = '';
       muteBtn.classList.remove('muted');
       modal.classList.add('open');
-      if (window.speechSynthesis) {
-        window.speechSynthesis.getVoices();
-      }
-      startListening();
       startGuestTrialTimer();
+      startVoiceSession();
     }
 
     function closeModal() {
@@ -1004,6 +1536,7 @@
         activeRequestController.abort();
         activeRequestController = null;
       }
+      stopLiveMode();
       stopRecognition();
       stopSpeech();
       modal.classList.remove('open');
@@ -1016,6 +1549,14 @@
     endBtn.addEventListener('click', closeModal);
 
     orbWrap.addEventListener('click', () => {
+      if (voiceEngineMode === 'live') {
+        if (isSpeaking) {
+          clearLivePlaybackQueue();
+          flushLiveTranscriptTurns();
+          setOrbState(isMuted ? 'muted' : 'listening');
+        }
+        return;
+      }
       if (isSpeaking) {
         stopSpeech();
         if (!isMuted) startListening();
@@ -1025,6 +1566,11 @@
     muteBtn.addEventListener('click', () => {
       isMuted = !isMuted;
       muteBtn.classList.toggle('muted', isMuted);
+      if (voiceEngineMode === 'live') {
+        updateOrbVolumeGlow(0);
+        setOrbState(isMuted ? 'muted' : (isSpeaking ? 'speaking' : 'listening'));
+        return;
+      }
       if (isMuted) {
         stopSpeech();
         stopRecognition();
@@ -1064,7 +1610,7 @@
 
     function injectVoiceSettingsRow() {
       const settingsContainer =
-        document.querySelector('#profile-settings-modal .space-y-4, #bot-settings-modal .space-y-4, [data-settings-panel]');
+        document.querySelector('#profile-settings-modal .space-y-4, #profile-settings-modal-body .space-y-4, #profile-settings-modal-body, #bot-settings-modal .space-y-4, [data-settings-panel]');
       if (!settingsContainer || document.getElementById('spici-voice-settings-row')) return;
 
       const row = document.createElement('div');
