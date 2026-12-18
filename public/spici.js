@@ -6073,15 +6073,8 @@
                 <i data-lucide="plus" class="h-4 w-4"></i>
               </button>
               <input id="bot-prompt-input" type="text" autocomplete="off" aria-autocomplete="none" autocorrect="off" value="${esc(botPromptDraft)}" placeholder="Ask Spici AI anything..." class="min-w-0 flex-1 bg-transparent px-1.5 py-1.5 text-base text-slate-900 placeholder-slate-400 focus:outline-none" />
-              <button type="button" id="bot-voice-btn" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-slate-700 transition hover:bg-slate-200 hover:text-slate-900" title="${isBotListening ? 'Pause &amp; Send' : 'Voice Dictation'}" aria-label="${isBotListening ? 'Pause and send voice dictation' : 'Voice Dictation'}">
-                <i data-lucide="${isBotListening ? 'pause' : 'mic'}" class="h-4 w-4"></i>
-              </button>
               <button type="submit" id="bot-send-btn" class="grok-send-btn ${pendingBotMedia ? 'inline-flex' : 'hidden'} h-8 w-8 shrink-0 items-center justify-center rounded-full transition" title="Send">
                 <i data-lucide="arrow-up" class="h-4 w-4"></i>
-              </button>
-              <button type="button" id="bot-live-voice-btn" class="grok-wave-btn ${spiciVoiceMode ? 'active' : ''} ${pendingBotMedia ? 'hidden' : 'inline-flex'} h-8 shrink-0 items-center justify-center gap-1.5 rounded-full px-2.5 sm:px-3 shadow-sm transition" title="Voice Mode">
-                ${waveIconSvg}
-                <span class="hidden sm:inline text-xs font-semibold">Voice Mode</span>
               </button>
             </form>
           </div>

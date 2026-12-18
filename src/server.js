@@ -104,6 +104,7 @@ app.use(session(sessionConfig));
 // ── API Routes ──────────────────────────────────────────────────────────────
 app.use('/api/auth', authRoutes);
 app.use('/api/billing', billingRoutes);
+app.use('/api/voice', require('./routes/voice'));
 app.use('/api', apiRoutes);
 
 // ── Static Site, Uploads (Disk + DB Fallback w/ HTTP Range Streaming) & Flags ─
