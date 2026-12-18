@@ -99,6 +99,7 @@
         <button type="button" id="spici-theme-toggle" aria-label="Toggle theme" title="Toggle Dark / Light theme" class="hidden inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[var(--border)] bg-[var(--surface)] text-sm font-medium text-[var(--text)] transition hover:opacity-90">
           <span id="spici-theme-toggle-icon" aria-hidden="true">☀️</span>
         </button>
+        <button type="button" id="mobile-header-install-btn" class="hidden md:hidden inline-flex shrink-0 items-center rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-3 py-1 text-[11px] font-bold text-slate-950 shadow-sm hover:brightness-110 transition">Install</button>
         <button type="button" id="header-user-btn" class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-bold shadow-sm transition hover:opacity-90 sm:text-[13px]">
           <span id="header-user-avatar" class="hidden flex h-5 w-5 items-center justify-center rounded-full bg-black/20 text-[10px] font-bold"></span>
           <span id="header-user-name" class="max-w-[110px] truncate">Login</span>
@@ -867,15 +868,6 @@
     </div>
     <div id="profile-feed-scroll" class="spici-seq-scroll">
       <div id="profile-feed-list" class="spici-seq-list"></div>
-    </div>
-  </div>
-
-  <!-- Web App Install Banner Pop-up (Minimal 3-item Post-Login) -->
-  <div id="app-download-banner" class="hidden fixed bottom-20 right-4 z-40 sm:right-5 sm:bottom-5 fade-in">
-    <div class="surface flex items-center gap-2.5 rounded-2xl border border-[var(--border)] px-3 py-2 shadow-xl">
-      <img src="/spici-icon-192.png" alt="Spici App" class="h-8 w-8 shrink-0 rounded-xl shadow-sm" />
-      <button type="button" id="app-download-banner-btn" class="rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-3.5 py-1.5 text-xs font-bold text-slate-950 shadow hover:brightness-110 whitespace-nowrap">Install</button>
-      <button type="button" id="app-download-banner-close" class="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-400 hover:bg-black/10 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white transition" aria-label="Close">&times;</button>
     </div>
   </div>
 

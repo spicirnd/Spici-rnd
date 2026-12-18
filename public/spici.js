@@ -11096,12 +11096,14 @@
           if (sub) sub.textContent = subText;
         });
 
-        const floatingBanner = document.getElementById('app-download-banner');
-        if (floatingBanner) {
-          let dismissed = false;
-          try { dismissed = sessionStorage.getItem('spici_banner_dismissed') === '1'; } catch {}
-          const shouldShow = Boolean(getCurrentUser()) && !isSpiciInstalled() && !dismissed;
-          floatingBanner.classList.toggle('hidden', !shouldShow);
+        const mobileInstallBtn = document.getElementById('mobile-header-install-btn');
+        if (mobileInstallBtn) {
+          const isStandalone =
+            (window.matchMedia && (window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: fullscreen)').matches)) ||
+            window.navigator.standalone === true ||
+            isSpiciInstalled();
+          const shouldShow = Boolean(getCurrentUser()) && !isStandalone;
+          mobileInstallBtn.classList.toggle('hidden', !shouldShow);
         }
       }
 
@@ -11159,7 +11161,7 @@
 
       on('brand-home-btn', 'click', (e) => { e.preventDefault(); window.location.href = 'spici-merged.html'; });
       on('feed-spici-icon-btn', 'click', openInstallAppModal);
-      on('app-download-banner-btn', 'click', () => {
+      on('mobile-header-install-btn', 'click', () => {
         if (deferredInstallPrompt) triggerInstallApp();
         else openInstallAppModal();
       });
