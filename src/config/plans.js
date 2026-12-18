@@ -174,10 +174,9 @@ function getAdminEmails() {
 
 function isFounderUser(user) {
   if (!user) return false;
-  const uname = String(user.username || '').trim().toLowerCase();
   const email = String(user.email || '').trim().toLowerCase();
   const role = String(user.role || '').trim().toLowerCase();
-  return uname === 'spici_founder' || email === 'spicirnd@gmail.com' || role === 'admin';
+  return email === 'spicirnd@gmail.com' || role === 'admin' || role === 'founder';
 }
 
 function isAdminUser(user) {

@@ -1886,14 +1886,15 @@
       function matchesRealm(category, post = null) {
         if (state.activeRealm === 'All') return true;
         const realmLow = state.activeRealm.toLowerCase();
+        const postRealmLow = String((post && post.realm) || category || '').trim().toLowerCase();
+        if (postRealmLow === 'spirituality' || postRealmLow === 'science') {
+          return postRealmLow === realmLow;
+        }
         const topicLow = String((post && post.topic) || '').trim().toLowerCase();
         if (topicLow) {
           if (realmLow === 'spirituality') return SPIRITUALITY_REALM_TOPICS.has(topicLow);
           if (realmLow === 'science') return SCIENCE_REALM_TOPICS.has(topicLow);
         }
-        const postRealmLow = String((post && post.realm) || category || '').trim().toLowerCase();
-        if (realmLow === 'spirituality') return postRealmLow === 'spirituality';
-        if (realmLow === 'science') return postRealmLow === 'science';
         return false;
       }
 
@@ -3042,6 +3043,7 @@
 
       function renderFeed() {
         const me = getCurrentUser();
+        const todayKey = getDateKeyOffset(0);
         document.getElementById('composer-user-badge').textContent = me ? `@${me.username}` : 'Login to post';
         const feedTopics = getActiveFeedTopics();
         const activeTopic = feedTopics.includes(state.activeTopicFilter) ? state.activeTopicFilter : 'All';
@@ -5945,7 +5947,7 @@
                         ? pl.benefits
                         : [`${pl.quotas?.dailyMessages || 0} AI messages / day`, `${pl.quotas?.monthlyVoiceMins || 0} voice mins / mo`];
                       return `
-                        <div class="rounded-2xl border ${isPlus ? 'border-slate-900 ring-1 ring-slate-900/10' : isCurrent ? 'border-emerald-500 bg-emerald-50/30' : 'border-slate-200'} bg-white p-5 flex flex-col justify-between space-y-4 shadow-xs">
+                        <div class="rounded-2xl border ${isPlus ? 'border-slate-900 ring-1 ring-slate-900/10' : isCurrent ? 'border-emerald-500 bg-emerald-50/30' : 'border-slate-200'} bg-white p-5 flex flex-col justify-between space-y-4 shadow-sm">
                           <div class="space-y-2">
                             <div class="flex items-center justify-between gap-2">
                               <p class="text-lg font-bold text-slate-900">${esc(pl.name)}</p>
@@ -11170,10 +11172,6 @@
           if (deferredInstallPrompt) triggerInstallApp();
           else openInstallAppModal();
         });
-      });
-      on('app-download-banner-close', 'click', () => {
-        try { sessionStorage.setItem('spici_banner_dismissed', '1'); } catch {}
-        updateAppDownloadBanner();
       });
       on('install-app-confirm-btn', 'click', triggerInstallApp);
       on('open-dms-btn', 'click', () => openMessagesPage(null, false));

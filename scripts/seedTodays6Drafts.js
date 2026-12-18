@@ -7,7 +7,16 @@ require('dotenv').config();
 
 const path = require('path');
 
-const TODAY_DATE_KEY = '2026-12-18';
+function getTodayDateKey() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(new Date());
+}
+
+const TODAY_DATE_KEY = getTodayDateKey();
 
 const POSTS = [
   {
@@ -164,7 +173,7 @@ function buildRow(post, founderUuid, idx) {
     plain_summary: '',
     date_key: TODAY_DATE_KEY,
     created_at_label: 'Just now',
-    reactions_json: JSON.stringify({}),
+    reactions_json: JSON.stringify({ resonates: [], insightful: [], curious: [] }),
     saved_by_json: JSON.stringify([]),
     reposted_by_json: JSON.stringify([]),
     comments_json: JSON.stringify([]),
@@ -220,13 +229,19 @@ function runSqlite() {
   const db = new Database(dbPath);
   db.pragma('foreign_keys = ON');
   try {
-    const founder = db
+    let founder = db
       .prepare(`SELECT uuid FROM users WHERE LOWER(REPLACE(username, '@', '')) = 'spici_founder' OR LOWER(email) = 'spicirnd@gmail.com' OR role = 'founder' LIMIT 1`)
       .get();
-    if (!founder) throw new Error('Founder account (@Spici_founder) not found.');
+    if (!founder) {
+      const localUuid = 'spici_founder_local';
+      db.prepare(
+        `INSERT OR IGNORE INTO users (uuid, username, display_name, email, role, password_hash) VALUES (?, ?, ?, ?, ?, ?)`
+      ).run(localUuid, 'Spici_founder', 'Spici Founder', 'spicirnd@gmail.com', 'founder', 'local_seed_only');
+      founder = { uuid: localUuid };
+    }
 
     const insertStmt = db.prepare(`
-      INSERT OR IGNORE INTO posts (
+      INSERT OR REPLACE INTO posts (
         id, author_id, category, realm, mood, topic, text, image, source_url,
         plain_summary, edited, archived, pinned, pinned_at, date_key, created_at_label,
         reactions_json, saved_by_json, reposted_by_json, comments_json, created_ts

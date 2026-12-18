@@ -1,25 +1,60 @@
 const express = require('express');
 const router = express.Router();
-const { isFounderUser } = require('../config/plans');
+const db = require('../db/db');
+const { isFounderUser, getPlanById } = require('../config/plans');
 
 const voiceRateMap = new Map();
-const VOICE_RATE_LIMIT = 6;
 const VOICE_RATE_WINDOW_MS = 60 * 1000;
+const PLAN_VOICE_RATE_LIMITS = {
+  free: 6,
+  plus: 30,
+  pro: 60,
+  business: 100
+};
+
+const rateSweepTimer = setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of voiceRateMap.entries()) {
+    if (!v || now - v.windowStart >= VOICE_RATE_WINDOW_MS) {
+      voiceRateMap.delete(k);
+    }
+  }
+}, 5 * 60 * 1000);
+if (typeof rateSweepTimer.unref === 'function') rateSweepTimer.unref();
+
+async function attachOptionalUser(req, _res, next) {
+  try {
+    if (req.session && req.session.userUuid && !req.currentUser) {
+      const user = await db.findByUuid(req.session.userUuid);
+      if (user && user.is_active) {
+        req.currentUser = user;
+      }
+    }
+  } catch {}
+  return next();
+}
 
 function checkVoiceRateLimit(req, res, next) {
   if (isFounderUser(req.currentUser)) {
     return next();
   }
-  const key = (req.currentUser && req.currentUser.uuid) || req.ip || 'anon';
+  const userPlanId = String((req.currentUser && (req.currentUser.plan || req.currentUser.planId)) || 'free').toLowerCase();
+  const plan = getPlanById(userPlanId);
+  const limit = PLAN_VOICE_RATE_LIMITS[plan.id] || 6;
+
+  const key = (req.currentUser && req.currentUser.uuid) ? `u:${req.currentUser.uuid}` : `ip:${req.ip || 'anon'}`;
   const now = Date.now();
   const entry = voiceRateMap.get(key);
   if (!entry || now - entry.windowStart >= VOICE_RATE_WINDOW_MS) {
     voiceRateMap.set(key, { windowStart: now, count: 1 });
     return next();
   }
-  if (entry.count >= VOICE_RATE_LIMIT) {
+  if (entry.count >= limit) {
+    const retryAfterSec = Math.max(1, Math.ceil((VOICE_RATE_WINDOW_MS - (now - entry.windowStart)) / 1000));
+    res.set('Retry-After', String(retryAfterSec));
     return res.status(429).json({
-      error: 'Rate limit exceeded (max 6 voice requests/minute on Free tier). Please wait a moment.'
+      error: `Too many voice requests (${limit}/min limit for ${plan.name} plan). Please wait ${retryAfterSec}s.`,
+      retryAfterSec
     });
   }
   entry.count += 1;
@@ -77,15 +112,15 @@ function cleanSpokenText(text) {
     .trim();
 }
 
-function buildCompletionsUrl(rawUrl) {
-  const base = String(rawUrl || '').trim().replace(/\/+$/, '');
-  if (!base) return '';
-  if (base.endsWith('/v1/chat/completions')) return base;
-  if (base.endsWith('/v1')) return `${base}/chat/completions`;
-  return `${base}/v1/chat/completions`;
+function cleanEnvKey(val) {
+  let s = String(val || '').trim();
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    s = s.slice(1, -1).trim();
+  }
+  return s.replace(/^Bearer\s+/i, '').trim();
 }
 
-router.post('/chat', checkVoiceRateLimit, async (req, res) => {
+router.post('/chat', attachOptionalUser, checkVoiceRateLimit, async (req, res) => {
   try {
     const { message, language = 'auto', preferredLanguage = 'auto', history = [] } = req.body || {};
     const userText = String(message || '').trim();
@@ -127,23 +162,20 @@ router.post('/chat', checkVoiceRateLimit, async (req, res) => {
       'Do NOT use markdown, asterisks, bullet symbols, numbered lists, links, or emojis.'
     ].join(' ');
 
-    const rawBaseUrl =
-      process.env.FREELLMAPI_BASE_URL ||
-      process.env.FREELLMAPI_URL ||
-      'http://127.0.0.1:31415/v1';
-    const endpoint = buildCompletionsUrl(rawBaseUrl);
-    const apiKey = String(process.env.FREELLMAPI_API_KEY || '').trim();
+    const baseUrl = (process.env.FREELLMAPI_BASE_URL || 'http://127.0.0.1:31415/v1').replace(/\/+$/, '');
+    const modelName = process.env.FREELLMAPI_MODEL || 'auto';
+    const apiKey = cleanEnvKey(process.env.FREELLMAPI_API_KEY);
 
-    const headers = { 'Content-Type': 'application/json' };
-    if (apiKey) {
-      headers.Authorization = `Bearer ${apiKey}`;
-    }
+    const headers = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`
+    };
 
-    const upstream = await fetch(endpoint, {
+    const upstream = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
       headers,
       body: JSON.stringify({
-        model: process.env.FREELLMAPI_MODEL || 'auto',
+        model: modelName,
         messages: [
           { role: 'system', content: systemPrompt },
           ...recentHistory,
@@ -151,7 +183,8 @@ router.post('/chat', checkVoiceRateLimit, async (req, res) => {
         ],
         temperature: 0.7,
         max_tokens: 220
-      })
+      }),
+      signal: AbortSignal.timeout(60000)
     });
 
     if (!upstream.ok) {
