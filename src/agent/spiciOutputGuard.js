@@ -1,0 +1,294 @@
+/**
+ * Shared FreeLLMAPI Config, Stage-1 Smart Router & Strict Output Guard
+ * Used by both spiciAgent.js (Text Chat) and voice.js (Voice API).
+ */
+
+function cleanEnvKey(val) {
+  let s = String(val || '').trim();
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    s = s.slice(1, -1).trim();
+  }
+  return s.replace(/^Bearer\s+/i, '').trim();
+}
+
+function normalizeFreeLlmV1Base(rawUrl) {
+  let base = cleanEnvKey(rawUrl).replace(/\/+$/, '');
+  if (!base) return '';
+  base = base.replace(/\/(chat\/completions|voice\/token|images\/generations|models)$/i, '');
+  base = base.replace(/\/+$/, '');
+  if (!/\/v1$/i.test(base)) {
+    base = `${base}/v1`;
+  }
+  return base;
+}
+
+function getFreeLlmConfig() {
+  const rawUrl = cleanEnvKey(process.env.FREELLMAPI_BASE_URL || process.env.FREELLMAPI_URL || '');
+  const apiKey = cleanEnvKey(process.env.FREELLMAPI_API_KEY || '');
+  const v1Base = normalizeFreeLlmV1Base(rawUrl) || 'http://127.0.0.1:31415/v1';
+
+  return {
+    isConfigured: Boolean(apiKey || rawUrl),
+    baseUrl: v1Base,
+    completionsUrl: `${v1Base}/chat/completions`,
+    voiceTokenUrl: `${v1Base}/voice/token`,
+    imagesUrl: `${v1Base}/images/generations`,
+    apiKey,
+    chatModel: cleanEnvKey(process.env.FREELLMAPI_MODEL) || 'auto',
+    voiceModel: cleanEnvKey(process.env.FREELLMAPI_VOICE_MODEL || process.env.FREELLMAPI_MODEL) || 'auto'
+  };
+}
+
+/**
+ * Strictly reads ONLY message.content (NEVER reasoning_content).
+ */
+function extractCleanAssistantContent(dataOrContent) {
+  const content =
+    dataOrContent && typeof dataOrContent === 'object' && 'choices' in dataOrContent
+      ? dataOrContent?.choices?.[0]?.message?.content
+      : dataOrContent;
+
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content
+      .filter((part) => part && part.thought !== true && part.type !== 'thinking' && part.type !== 'reasoning')
+      .map((part) => {
+        if (typeof part === 'string') return part;
+        if (part && typeof part.text === 'string') return part.text;
+        return '';
+      })
+      .join('');
+  }
+  if (
+    content &&
+    typeof content === 'object' &&
+    content.thought !== true &&
+    content.type !== 'thinking' &&
+    content.type !== 'reasoning' &&
+    typeof content.text === 'string'
+  ) {
+    return content.text;
+  }
+  return '';
+}
+
+const REASONING_LEAK_START_RE = /^(?:\s*(?:Here(?:'s| is) (?:a |my )?)?(?:thinking process|internal reasoning|chain of thought)\s*:|(?:\*\*)?(?:Thinking Process|Responding in [A-Za-z]+|Analyze (?:the )?(?:User )?(?:Input|Request)|Identify Key Requirements)(?:\*\*)?\s*:?|1\.\s*(?:\*\*)?Analyze\s+(?:the\s+)?(?:User\s+)?(?:Input|Request)|Role:\s*@spici\b|Constraints:\s*|Request:\s*|Begin immediately with\b|CRITICAL:\s*Never speak\b|We need (?:to )?answer in\b|Let'?s analyze\b)/i;
+
+const REASONING_INLINE_MARKER_RE = /(?:^|\n)\s*(?:(?:Here(?:'s| is) (?:a |my )?)?Thinking Process\s*:|1\.\s*(?:\*\*)?Analyze (?:the )?(?:User )?(?:Input|Request)|2\.\s*(?:\*\*)?Identify (?:Key )?(?:Requirements|Constraints)|3\.\s*(?:\*\*)?(?:Formulate|Draft)\s+(?:Response|Answer)|Role:\s*@spici\b|Constraints:\s*(?:\n|-)|Request:\s*["']|Begin immediately with\b|Draft \d+\s*:|Possible sentences\s*:)/im;
+
+function hasLeakedReasoningMarkers(text) {
+  const s = String(text || '').trim();
+  if (!s) return false;
+  return REASONING_LEAK_START_RE.test(s) || REASONING_INLINE_MARKER_RE.test(s);
+}
+
+function stripEmptyMarkdownSections(text) {
+  let out = String(text || '');
+  // Remove headings whose body until the next heading or EOF is empty/whitespace/punctuation only
+  out = out.replace(/(?:^|\n)\s*#{1,6}\s*[^\n]+\s*(?=\n\s*#{1,6}\s+|\s*$)/g, '');
+  return out.replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function limitSentences(text, maxSentences = 4) {
+  const s = String(text || '').trim();
+  if (!s) return '';
+  const matches = s.match(/[^.!?।]+[.!?।]+(?:\s|$)/g);
+  if (!matches || matches.length <= maxSentences) return s;
+  return matches.slice(0, maxSentences).join('').trim();
+}
+
+function inspectAndSanitizeSpiciOutput(rawText, { isVoice = false, expectedLang = '' } = {}) {
+  let text = String(rawText || '');
+
+  // 1. Strip XML thinking/reasoning blocks (both closed and unclosed)
+  text = text
+    .replace(/<(?:think|thought|reasoning)>[\s\S]*?<\/(?:think|thought|reasoning)>/gi, '')
+    .replace(/<(?:think|thought|reasoning)>[\s\S]*$/gi, '')
+    .trim();
+
+  // 2. Detect and recover/strip leaked chain-of-thought or system prompt blocks
+  let leaked = false;
+  if (hasLeakedReasoningMarkers(text)) {
+    leaked = true;
+    const explicitFinal = text.match(
+      /[\s\S]*?(?:^|\n)\s*(?:\*\*)?(?:Final Answer|Final Response|Final Output|Answer|Response|Output)(?:\*\*)?\s*:\s*([\s\S]+)$/i
+    );
+    if (explicitFinal && explicitFinal[1] && !hasLeakedReasoningMarkers(explicitFinal[1])) {
+      text = explicitFinal[1].trim();
+    } else {
+      // If reasoning leaked without a clean Final Answer block, check if there is a clean trailing paragraph
+      // that does not look like a draft inside thinking notes.
+      const paragraphs = text.split(/\n\s*\n+/).map((p) => p.trim()).filter(Boolean);
+      const lastPara = paragraphs.length > 1 ? paragraphs[paragraphs.length - 1] : '';
+      const looksLikeDraftNote = /\b(?:Draft|Option|Possible|Constraint|Analyze|Identify|Need to|Let's|Sentence \d|Word count)\b/i.test(lastPara);
+      if (lastPara && !hasLeakedReasoningMarkers(lastPara) && !looksLikeDraftNote && !/^\d+\.\s/.test(lastPara)) {
+        text = lastPara.replace(/^["']|["']$/g, '').trim();
+      } else {
+        text = '';
+      }
+    }
+  }
+
+  // 3. Strip "Direct Answer" labels and empty filler lines
+  text = text
+    .replace(/(?:^|\n)\s*(?:#{1,6}\s*)?(?:\*\*)?Direct Answer(?:\*\*)?\s*:?\s*/gi, '\n')
+    .replace(/[^\n.]*No matching ancient verses[^\n.]*\.?/gi, '')
+    .replace(/[^\n.]*No live scientific papers[^\n.]*\.?/gi, '')
+    .replace(/[^\n.]*No specific references[^\n.]*\.?/gi, '')
+    .replace(/[^\n.]*\bretrieved context\b[^\n.]*\.?/gi, '')
+    .replace(/[^\n.]*\bSPICI[_ ]Library\b[^\n.]*\.?/gi, '')
+    .replace(/[^\n.]*\bspici_knowledge_bundle(?:\.json)?\b[^\n.]*\.?/gi, '')
+    .replace(/\n*\[Sources?:[^\]]*\]\s*/gi, '')
+    .trim();
+
+  // 4. Scrub leaked internal model / provider names
+  text = text
+    .replace(/\b(?:FreeLLMAPI|Gemini|Groq|OpenAI|OpenRouter|Nemotron|NVIDIA|Anthropic|Claude|Qwen|Llama|DeepSeek)\b/gi, 'Spici AI')
+    .replace(/(?:నెమోట్రాన్|నెమotron|ఎన్విడియా)/g, 'స్పైసీ')
+    .trim();
+
+  // 5. Remove any headings left empty after stripping fillers and ensure Markdown headings start on new lines
+  text = stripEmptyMarkdownSections(text);
+  if (!isVoice && text) {
+    text = text.replace(/([^\n])\s+(#{2,3}\s+)/g, '$1\n\n$2');
+  }
+
+  // 6. Voice-mode strict formatting cleanup
+  if (isVoice && text) {
+    text = text
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/https?:\/\/\S+/gi, '')
+      .replace(/\bwww\.\S+/gi, '')
+      .replace(/\bdoi:\s*\S+/gi, '')
+      .replace(/\b10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/gi, '')
+      .replace(/(?:^|\n)\s*#{1,6}\s*[^\n]*(?:Ancient Insight|Modern Science|Critical Validation|References)\s*:?\s*/gi, ' ')
+      .replace(/[*_`~#>|]/g, '')
+      .replace(/^\s*[-•●▪]\s+/gm, '')
+      .replace(/^\s*\d+\.\s+/gm, '')
+      .replace(/\p{Extended_Pictographic}/gu, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    text = limitSentences(text, 4);
+  }
+
+  // 7. Detect degenerate token/character/sentence repetition loops
+  const spacedRepRe = /(\S+(?:\s+\S+){0,2})(?:\s+\1){4,}/u;
+  const unspacedRepRe = /([A-Za-z\u0900-\u0DFF]{2,16})\1{4,}/u;
+  const sentenceRepRe = /([^\n]{12,180}?)(?:\s*\n+\s*|\s+)\1(?:\s*\n+\s*|\s+)\1/u;
+  const degenerateRepetition = spacedRepRe.test(text) || unspacedRepRe.test(text) || sentenceRepRe.test(text);
+  if (degenerateRepetition) {
+    text = text
+      .replace(/(\S+(?:\s+\S+){0,2})(?:\s+\1){3,}[\s\S]*/u, '')
+      .replace(/[A-Za-z\u0900-\u0DFF]{0,16}([A-Za-z\u0900-\u0DFF]{2,16})\1{3,}[\s\S]*/u, '')
+      .replace(/([^\n]{12,180}?)(?:\s*\n+\s*|\s+)\1(?:\s*\n+\s*|\s+)\1[\s\S]*/u, '$1')
+      .trim();
+    // Trim trailing partial/broken sentence left before loop
+    const lastEnd = Math.max(text.lastIndexOf('.'), text.lastIndexOf('!'), text.lastIndexOf('?'), text.lastIndexOf('।'));
+    if (lastEnd > 40) {
+      text = text.slice(0, lastEnd + 1).trim();
+    }
+  }
+
+  // 8. Detect CJK/Hangul/foreign script corruption & non-target language drift in Indian/English responses
+  const langPrefix = String(expectedLang || '').toLowerCase();
+  let scriptCorrupted = false;
+  let languageDrifted = false;
+  if (text) {
+    const bodyWithoutRefs = text.split(/\n#{1,3}\s*(?:References|ఆధారాలు|संदर्भ)\b/i)[0] || text;
+    const bodyNoUrls = bodyWithoutRefs.replace(/https?:\/\/\S+/gi, '').replace(/\[[A-Z]+-\d+\]/g, '');
+    if (langPrefix.startsWith('te')) {
+      const hasForeignScript = /[\uAC00-\uD7AF\u3040-\u30FF\u4E00-\u9FFF\u0900-\u09FF\u0A00-\u0AFF\u0B00-\u0BFF\u0C80-\u0DFF\u0400-\u04FF\u0600-\u06FF]/.test(text);
+      const hasMixedWord = /(?:[A-Za-z_’']+[\u0C00-\u0C7F]|[\u0C00-\u0C7F][A-Za-z_’']+)/.test(text);
+      scriptCorrupted = hasForeignScript || hasMixedWord;
+      const asciiWords = bodyNoUrls.match(/\b[A-Za-z]{3,}\b/g) || [];
+      const teluguChars = (bodyNoUrls.match(/[\u0C00-\u0C7F]/g) || []).length;
+      languageDrifted = teluguChars < 25 || asciiWords.length > Math.max(25, Math.floor(teluguChars * 0.25));
+    } else if (langPrefix.startsWith('hi')) {
+      const hasForeignScript = /[\uAC00-\uD7AF\u3040-\u30FF\u4E00-\u9FFF\u0980-\u0AFF\u0B00-\u0DFF\u0400-\u04FF\u0600-\u06FF]/.test(text);
+      const hasMixedWord = /(?:[A-Za-z_’']+[\u0900-\u097F]|[\u0900-\u097F][A-Za-z_’']+)/.test(text);
+      scriptCorrupted = hasForeignScript || hasMixedWord;
+      const asciiWords = bodyNoUrls.match(/\b[A-Za-z]{3,}\b/g) || [];
+      const hindiChars = (bodyNoUrls.match(/[\u0900-\u097F]/g) || []).length;
+      languageDrifted = hindiChars < 25 || asciiWords.length > Math.max(25, Math.floor(hindiChars * 0.25));
+    } else if (langPrefix.startsWith('en')) {
+      scriptCorrupted = /[\uAC00-\uD7AF\u3040-\u30FF\u4E00-\u9FFF\u0400-\u04FF\u0600-\u06FF\u0C00-\u0C7F\u0900-\u097F]/.test(text);
+    }
+  }
+
+  return {
+    text,
+    leaked,
+    scriptCorrupted,
+    languageDrifted,
+    degenerateRepetition
+  };
+}
+
+function stripForeignScriptNoise(text, expectedLang = '') {
+  const s = String(text || '');
+  const lp = String(expectedLang || '').toLowerCase();
+  if (lp.startsWith('te')) {
+    return s
+      .replace(/[\uAC00-\uD7AF\u3040-\u30FF\u4E00-\u9FFF\u0900-\u09FF\u0A00-\u0AFF\u0B00-\u0BFF\u0C80-\u0DFF\u0400-\u04FF\u0600-\u06FF]+/g, '')
+      .replace(/[A-Za-z_’']+(?=[\u0C00-\u0C7F])|(?<=[\u0C00-\u0C7F])[A-Za-z_’']+/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  }
+  if (lp.startsWith('hi')) {
+    return s
+      .replace(/[\uAC00-\uD7AF\u3040-\u30FF\u4E00-\u9FFF\u0980-\u0AFF\u0B00-\u0DFF\u0400-\u04FF\u0600-\u06FF]+/g, '')
+      .replace(/[A-Za-z_’']+(?=[\u0900-\u097F])|(?<=[\u0900-\u097F])[A-Za-z_’']+/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  }
+  return s.replace(/[\uAC00-\uD7AF\u3040-\u30FF\u4E00-\u9FFF\u0400-\u04FF\u0600-\u06FF]+/g, '').replace(/\s{2,}/g, ' ').trim();
+}
+
+function sanitizeSpiciOutput(rawText, { isVoice = false } = {}) {
+  return inspectAndSanitizeSpiciOutput(rawText, { isVoice }).text;
+}
+
+/**
+ * Stage 1 Smart Router:
+ * Routes casual/everyday/identity/travel/math queries to `casual_fast`
+ * (skipping spiciLibrary & scienceResearch) and Spirituality/Science queries to `dual_analysis`.
+ */
+function classifySpiciStage1Route(queryText = '', { isBanterComment = false, media = null, teamMode = false, activeSkill = null } = {}) {
+  if (isBanterComment) return 'casual_fast';
+  const q = String(queryText || '').replace(/@spici\b/gi, ' ').trim();
+  if (!q) return 'casual_fast';
+  if (media || teamMode || activeSkill) return 'dual_analysis';
+
+  const identityOrFeatureRe = /\b(?:who are you|what can you do|your features|features|help me with|about you|introduce yourself|what are you|how do you work|capabilities)\b|నీ\s*ఫీచర్స్|నీ\s*గురించి|నువ్వు\s*ఎవరు|ఏం\s*చేయగలవు|तुम\s*कौन|क्या\s*कर\s*सकते|फीचर्स/i;
+  const greetingRe = /^(?:hi+|hello+|hey+|namaste|namaskaram|నమస్తే|నమస్కారం|नमस्ते|హలో|హాయ్|good\s*(?:morning|afternoon|evening|night)|how are you|ela unnav|ela unnaru|kaise ho|kya haal)[\s!.,?🙏]*$/i;
+
+  const deepDomainRe = new RegExp([
+    // English / Romanized Spirituality & Science
+    '\\b(?:meditat\\w*|dhyan\\w*|yoga|pranayam\\w*|breath(?:ing)?|mindful\\w*|vedas?|vedic|upanishad\\w*|gita|bhagavad|ramayan\\w*|mahabharat\\w*|bhagavatam|patanjali|sankhya|advaita|dharma|karma|atman|brahman|moksha|spiritu\\w*|conscious\\w*|soul|neuro\\w*|brain|cortisol|dopamine|serotonin|vagus|hrv|heart\\s*rate|alpha\\s*waves?|gamma\\s*waves?|plasticity|science|scientific|research|stud(?:y|ies)|paper|papers|evidence|proof|prove|quantum|physics|relativity|entropy|cosmos|universe|creation|big\\s*bang|nasadiya|psychology|mental\\s*health|anxiety|stress|ancient|scripture\\w*|verse\\w*|shloka\\w*|mantra\\w*|chakra\\w*|pineal|ayurved\\w*)\\b',
+    // Telugu Spirituality & Science
+    '(?:ధ్యానం|ధ్యాన|యోగా|యోగ|ప్రాణాయామం|శ్వాస|వేదం|వేదాలు|ఉపనిషత్|భగవద్గీత|గీత|రామాయణం|మహాభారతం|ఆధ్యాత్మిక|ఆత్మ|బ్రహ్మం|చేతన|మనస్సు|మెదడు|మెదడుపై|విజ్ఞానం|సైన్స్|శాస్త్ర|పరిశోధన|విశ్వం|సృష్టి|కర్మ|ధర్మం|మంత్రం|ఆందోళన|ఒత్తిడి)',
+    // Hindi Spirituality & Science
+    '(?:ध्यान|योग|प्राणायाम|सांस|वेद|उपनिषद|गीता|भगवद्गीता|रामायण|महाभारत|आध्यात्म|आत्मा|ब्रह्म|चेतना|मन|मस्तिष्क|दिमाग|विज्ञान|वैज्ञानिक|शोध|अध्ययन|ब्रह्मांड|सृष्टि|कर्म|धर्म|मंत्र|तनाव|चिंता)'
+  ].join('|'), 'i');
+
+  if (deepDomainRe.test(q)) {
+    return 'dual_analysis';
+  }
+  if (greetingRe.test(q) || identityOrFeatureRe.test(q)) {
+    return 'casual_fast';
+  }
+
+  return 'casual_fast';
+}
+
+module.exports = {
+  cleanEnvKey,
+  normalizeFreeLlmV1Base,
+  getFreeLlmConfig,
+  extractCleanAssistantContent,
+  inspectAndSanitizeSpiciOutput,
+  sanitizeSpiciOutput,
+  stripForeignScriptNoise,
+  classifySpiciStage1Route
+};
