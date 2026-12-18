@@ -22,45 +22,6 @@ const rateSweepTimer = setInterval(() => {
 }, 5 * 60 * 1000);
 if (typeof rateSweepTimer.unref === 'function') rateSweepTimer.unref();
 
-async function attachOptionalUser(req, _res, next) {
-  try {
-    if (req.session && req.session.userUuid && !req.currentUser) {
-      const user = await db.findByUuid(req.session.userUuid);
-      if (user && user.is_active) {
-        req.currentUser = user;
-      }
-    }
-  } catch {}
-  return next();
-}
-
-function checkVoiceRateLimit(req, res, next) {
-  if (isFounderUser(req.currentUser)) {
-    return next();
-  }
-  const userPlanId = String((req.currentUser && (req.currentUser.plan || req.currentUser.planId)) || 'free').toLowerCase();
-  const plan = getPlanById(userPlanId);
-  const limit = PLAN_VOICE_RATE_LIMITS[plan.id] || 6;
-
-  const key = (req.currentUser && req.currentUser.uuid) ? `u:${req.currentUser.uuid}` : `ip:${req.ip || 'anon'}`;
-  const now = Date.now();
-  const entry = voiceRateMap.get(key);
-  if (!entry || now - entry.windowStart >= VOICE_RATE_WINDOW_MS) {
-    voiceRateMap.set(key, { windowStart: now, count: 1 });
-    return next();
-  }
-  if (entry.count >= limit) {
-    const retryAfterSec = Math.max(1, Math.ceil((VOICE_RATE_WINDOW_MS - (now - entry.windowStart)) / 1000));
-    res.set('Retry-After', String(retryAfterSec));
-    return res.status(429).json({
-      error: `Too many voice requests (${limit}/min limit for ${plan.name} plan). Please wait ${retryAfterSec}s.`,
-      retryAfterSec
-    });
-  }
-  entry.count += 1;
-  return next();
-}
-
 const LANGUAGE_NAMES = {
   auto: 'the same language the user spoke (Telugu, Tenglish, Hindi, Hinglish, English, or any Indian language)',
   'te-IN': 'Telugu (తెలుగు)',
@@ -120,13 +81,147 @@ function cleanEnvKey(val) {
   return s.replace(/^Bearer\s+/i, '').trim();
 }
 
-router.post('/chat', attachOptionalUser, checkVoiceRateLimit, async (req, res) => {
+function buildCompletionsUrl(rawUrl) {
+  const base = String(rawUrl || '').trim().replace(/\/+$/, '');
+  if (!base) return '';
+  if (base.endsWith('/v1/chat/completions')) return base;
+  if (base.endsWith('/v1')) return `${base}/chat/completions`;
+  if (base.endsWith('/chat/completions')) return base;
+  return `${base}/v1/chat/completions`;
+}
+
+function validateVoiceBody(req, res, next) {
+  const userText = String((req.body && req.body.message) || '').trim();
+  if (!userText) {
+    return res.status(400).json({ error: 'Message is required.' });
+  }
+  req.voiceUserText = userText;
+  return next();
+}
+
+async function attachOptionalUser(req, _res, next) {
   try {
-    const { message, language = 'auto', preferredLanguage = 'auto', history = [] } = req.body || {};
-    const userText = String(message || '').trim();
-    if (!userText) {
-      return res.status(400).json({ error: 'Message is required.' });
+    if (req.session && req.session.userUuid && !req.currentUser) {
+      const user = await db.findByUuid(req.session.userUuid);
+      if (user && user.is_active) {
+        req.currentUser = user;
+      }
     }
+  } catch {}
+  return next();
+}
+
+async function resolveUserPlanId(user) {
+  if (!user) return 'free';
+  try {
+    if (user.uuid && typeof db.getUserSubscription === 'function') {
+      const sub = await db.getUserSubscription(user.uuid);
+      if (sub && (sub.plan_id || sub.planId || (sub.plan && sub.plan.id))) {
+        return String(sub.plan_id || sub.planId || sub.plan.id).toLowerCase();
+      }
+    }
+  } catch {}
+  return String(user.plan_id || user.plan || user.planId || 'free').toLowerCase();
+}
+
+async function checkVoiceRateLimit(req, res, next) {
+  if (isFounderUser(req.currentUser)) {
+    return next();
+  }
+  const userPlanId = await resolveUserPlanId(req.currentUser);
+  const plan = getPlanById(userPlanId);
+  const limit = PLAN_VOICE_RATE_LIMITS[plan.id] || 6;
+
+  const key = (req.currentUser && req.currentUser.uuid) ? `u:${req.currentUser.uuid}` : `ip:${req.ip || 'anon'}`;
+  const now = Date.now();
+  const entry = voiceRateMap.get(key);
+  if (!entry || now - entry.windowStart >= VOICE_RATE_WINDOW_MS) {
+    voiceRateMap.set(key, { windowStart: now, count: 1 });
+    return next();
+  }
+  if (entry.count >= limit) {
+    const retryAfterSec = Math.max(1, Math.ceil((VOICE_RATE_WINDOW_MS - (now - entry.windowStart)) / 1000));
+    res.set('Retry-After', String(retryAfterSec));
+    return res.status(429).json({
+      error: `Too many voice requests (${limit}/min limit for ${plan.name} plan). Please wait ${retryAfterSec}s.`,
+      retryAfterSec
+    });
+  }
+  entry.count += 1;
+  return next();
+}
+
+async function callOpenAICompatible({ name, endpoint, apiKey, model, messages }) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (apiKey) {
+    headers.Authorization = `Bearer ${apiKey}`;
+  }
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      model,
+      messages,
+      temperature: 0.7,
+      max_tokens: 220
+    }),
+    signal: AbortSignal.timeout(25000)
+  });
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => '');
+    const err = new Error(`${name} HTTP ${res.status}: ${errBody.slice(0, 200)}`);
+    err.status = res.status;
+    throw err;
+  }
+
+  const data = await res.json();
+  const rawReply =
+    data?.choices?.[0]?.message?.content ||
+    data?.reply ||
+    data?.response ||
+    '';
+  return { rawReply, provider: name };
+}
+
+async function callGeminiFallback({ apiKey, systemPrompt, recentHistory, userText }) {
+  const model = cleanEnvKey(process.env.GEMINI_FLASH_MODEL || process.env.GEMINI_MODEL) || 'gemini-2.5-flash';
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const contents = [
+    ...recentHistory.map((m) => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: m.content }]
+    })),
+    { role: 'user', parts: [{ text: userText }] }
+  ];
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemPrompt }] },
+      contents,
+      generationConfig: { temperature: 0.7, maxOutputTokens: 220 }
+    }),
+    signal: AbortSignal.timeout(25000)
+  });
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => '');
+    const err = new Error(`Gemini HTTP ${res.status}: ${errBody.slice(0, 200)}`);
+    err.status = res.status;
+    throw err;
+  }
+
+  const data = await res.json();
+  const rawReply = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join(' ') || '';
+  return { rawReply, provider: 'Gemini' };
+}
+
+router.post('/chat', validateVoiceBody, attachOptionalUser, checkVoiceRateLimit, async (req, res) => {
+  try {
+    const { language = 'auto', preferredLanguage = 'auto', history = [] } = req.body || {};
+    const userText = req.voiceUserText;
 
     const effectiveLang =
       preferredLanguage && preferredLanguage !== 'auto'
@@ -162,55 +257,110 @@ router.post('/chat', attachOptionalUser, checkVoiceRateLimit, async (req, res) =
       'Do NOT use markdown, asterisks, bullet symbols, numbered lists, links, or emojis.'
     ].join(' ');
 
-    const baseUrl = (process.env.FREELLMAPI_BASE_URL || 'http://127.0.0.1:31415/v1').replace(/\/+$/, '');
-    const modelName = process.env.FREELLMAPI_MODEL || 'auto';
-    const apiKey = cleanEnvKey(process.env.FREELLMAPI_API_KEY);
+    const messages = [
+      { role: 'system', content: systemPrompt },
+      ...recentHistory,
+      { role: 'user', content: userText }
+    ];
 
-    const headers = {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`
-    };
-
-    const upstream = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model: modelName,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          ...recentHistory,
-          { role: 'user', content: userText }
-        ],
-        temperature: 0.7,
-        max_tokens: 220
-      }),
-      signal: AbortSignal.timeout(60000)
-    });
-
-    if (!upstream.ok) {
-      const errBody = await upstream.text().catch(() => '');
-      const errMsg = `Voice LLM request failed (${upstream.status})${errBody ? `: ${errBody.slice(0, 200)}` : ''}`;
-      console.error('[voice/chat] upstream error:', errMsg);
-      return res.status(500).json({ error: errMsg });
+    const providers = [];
+    const freeKey = cleanEnvKey(process.env.FREELLMAPI_API_KEY);
+    const freeEndpoint = buildCompletionsUrl(process.env.FREELLMAPI_BASE_URL || process.env.FREELLMAPI_URL || 'http://127.0.0.1:31415/v1');
+    if (freeKey && freeEndpoint) {
+      providers.push(() =>
+        callOpenAICompatible({
+          name: 'FreeLLMAPI',
+          endpoint: freeEndpoint,
+          apiKey: freeKey,
+          model: process.env.FREELLMAPI_MODEL || 'auto',
+          messages
+        })
+      );
     }
 
-    const data = await upstream.json();
-    const rawReply =
-      data?.choices?.[0]?.message?.content ||
-      data?.reply ||
-      data?.response ||
-      '';
+    const groqKey = cleanEnvKey(process.env.GROQ_API_KEY);
+    if (groqKey) {
+      providers.push(() =>
+        callOpenAICompatible({
+          name: 'Groq',
+          endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+          apiKey: groqKey,
+          model: process.env.GROQ_MODEL || 'llama-3.1-8b-instant',
+          messages
+        })
+      );
+    }
+
+    const openRouterKey = cleanEnvKey(process.env.OPENROUTER_API_KEY);
+    if (openRouterKey) {
+      providers.push(() =>
+        callOpenAICompatible({
+          name: 'OpenRouter',
+          endpoint: 'https://openrouter.ai/api/v1/chat/completions',
+          apiKey: openRouterKey,
+          model: process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.1-8b-instruct:free',
+          messages
+        })
+      );
+    }
+
+    const openAiKey = cleanEnvKey(process.env.OPENAI_API_KEY);
+    if (openAiKey) {
+      providers.push(() =>
+        callOpenAICompatible({
+          name: 'OpenAI',
+          endpoint: 'https://api.openai.com/v1/chat/completions',
+          apiKey: openAiKey,
+          model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+          messages
+        })
+      );
+    }
+
+    const geminiKey = cleanEnvKey(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY);
+    if (geminiKey) {
+      providers.push(() =>
+        callGeminiFallback({
+          apiKey: geminiKey,
+          systemPrompt,
+          recentHistory,
+          userText
+        })
+      );
+    }
+
+    if (providers.length === 0) {
+      return res.status(503).json({ error: 'Voice AI is temporarily unavailable. Please try again shortly.' });
+    }
+
+    let rawReply = '';
+    let lastError = null;
+    for (const runProvider of providers) {
+      try {
+        const result = await runProvider();
+        rawReply = result.rawReply;
+        if (cleanSpokenText(rawReply)) {
+          break;
+        }
+      } catch (err) {
+        lastError = err;
+        console.error('[voice/chat] provider error:', err.message);
+      }
+    }
 
     const reply = cleanSpokenText(rawReply);
     if (!reply) {
-      throw new Error('Empty reply from Voice LLM.');
+      if (lastError) {
+        console.error('[voice/chat] all providers failed:', lastError.message);
+      }
+      return res.status(502).json({ error: 'Voice AI could not generate a reply right now. Please try again.' });
     }
 
     const detectedLang = detectLanguageCode(reply || userText, effectiveLang);
     return res.json({ reply, detectedLang });
   } catch (err) {
     console.error('[voice/chat] error:', err);
-    return res.status(500).json({ error: err?.message || 'Failed to process voice message.' });
+    return res.status(500).json({ error: 'Failed to process voice message.' });
   }
 });
 
