@@ -5893,8 +5893,8 @@
               <div class="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 shadow-2xl space-y-4 fade-in">
                 <div class="flex items-center justify-between border-b border-slate-200 pb-3">
                   <div>
-                    <h3 class="text-lg font-bold text-slate-900">${co ? 'BharatPe Zero-Fee UPI Checkout' : 'Spici India-Friendly Plans'}</h3>
-                    <p class="text-xs text-slate-500">${co ? 'Scan QR or open UPI app, then submit your 12-digit UTR for verification.' : '₹0 gateway fees · Transparent monthly quotas'}</p>
+                    <h3 class="text-lg font-bold text-slate-900">${co ? 'BharatPe Zero-Fee UPI Checkout' : 'Upgrade your plan'}</h3>
+                    ${co ? '<p class="text-xs text-slate-500">Scan QR or open UPI app, then submit your 12-digit UTR for verification.</p>' : ''}
                   </div>
                   <button type="button" id="bot-close-upgrade-modal-btn" class="rounded-full p-1.5 text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="h-4 w-4"></i></button>
                 </div>
@@ -5933,30 +5933,39 @@
                   <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
                     ${plans.length ? plans.map((pl) => {
                       const isCurrent = pl.id === currentPlanId;
+                      const isPlus = pl.id === 'plus';
+                      const ctaLabel = pl.id === 'free'
+                        ? (isCurrent ? 'Your current plan' : 'Free tier')
+                        : pl.id === 'plus'
+                          ? (isCurrent ? 'Current Plan · Renew' : 'Upgrade to Plus')
+                          : pl.id === 'pro'
+                            ? (isCurrent ? 'Current Plan · Renew' : 'Upgrade to Pro')
+                            : (isCurrent ? 'Current Plan · Renew' : 'Get Business');
+                      const bullets = Array.isArray(pl.benefits) && pl.benefits.length
+                        ? pl.benefits
+                        : [`${pl.quotas?.dailyMessages || 0} AI messages / day`, `${pl.quotas?.monthlyVoiceMins || 0} voice mins / mo`];
                       return `
-                        <div class="rounded-2xl border ${isCurrent ? 'border-emerald-500 bg-emerald-50/40' : 'border-slate-200 bg-white'} p-4 flex flex-col justify-between space-y-3">
-                          <div class="space-y-1.5">
-                            <div class="flex items-center justify-between gap-1">
-                              <span class="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">${esc(pl.badge || '')}</span>
-                              ${isCurrent ? '<span class="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">ACTIVE</span>' : ''}
+                        <div class="rounded-2xl border ${isPlus ? 'border-slate-900 ring-1 ring-slate-900/10' : isCurrent ? 'border-emerald-500 bg-emerald-50/30' : 'border-slate-200'} bg-white p-5 flex flex-col justify-between space-y-4 shadow-xs">
+                          <div class="space-y-2">
+                            <div class="flex items-center justify-between gap-2">
+                              <p class="text-lg font-bold text-slate-900">${esc(pl.name)}</p>
+                              ${pl.badge ? `<span class="rounded-full bg-slate-900 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-white">${esc(pl.badge)}</span>` : ''}
                             </div>
-                            <p class="text-base font-bold text-slate-900">${esc(pl.name)}</p>
-                            <p class="text-sm font-extrabold text-sky-700">${esc(pl.billingLabel)}</p>
-                            <p class="text-[11px] text-slate-600">${esc(pl.description)}</p>
-                            <ul class="pt-1 space-y-0.5 text-[11px] text-slate-700">
-                              <li>• ${pl.quotas.textRequestsPerMonth} text requests/mo</li>
-                              <li>• ${pl.quotas.voiceMinutesPerMonth} voice mins/mo</li>
-                              <li>• ${pl.quotas.documentUploadsPerMonth} doc uploads/mo</li>
+                            <p class="text-xl font-extrabold text-slate-900">${esc(pl.billingLabel)}</p>
+                            <p class="text-xs text-slate-600">${esc(pl.description)}</p>
+                            <ul class="pt-2 space-y-1.5 text-xs text-slate-700">
+                              ${bullets.map((b) => `<li class="flex items-start gap-2"><span class="text-emerald-600 font-bold">✓</span><span>${esc(b)}</span></li>`).join('')}
                             </ul>
                           </div>
                           ${pl.priceInr > 0
-                            ? `<button type="button" data-select-plan-id="${esc(pl.id)}" class="w-full rounded-full bg-slate-900 py-2 font-bold text-white hover:bg-sky-600">${isCurrent ? 'Renew / Extend' : `Pay ₹${Number(pl.priceInr).toLocaleString('en-IN')} via UPI`}</button>`
-                            : `<button type="button" disabled class="w-full rounded-full border border-slate-200 bg-slate-50 py-2 font-semibold text-slate-500">${isCurrent ? 'Current Plan' : 'Default Free Tier'}</button>`
+                            ? `<button type="button" data-select-plan-id="${esc(pl.id)}" class="w-full rounded-full ${isPlus ? 'bg-slate-900 text-white hover:bg-slate-800' : 'border border-slate-300 bg-white text-slate-900 hover:bg-slate-50'} py-2.5 text-xs font-bold transition">${ctaLabel}</button>`
+                            : `<button type="button" disabled class="w-full rounded-full border border-slate-200 bg-slate-100 py-2.5 text-xs font-semibold text-slate-400 cursor-not-allowed">${ctaLabel}</button>`
                           }
                         </div>
                       `;
                     }).join('') : '<p class="col-span-full py-6 text-center text-slate-500">Loading plans...</p>'}
                   </div>
+                  <p class="text-center text-[11px] text-slate-400 pt-1">*Subject to fair usage limits.</p>
                 `}
               </div>
             </div>

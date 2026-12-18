@@ -31,28 +31,26 @@ const PLANS = [
   {
     id: 'free',
     name: 'Free',
-    badge: 'Free Tier',
+    badge: '',
     priceInr: 0,
-    annualPriceInr: 0,
     billingLabel: '₹0 / month',
-    annualBillingLabel: '₹0 / year',
     effectiveMonthlyInr: 0,
     durationDays: 30,
-    description: 'Explore Today\'s Live Feed, fast AI messages, and Voice Mode.',
+    description: 'Explore Spirituality & Science every day',
     benefits: [
-      '25 AI messages / day (Fast model)',
-      '2 document or image uploads / day (up to 5MB)',
-      '5 mins / day Voice Mode (30 mins / month)',
-      'Today\'s Live Feed & Q&A'
+      'Standard Spici AI chats',
+      'Today-Only Live Feed & Q&A',
+      '@spici comment replies',
+      'Basic Voice Mode'
     ],
     quotas: {
-      dailyMessages: 25,
+      dailyMessages: 15,
       dailyFileUploads: 2,
       maxFileSizeMb: 5,
       dailyVoiceMins: 5,
       monthlyVoiceMins: 30,
       rateLimitPerMin: 6,
-      textRequestsPerMonth: 750,
+      textRequestsPerMonth: 450,
       voiceMinutesPerMonth: 30,
       documentUploadsPerMonth: 60
     }
@@ -60,28 +58,26 @@ const PLANS = [
   {
     id: 'plus',
     name: 'Plus',
-    badge: 'Most Popular',
-    priceInr: 199,
-    annualPriceInr: 1999,
-    billingLabel: '₹199 / month',
-    annualBillingLabel: '₹1,999 / year',
-    annualSaveBadge: '2 months free',
-    effectiveMonthlyInr: 199,
+    badge: 'POPULAR',
+    priceInr: 99,
+    billingLabel: '₹99 / month',
+    effectiveMonthlyInr: 99,
     durationDays: 30,
-    description: 'Daily Smart Dual-Analysis, PDF & image uploads, and 2 hours of Voice Mode.',
+    description: 'More access to Spici AI & Voice',
     benefits: [
-      '200 messages / day + 40 Smart Dual-Analysis / day',
-      '12 PDF & image uploads / day (up to 15MB)',
-      '120 mins / month Voice Mode (Telugu, Hindi, English & Indian languages)',
-      'Saved Chat History, Voice Transcript PDF & Ad-free'
+      'Everything in Free',
+      'Unlimited everyday chats*',
+      'Full Dual-Analysis (Ancient Library + Science)',
+      'Multilingual Voice Mode (Telugu, Hindi, English+)',
+      'AI image generation',
+      'Faster responses'
     ],
     quotas: {
-      dailyMessages: 200,
-      dailySmartMessages: 40,
+      dailyMessages: 100,
       dailyFileUploads: 12,
       maxFileSizeMb: 15,
       monthlyVoiceMins: 120,
-      textRequestsPerMonth: 6000,
+      textRequestsPerMonth: 3000,
       voiceMinutesPerMonth: 120,
       documentUploadsPerMonth: 360
     }
@@ -89,57 +85,53 @@ const PLANS = [
   {
     id: 'pro',
     name: 'Pro',
-    badge: 'Best Value',
-    priceInr: 499,
-    annualPriceInr: 4999,
-    billingLabel: '₹499 / month',
-    annualBillingLabel: '₹4,999 / year',
-    annualSaveBadge: '2 months free',
-    effectiveMonthlyInr: 499,
+    badge: '',
+    priceInr: 299,
+    billingLabel: '₹299 / month',
+    effectiveMonthlyInr: 299,
     durationDays: 30,
-    description: 'High-speed priority & smart models, large uploads, and 5 hours of Voice Mode.',
+    description: 'Maximum intelligence & priority access',
     benefits: [
-      '500+ priority messages / day (Smart & Dual-Analysis)',
-      '50 large PDF & media uploads / day (up to 50MB)',
-      '300 mins / month Real-Time Voice Mode',
-      'Early access to new features & Founding Pro badge'
+      'Everything in Plus',
+      'Maximum chat & Voice Mode limits',
+      'Deeper Personal Intelligence memory',
+      'Priority routing to top models',
+      'Early access to new features',
+      'Pro profile badge'
     ],
     quotas: {
-      dailyMessages: 500,
+      dailyMessages: 300,
       dailyFileUploads: 50,
       maxFileSizeMb: 50,
       monthlyVoiceMins: 300,
-      textRequestsPerMonth: 15000,
+      textRequestsPerMonth: 9000,
       voiceMinutesPerMonth: 300,
       documentUploadsPerMonth: 1500
     }
   },
   {
-    id: 'weekly',
-    name: 'Student Weekly Pass',
-    badge: '7-Day Pass',
-    priceInr: 49,
-    annualPriceInr: 49,
-    billingLabel: '₹49 / 7 days',
-    annualBillingLabel: '₹49 / 7 days',
-    effectiveMonthlyInr: 49,
-    durationDays: 7,
-    description: 'Same Plus benefits valid for 7 days—great for exams/projects via instant BharatPe UPI QR.',
+    id: 'business',
+    name: 'Business',
+    badge: '',
+    priceInr: 499,
+    billingLabel: '₹499 / user / month',
+    effectiveMonthlyInr: 499,
+    durationDays: 30,
+    description: 'For teams, colleges & research groups',
     benefits: [
-      '200 messages / day + 40 Smart Dual-Analysis / day',
-      '12 PDF & image uploads / day (up to 15MB)',
-      '120 mins Voice Mode (valid 7 days)',
-      'Saved Chat History, Voice Transcript PDF & Ad-free'
+      'Everything in Pro',
+      'Higher team usage limits',
+      'Verified Organization badge on Feed & Q&A',
+      'Priority support & custom onboarding'
     ],
     quotas: {
-      dailyMessages: 200,
-      dailySmartMessages: 40,
-      dailyFileUploads: 12,
-      maxFileSizeMb: 15,
-      monthlyVoiceMins: 120,
-      textRequestsPerMonth: 1400,
-      voiceMinutesPerMonth: 120,
-      documentUploadsPerMonth: 84
+      dailyMessages: 500,
+      dailyFileUploads: 100,
+      maxFileSizeMb: 50,
+      monthlyVoiceMins: 600,
+      textRequestsPerMonth: 15000,
+      voiceMinutesPerMonth: 600,
+      documentUploadsPerMonth: 3000
     }
   }
 ];
@@ -160,7 +152,7 @@ const REFUND_POLICY = {
 const LEGACY_PLAN_ALIASES = {
   starter: 'plus',
   annual_intro: 'plus',
-  business_pilot: 'pro'
+  business_pilot: 'business'
 };
 
 function getPlanById(planId) {
