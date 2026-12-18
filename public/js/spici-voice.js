@@ -16,9 +16,10 @@
 
   const CSS = `
     #spici-voice-fab {
-      width: 44px;
-      height: 44px;
+      width: 38px;
+      height: 38px;
       flex-shrink: 0;
+      margin-left: 2px;
       border-radius: 9999px;
       border: 1px solid rgba(255, 255, 255, 0.25);
       background: radial-gradient(circle at 30% 30%, #f59e0b, #8b5cf6 58%, #06b6d4);
@@ -195,21 +196,10 @@
       0%, 100% { transform: scale(1); }
       50% { transform: scale(1.14); }
     }
-    .sv-status {
-      font-size: 16px;
-      font-weight: 500;
-      letter-spacing: 0.02em;
-      color: rgba(226, 232, 240, 0.9);
-      text-align: center;
-    }
     .sv-transcript-box {
       width: 100%;
       max-height: 185px;
       overflow-y: auto;
-      overflow-x: hidden;
-      overscroll-behavior: contain;
-      scrollbar-width: thin;
-      scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
       background: rgba(255, 255, 255, 0.04);
       border: 1px solid rgba(255, 255, 255, 0.1);
       border-radius: 16px;
@@ -219,20 +209,6 @@
       gap: 8px;
       font-size: 14px;
       line-height: 1.55;
-    }
-    .sv-transcript-box::-webkit-scrollbar {
-      width: 6px;
-    }
-    .sv-transcript-box::-webkit-scrollbar-track {
-      background: transparent;
-      margin: 10px 0;
-    }
-    .sv-transcript-box::-webkit-scrollbar-thumb {
-      background: rgba(255, 255, 255, 0.18);
-      border-radius: 9999px;
-    }
-    .sv-transcript-box::-webkit-scrollbar-thumb:hover {
-      background: rgba(255, 255, 255, 0.32);
     }
     .sv-transcript-box.visible {
       display: flex;
@@ -334,7 +310,6 @@
         <div class="sv-orb-wrap" id="sv-orb-wrap" data-state="listening">
           <div class="sv-orb"></div>
         </div>
-        <div class="sv-status" id="sv-status">Listening...</div>
         <div class="sv-transcript-box" id="sv-transcript-box"></div>
       </div>
 
@@ -360,13 +335,8 @@
   }
 
   function mountFabInChatForm(fab) {
-    const row = document.getElementById('bot-composer-row');
-    if (row && fab.parentElement !== row) {
-      row.appendChild(fab);
-      return;
-    }
     const form = document.getElementById('bot-chat-form');
-    if (!row && form && fab.parentElement !== form) {
+    if (form && fab.parentElement !== form) {
       form.appendChild(fab);
     }
   }
@@ -380,7 +350,6 @@
     observer.observe(document.body, { childList: true, subtree: true });
 
     const orbWrap = document.getElementById('sv-orb-wrap');
-    const statusEl = document.getElementById('sv-status');
     const transcriptBtn = document.getElementById('sv-transcript-btn');
     const transcriptBox = document.getElementById('sv-transcript-box');
     const muteBtn = document.getElementById('sv-mute-btn');
@@ -528,15 +497,6 @@
 
     function setOrbState(state) {
       orbWrap.setAttribute('data-state', state);
-      if (statusEl) {
-        const labels = {
-          listening: 'Listening...',
-          thinking: 'Thinking...',
-          speaking: 'Speaking...',
-          muted: 'Muted'
-        };
-        statusEl.textContent = labels[state] || 'Listening...';
-      }
     }
 
     function appendTranscript(role, text) {
@@ -980,7 +940,6 @@
         isProcessing = false;
         if (err?.name === 'AbortError' || !isOpen) return;
         console.error('[spici-voice] chat error:', err);
-        appendTranscript('assistant', err?.message || 'Sorry, I could not respond right now. Please try again.');
         setOrbState(isMuted ? 'muted' : 'listening');
         if (!isMuted) startListening();
       }
