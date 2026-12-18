@@ -499,14 +499,25 @@
       orbWrap.setAttribute('data-state', state);
     }
 
+    function stripThinkingFromTranscript(text) {
+      return String(text || '')
+        .replace(/<(?:think|thought|reasoning)>[\s\S]*?<\/(?:think|thought|reasoning)>/gi, '')
+        .replace(/<(?:think|thought|reasoning)>[\s\S]*$/gi, '')
+        .replace(/(?:^|\n)\s*(?:Here(?:'s| is) a |My )?thinking process\s*:[\s\S]*?(?=\n\s*(?:Final Answer|Response|Answer)\s*:|$)/gi, '')
+        .replace(/^\s*(?:Final Answer|Response|Answer)\s*:\s*/i, '')
+        .trim();
+    }
+
     function appendTranscript(role, text) {
       if (role !== 'user' && role !== 'assistant') return;
-      callTurns.push({ role: role === 'user' ? 'user' : 'spici', text });
+      const cleanText = role === 'assistant' ? stripThinkingFromTranscript(text) : String(text || '').trim();
+      if (!cleanText) return;
+      callTurns.push({ role: role === 'user' ? 'user' : 'spici', text: cleanText });
       const line = document.createElement('div');
       line.className = `sv-t-line ${role}`;
       const label = role === 'user' ? 'You:' : 'Spici:';
       line.innerHTML = `<strong>${label}</strong><span></span>`;
-      line.querySelector('span').textContent = text;
+      line.querySelector('span').textContent = cleanText;
       transcriptBox.appendChild(line);
       requestAnimationFrame(() => {
         transcriptBox.scrollTop = transcriptBox.scrollHeight;
