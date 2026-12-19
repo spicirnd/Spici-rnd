@@ -5909,8 +5909,13 @@
           sendBtn.classList.toggle('inline-flex', hasText);
         }
         if (micBtn) {
-          micBtn.classList.toggle('hidden', hasText);
-          micBtn.classList.toggle('inline-flex', !hasText);
+          micBtn.classList.add('hidden');
+          micBtn.classList.remove('inline-flex');
+        }
+        const voiceFab = document.getElementById('spici-voice-fab');
+        if (voiceFab) {
+          voiceFab.classList.toggle('hidden', hasText);
+          voiceFab.style.display = hasText ? 'none' : 'inline-flex';
         }
       }
 
@@ -6012,14 +6017,14 @@
                   <i data-lucide="plus" class="h-4 w-4"></i>
                 </button>
                 <input id="bot-prompt-input" type="text" autocomplete="off" aria-autocomplete="none" autocorrect="off" value="${esc(botPromptDraft)}" placeholder="Ask Spici AI anything..." class="min-w-0 flex-1 bg-transparent px-1.5 py-1.5 text-base text-slate-900 placeholder-slate-400 focus:outline-none" />
-                <button type="button" id="bot-voice-btn" class="${(botPromptDraft && botPromptDraft.trim()) || pendingBotMedia ? 'hidden' : 'inline-flex'} h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-slate-700 transition hover:bg-slate-200" title="Voice Dictation" aria-label="Voice Dictation">
+                <button type="button" id="bot-voice-btn" style="display:none" class="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-slate-700 transition hover:bg-slate-200" title="Voice Dictation" aria-label="Voice Dictation">
                   <i data-lucide="mic" class="h-4 w-4"></i>
                 </button>
                 <button type="submit" id="bot-send-btn" class="grok-send-btn ${(botPromptDraft && botPromptDraft.trim()) || pendingBotMedia ? 'inline-flex' : 'hidden'} h-8 w-8 shrink-0 items-center justify-center rounded-full transition" title="Send" aria-label="Send">
                   <i data-lucide="arrow-up" class="h-4 w-4"></i>
                 </button>
               </form>
-              <button type="button" id="bot-live-voice-btn" class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white shadow-sm transition hover:bg-sky-600 ${spiciVoiceMode ? 'active ring-2 ring-sky-400' : ''}" title="Gemini Live Audio" aria-label="Gemini Live Audio">
+              <button type="button" id="bot-live-voice-btn" style="display:none" class="hidden h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white shadow-sm transition hover:bg-sky-600 ${spiciVoiceMode ? 'active ring-2 ring-sky-400' : ''}" title="Gemini Live Audio" aria-label="Gemini Live Audio">
                 <i data-lucide="audio-lines" class="h-4 w-4"></i>
               </button>
             </div>

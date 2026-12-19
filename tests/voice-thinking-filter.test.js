@@ -143,7 +143,7 @@ test('4. spiciAgent.invokeOpenAICompatFallback strips <think> blocks and ignores
   }
 });
 
-test('5. spiciAgent.runSpiciAgent in voiceMode sets thinkingBudget: 0 and filters Gemini thought parts', async () => {
+test('5. spiciAgent.runSpiciAgent in voiceMode sets thinkingBudget: 128 and filters Gemini thought parts', async () => {
   const origFetch = global.fetch;
   const origGemini = process.env.GEMINI_API_KEY;
   const origGroq = process.env.GROQ_API_KEY;
@@ -187,7 +187,7 @@ test('5. spiciAgent.runSpiciAgent in voiceMode sets thinkingBudget: 0 and filter
     assert.equal(result.reply.includes("Here's a thinking process"), false);
     assert.equal(result.reply.includes('Consciousness is awareness itself.'), true);
     assert.ok(capturedBodies.length >= 1);
-    assert.deepEqual(capturedBodies[0].generationConfig.thinkingConfig, { thinkingBudget: 0 });
+    assert.deepEqual(capturedBodies[0].generationConfig.thinkingConfig, { thinkingBudget: 128 });
   } finally {
     global.fetch = origFetch;
     if (origGemini === undefined) delete process.env.GEMINI_API_KEY;

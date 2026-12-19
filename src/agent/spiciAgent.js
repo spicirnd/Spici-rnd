@@ -2978,6 +2978,100 @@ async function runSpiciAgent({
     let resolvedModelUsed = modelName;
 
     const callFreeLlm = async ({ targetModel, msgs, maxTok, temp, topP = 0.9, timeoutMs = 45000, streamToClient = false }) => {
+      // [SPICI_DIRECT_GEMINI_TEXT_START]
+      const directGeminiKeys = [
+        ...String(process.env.GEMINI_API_KEYS || '').split(','),
+        String(process.env.GEMINI_API_KEY || ''),
+        String(process.env.GEMINI_API_KEY_2 || ''),
+        String(process.env.GEMINI_API_KEY_3 || '')
+      ]
+        .map((k) => String(k || '').trim().replace(/^["']|["']$/g, ''))
+        .filter((k, idx, arr) => k && arr.indexOf(k) === idx);
+      if (directGeminiKeys.length > 0 && process.env.SPICI_FORCE_FREELLM !== '1') {
+        const defaultTargets = [{"model":"gemini-3-flash-preview","budget":128},{"model":"gemini-4-helium","budget":128},{"model":"gemini-3.7-flash","budget":128},{"model":"gemini-3.8-flash","budget":128}];
+        const envModel = String(process.env.GEMINI_TEXT_MODEL || '').trim();
+        const directTargets = envModel
+          ? [{ model: envModel, budget: 128 }, ...defaultTargets.filter((t) => t.model !== envModel)]
+          : defaultTargets;
+        const cooldownMap = (globalThis.__spiciGeminiCooldown = globalThis.__spiciGeminiCooldown || new Map());
+        const sysParts = [
+          "FACTUAL PRECISION RULE: Answer accurately in the user's exact language. For kinship/lineage questions (Telugu: తండ్రి=father, తాత=grandfather, ముత్తాత=great-grandfather), verify each generation step before answering so you never confuse తాత with ముత్తాత or contradict yourself. Never output thinking steps."
+        ];
+        const contents = [];
+        for (const m of (Array.isArray(msgs) ? msgs : [])) {
+          const txt = String(m?.content || '').trim();
+          if (!txt) continue;
+          if (m.role === 'system') {
+            sysParts.push(txt);
+            continue;
+          }
+          const gRole = m.role === 'assistant' ? 'model' : 'user';
+          const prev = contents[contents.length - 1];
+          if (prev && prev.role === gRole) {
+            prev.parts[0].text += '\n\n' + txt;
+          } else {
+            contents.push({ role: gRole, parts: [{ text: txt }] });
+          }
+        }
+        if (contents.length === 0) {
+          contents.push({ role: 'user', parts: [{ text: String(queryText || 'Hello') }] });
+        }
+        const perAttemptTimeoutMs = Math.max(12000, Math.min(Number(timeoutMs) || 18000, 20000));
+        for (let kIdx = 0; kIdx < directGeminiKeys.length; kIdx++) {
+          const gKey = directGeminiKeys[kIdx];
+          for (const target of directTargets) {
+            const coolKey = `${kIdx}:${target.model}`;
+            const coolUntil = cooldownMap.get(coolKey) || 0;
+            if (coolUntil > Date.now()) continue;
+            try {
+              const callGeminiOnce = async (budgetVal) => {
+                const baseTokens = Math.max(300, Number(maxTok) || 600);
+                const genCfg = {
+                  temperature: typeof temp === "number" ? Math.min(temp, 0.35) : 0.25,
+                  topP: typeof topP === "number" ? topP : 0.9,
+                  maxOutputTokens: budgetVal > 0 ? baseTokens + budgetVal + 128 : baseTokens
+                };
+                if (typeof budgetVal === "number") genCfg.thinkingConfig = { thinkingBudget: budgetVal };
+                const body = {
+                  contents,
+                  generationConfig: genCfg,
+                  systemInstruction: { parts: [{ text: sysParts.join('\n\n') }] }
+                };
+                const gUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(target.model)}:generateContent?key=${encodeURIComponent(gKey)}`;
+                return fetch(gUrl, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(body),
+                  signal: AbortSignal.timeout(perAttemptTimeoutMs)
+                });
+              };
+              let gRes = await callGeminiOnce(target.budget);
+              if (gRes.status === 400 && typeof target.budget === "number") {
+                gRes = await callGeminiOnce(null);
+              }
+              if (gRes.ok) {
+                const gData = await gRes.json().catch(() => ({}));
+                const gParts = gData?.candidates?.[0]?.content?.parts || [];
+                const gRaw = gParts.filter((p) => !p?.thought && typeof p?.text === 'string').map((p) => p.text).join('').trim();
+                if (gRaw) {
+                  if (streamToClient && typeof onToken === 'function' && !isCommentReply && !voiceMode) {
+                    streamedReply = true;
+                    onToken(gRaw);
+                  }
+                  return { raw: gRaw, model: target.model };
+                }
+              } else {
+                if (gRes.status === 429) cooldownMap.set(coolKey, Date.now() + 60000);
+                console.warn('[SpiciAgent] Direct Gemini HTTP', gRes.status, 'for', target.model, `(key #${kIdx + 1})`);
+              }
+            } catch (gErr) {
+              console.warn('[SpiciAgent] Direct Gemini attempt failed for', target.model, ':', gErr?.message || gErr);
+            }
+          }
+        }
+        if (targetModel === 'auto') targetModel = 'free-router';
+      }
+      // [SPICI_DIRECT_GEMINI_TEXT_END]
       const headers = { 'Content-Type': 'application/json' };
       if (freeLlmConfig.apiKey) {
         headers.Authorization = `Bearer ${freeLlmConfig.apiKey}`;
