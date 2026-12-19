@@ -1,5 +1,5 @@
     :root {
-      --font-main: 'Inter', 'Noto Sans Telugu', sans-serif;
+      --font-main: 'Inter', 'Noto Sans Devanagari', 'Noto Sans Telugu', sans-serif;
       --bg: #0B0D12;
       --surface: #13161F;
       --text: #FFFFFF;

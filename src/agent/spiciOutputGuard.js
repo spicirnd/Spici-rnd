@@ -145,7 +145,11 @@ function inspectAndSanitizeSpiciOutput(rawText, { isVoice = false, expectedLang 
   text = text
     .replace(/\b(?:FreeLLMAPI|Gemini|Groq|OpenAI|OpenRouter|Nemotron|NVIDIA|Anthropic|Claude|Qwen|Llama|DeepSeek)\b/gi, 'Spici AI')
     .replace(/(?:నెమోట్రాన్|నెమotron|ఎన్విడియా)/g, 'స్పైసీ')
+    .replace(/[\u0966-\u096F\u09E6-\u09EF\u0AE6-\u0AEF]/g, (ch) => String((ch.charCodeAt(0) - (ch >= '\u0AE6' ? 0x0AE6 : ch >= '\u09E6' ? 0x09E6 : 0x0966))))
     .trim();
+  if (/[\u0C00-\u0C7F]{8,}/.test(text)) {
+    text = text.replace(/[\u0900-\u097F\u0980-\u09FF\u0A80-\u0AFF]+/g, '');
+  }
 
   // 5. Remove any headings left empty after stripping fillers and ensure Markdown headings start on new lines
   text = stripEmptyMarkdownSections(text);
