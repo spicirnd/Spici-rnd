@@ -2001,3 +2001,18 @@
     bottom: calc(52px + env(safe-area-inset-bottom, 0px)) !important;
   }
 }
+
+/* Spici AI dark-mode contrast fixes */
+html.dark #app-view-bot .bg-white,
+html.dark #app-view-bot .bg-slate-50,
+html.dark #app-view-bot .bg-slate-50\/90,
+html.dark #app-view-bot .bg-slate-100 { background-color: #161b26 !important; border-color: rgba(255,255,255,0.12) !important; color: #f1f5f9 !important; }
+html.dark #app-view-bot .text-slate-900,
+html.dark #app-view-bot .text-slate-800,
+html.dark #app-view-bot .text-slate-700,
+html.dark #app-view-bot strong,
+html.dark #app-view-bot details summary { color: #f1f5f9 !important; }
+html.dark #app-view-bot .text-slate-600,
+html.dark #app-view-bot .text-slate-500 { color: #94a3b8 !important; }
+html.dark .grok-sidebar button, html.dark .grok-sidebar span, html.dark .grok-sidebar a { color: #e2e8f0; }
+html.dark #bot-new-chat-btn, html.dark #bot-top-new-chat-btn { background-color: #1e293b !important; border-color: rgba(255,255,255,0.16) !important; color: #f8fafc !important; }

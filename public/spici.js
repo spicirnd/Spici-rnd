@@ -1037,7 +1037,7 @@
         if (!getCurrentUser()) return null;
         const now = Date.now();
         if (!force && grokBootstrapPromise) return grokBootstrapPromise;
-        if (!force && (now - lastGrokBootstrapTs < 2500)) return null;
+        if (!force && (now - lastGrokBootstrapTs < (fromRealtime ? 60000 : 10000))) return null;
         grokBootstrapPromise = spiciApi('/api/agent/bootstrap')
           .then((d) => {
             lastGrokBootstrapTs = Date.now();
@@ -1909,7 +1909,7 @@
         try {
           storedTheme = localStorage.getItem('spici_theme') || '';
         } catch {}
-        const mode = appSet.theme || storedTheme || 'dark';
+        const mode = appSet.theme || storedTheme || 'light';
         let useDark = true;
         if (mode === 'light') useDark = false;
         else if (mode === 'system' && window.matchMedia) {
@@ -4414,9 +4414,12 @@
         };
       }
 
+      let activeBotAbortController = null;
+      let activeBotRequestSeq = 0;
       async function streamLangGraphAgent({ sessionId, message, history, media, modelMode, styleRule, tempMode, customApiKey, botId, skillSlug, teamMode, approvalMode, preferredLang, voiceMode, onProgress, onToken }) {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 45000);
+        activeBotAbortController = controller;
+        const timeoutId = setTimeout(() => controller.abort(), 120000);
         try {
           const resp = await fetch('/api/agent/chat/stream', {
             method: 'POST',
@@ -4495,6 +4498,7 @@
           return finalPayload;
         } finally {
           clearTimeout(timeoutId);
+          if (activeBotAbortController === controller) activeBotAbortController = null;
         }
       }
 
@@ -9668,6 +9672,8 @@
         }
         if (t.closest('#bot-new-chat-btn') || t.closest('#bot-top-new-chat-btn') || t.closest('#bot-clear-chat-btn')) {
           if (spiciVoiceMode) stopSpiciVoiceMode();
+          activeBotRequestSeq += 1;
+          if (activeBotAbortController) { try { activeBotAbortController.abort(); } catch {} activeBotAbortController = null; }
           isBotStreaming = false;
           isBotThinking = false;
           state.botMessages = [];
@@ -9690,6 +9696,9 @@
         const loadSessBtn = t.closest('[data-load-session]');
         if (loadSessBtn) {
           if (spiciVoiceMode) stopSpiciVoiceMode();
+          activeBotRequestSeq += 1;
+          if (activeBotAbortController) { try { activeBotAbortController.abort(); } catch {} activeBotAbortController = null; }
+          isBotStreaming = false; isBotThinking = false;
           const s = (state.botSessions || []).find((x) => x.id === loadSessBtn.dataset.loadSession);
           if (s) {
             state.activeBotSessionId = s.id;
@@ -10276,6 +10285,7 @@
         const botForm = e.target.closest('#bot-chat-form');
         if (botForm) {
           e.preventDefault();
+          if (isBotStreaming) { showToast('Please wait for the current response to finish or start a New chat.'); return; }
           const inp = document.getElementById('bot-prompt-input');
           const txt = inp ? inp.value.trim() : '';
           if (!txt && !pendingBotMedia) return;
@@ -10331,10 +10341,11 @@
             if (!state.botTempMode && !state.activeBotSessionId) {
               state.activeBotSessionId = 'bs-' + Date.now();
             }
+            const reqSeq = ++activeBotRequestSeq;
             isBotStreaming = true;
             if (spiciVoiceMode) isBotThinking = true;
             const msgId = 'bm-b-' + Date.now();
-            const botMsg = { id: msgId, role: 'bot', text: '', statusText: 'Thinking — working on it...', sources: [], steps: [], actionsTaken: [], time: nowLabel };
+            const botMsg = { id: msgId, role: 'bot', text: '', statusText: 'Connecting to Spici AI...', sources: [], steps: [], actionsTaken: [], time: nowLabel };
             state.botMessages.push(botMsg);
             renderBotView(); if (window.lucide) window.lucide.createIcons();
             const autoScrollOn = !(state.spiciSettings && state.spiciSettings.behavior && state.spiciSettings.behavior.autoScroll === false);
@@ -10346,6 +10357,7 @@
             scrollBot();
 
             const handleAgentSuccess = async (payload) => {
+              if (reqSeq !== activeBotRequestSeq) return;
               if (payload && payload.geminiModel === 'geo-blocked-fallback' && state.aiConfig && state.aiConfig.geminiKey && state.aiConfig.geminiKey.trim()) {
                 const browserGemini = await askLiveGeminiIfConfigured(txt, mediaCopy, null, prevHistory);
                 if (browserGemini && browserGemini.text) {
@@ -10460,6 +10472,14 @@
                 }
               }
             }).then(handleAgentSuccess).catch(async (err) => {
+              if (reqSeq !== activeBotRequestSeq) return;
+              if (err && err.name === 'AbortError') {
+                isBotStreaming = false; isBotThinking = false;
+                const target = state.botMessages.find((m) => m.id === msgId);
+                if (target) { target.statusText = ''; if (!target.text) target.text = 'Request timed out. Please try sending your question again.'; }
+                renderBotView(); if (window.lucide) window.lucide.createIcons(); scrollBot();
+                showToast('Response timed out - please retry.', 'error'); return;
+              }
               if (err && err.status === 429) {
                 isBotStreaming = false;
                 isBotThinking = false;
@@ -12784,7 +12804,7 @@
       setInterval(updateMidnightCountdown, 60000);
 
       const pollUpdates = () => {
-        if (document.visibilityState !== 'visible') return;
+        if (document.visibilityState !== 'visible' || isBotStreaming) return;
         if (state.appTab === 'bot') {
           const inp = document.getElementById('bot-prompt-input');
           if ((document.activeElement && document.activeElement.id === 'bot-prompt-input') || (inp && inp.value.trim().length > 0)) {
@@ -12793,7 +12813,7 @@
         }
         syncFromBackend({ fromRealtime: true });
       };
-      sseSyncTimer = setInterval(pollUpdates, 8000);
+      sseSyncTimer = setInterval(pollUpdates, 30000);
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
           syncFromBackend({ fromRealtime: true });

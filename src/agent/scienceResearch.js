@@ -68,7 +68,7 @@ const INDIC_TO_SCIENCE_TERMS = [
   [/నిద్ర|नींद/gi, 'sleep'],
   [/హృదయ|గుండె|दिल|हृदय/gi, 'heart rate variability'],
   [/ఆత్మ|చేతన|आत्मा|चेतना/gi, 'consciousness'],
-  [/మనస్సు|मन/gi, 'mind cognition'],
+  [/మనస్సు|మనసుకు|మనసు|मन/gi, 'mind cognition'],
   [/విశ్వం|సృష్టి|ब्रह्मांड|सृष्टि/gi, 'cosmology universe'],
   [/విజ్ఞానం|సైన్స్|శాస్త్ర|विज्ञान/gi, 'science']
 ];
@@ -130,7 +130,7 @@ function reconstructAbstract(invertedIndex) {
 
 async function fetchOpenAlex(query, limit) {
   try {
-    const url = `https://api.openalex.org/works?search=${encodeURIComponent(query)}&per-page=${limit}`;
+    const url = `https://api.openalex.org/works?search=${encodeURIComponent(query)}&filter=type:article,is_retracted:false&sort=relevance_score:desc&per-page=${limit}`;
     const res = await fetch(url, {
       headers: { Accept: 'application/json', 'User-Agent': 'SpiciAI/1.0' },
       signal: AbortSignal.timeout(6000)
@@ -226,10 +226,14 @@ async function searchLiveScience(query, limit = 3) {
     .split(/\s+/)
     .filter((w) => w.length >= 3 && !['science', 'effects', 'effect'].includes(w));
 
+  const minMatches = queryTokens.length >= 2 ? 2 : 1;
   const combined = [...openAlexResults, ...arxivResults].filter((paper) => {
-    if (!queryTokens.length) return true;
-    const hay = `${paper.title || ''} ${paper.summary || ''}`.toLowerCase();
-    return queryTokens.some((tok) => hay.includes(tok));
+    if (!queryTokens.length) return false;
+    const titleLow = String(paper.title || '').toLowerCase();
+    const hay = `${titleLow} ${paper.summary || ''}`.toLowerCase();
+    if (queryTokens.filter((tok) => hay.includes(tok)).length < minMatches) return false;
+    if (/live\s*stream|autoethnograph|xgboost|you only look once|few-shot learners/i.test(titleLow)) return queryTokens.some((tok) => /stream|xgboost|yolo|llm/.test(tok));
+    return true;
   });
   scienceCache.set(cacheKey, { ts: Date.now(), data: combined });
   return combined;

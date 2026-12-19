@@ -83,8 +83,13 @@ async function fetchOpenAlexWorks(query) {
 }
 
 async function buildEvidenceContext({ queryText, userId = null }) {
-  const terms = extractSearchTerms(queryText);
-  const searchStr = terms.join(' ').trim() || String(queryText || '').slice(0, 80);
+  const rawTrim = String(queryText || '').trim();
+  const isGreetingOnly = /^(?:hi+|hello+|hey+|namaste|నమస్తే|नमस्ते|good\s+(?:morning|afternoon|evening))[\s!.,?]*$/i.test(rawTrim);
+  const terms = isGreetingOnly ? [] : extractSearchTerms(queryText);
+  if (isGreetingOnly || terms.length === 0) {
+    return { citations: [], contextLines: 'No live external or vault citations were retrieved for this query.', systemInstruction: '' };
+  }
+  const searchStr = terms.join(' ').trim();
 
   const [vaultEntries, wikiHit, openAlexHits] = await Promise.all([
     typeof db.getKnowledgeVault === 'function' ? db.getKnowledgeVault(userId).catch(() => []) : Promise.resolve([]),
@@ -116,7 +121,8 @@ async function buildEvidenceContext({ queryText, userId = null }) {
     });
   }
 
-  for (const w of openAlexHits) citations.push(w);
+  const relevantOpenAlex = openAlexHits.filter((w) => terms.filter((t) => String(w.title || '').toLowerCase().includes(t)).length >= (terms.length >= 2 ? 2 : 1));
+  for (const w of relevantOpenAlex) citations.push(w);
   if (wikiHit) citations.push(wikiHit);
 
   const contextLines = citations.length
