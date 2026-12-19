@@ -1,0 +1,12 @@
+[1mdiff --git a/public/index.html b/public/index.html[m
+[1mindex 71a06d6..a2630ac 100644[m
+[1m--- a/public/index.html[m
+[1m+++ b/public/index.html[m
+[36m@@ -900,6 +900,6 @@[m
+   <script src="/spici-live-voice.js?v=fix10"></script>[m
+   <script src="/js/spici-categories.js?v=1"></script>[m
+   <script src="/spici.js?v=fix23"></script>[m
+[31m-  <script src="/js/spici-voice.js?v=13" defer></script>[m
+[32m+[m[32m  <script src="/js/spici-voice.js?v=15" defer></script>[m
+ </body>[m
+ </html>[m
