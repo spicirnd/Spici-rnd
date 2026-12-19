@@ -578,3 +578,76 @@ test('8. Auth rate limiting returns 429 after threshold', async () => {
   }
   assert.equal(got429, true, 'Expected 429 rate limit response on /api/auth/login');
 });
+
+test('9. Evidence Meter guard supports all 4 badge states, deduplicates/cleans malformed tags, and strips in voiceMode', () => {
+  const { inspectAndSanitizeSpiciOutput } = require('../src/agent/spiciOutputGuard');
+
+  for (const level of ['SUPPORTED', 'PARTIAL', 'PHILOSOPHICAL', 'UNSUPPORTED']) {
+    const raw = `[[EVIDENCE:${level.toLowerCase()}]]\nMeditation alters neural activity.\n\n[[EVIDENCE:SUPPORTED]]`;
+    const chatOut = inspectAndSanitizeSpiciOutput(raw, { isVoice: false });
+    assert.equal(chatOut.text.startsWith(`[[EVIDENCE:${level}]]\n`), true, `Expected leading [[EVIDENCE:${level}]]`);
+    assert.equal((chatOut.text.match(/\[\[EVIDENCE:/g) || []).length, 1, 'Expected exactly one evidence tag');
+
+    const voiceOut = inspectAndSanitizeSpiciOutput(raw, { isVoice: true });
+    assert.equal(/\[\[\s*EVIDENCE/i.test(voiceOut.text), false, 'Voice mode must strip [[EVIDENCE:...]]');
+    assert.ok(voiceOut.text.includes('Meditation alters neural activity.'));
+  }
+
+  const malformed = '[[EVIDENCE:BOGUS]]\nPlain answer text.';
+  const cleaned = inspectAndSanitizeSpiciOutput(malformed, { isVoice: false });
+  assert.equal(cleaned.text, 'Plain answer text.');
+});
+
+test('10. Evidence Meter prompt rules apply to SPICI_CORE/HISTORICAL and exclude CASUAL/GENERAL', async () => {
+  const origFetch = global.fetch;
+  const prevEnv = {
+    FREELLMAPI_BASE_URL: process.env.FREELLMAPI_BASE_URL,
+    FREELLMAPI_API_KEY: process.env.FREELLMAPI_API_KEY,
+    GROQ_API_KEY: process.env.GROQ_API_KEY,
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+    GEMINI_API_KEYS: process.env.GEMINI_API_KEYS
+  };
+
+  process.env.FREELLMAPI_BASE_URL = 'http://mock-freellm.local/v1';
+  process.env.FREELLMAPI_API_KEY = 'mock-key';
+  delete process.env.GROQ_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEYS;
+
+  const capturedPrompts = [];
+  global.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    if (u.includes('mock-freellm.local/v1/chat/completions')) {
+      const body = JSON.parse(opts.body);
+      capturedPrompts.push(body.messages[0].content);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          model: 'mock-adaptive',
+          choices: [{ message: { content: '[[EVIDENCE:SUPPORTED]]\nNamaste 🙏\n\nMeditation reduces cortisol.' } }]
+        })
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ results: [] }), text: async () => '<feed></feed>' };
+  };
+
+  try {
+    await spiciAgent.runSpiciAgent({ message: 'Compare Patanjali meditation and neuroscience', tempMode: true });
+    await spiciAgent.runSpiciAgent({ message: 'who was born first rama or jesus', tempMode: true });
+    await spiciAgent.runSpiciAgent({ message: 'Namaste!', tempMode: true });
+    await spiciAgent.runSpiciAgent({ message: 'Explain async await in JavaScript', tempMode: true });
+
+    assert.equal(capturedPrompts.length, 4);
+    assert.ok(capturedPrompts[0].includes('EVIDENCE METER TAG (MANDATORY'));
+    assert.ok(capturedPrompts[1].includes('EVIDENCE METER TAG (MANDATORY'));
+    assert.ok(capturedPrompts[2].includes('NEVER output any [[EVIDENCE:...]] tag'));
+    assert.ok(capturedPrompts[3].includes('NEVER output any [[EVIDENCE:...]] tag'));
+  } finally {
+    global.fetch = origFetch;
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});

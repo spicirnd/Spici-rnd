@@ -99,6 +99,22 @@ function limitSentences(text, maxSentences = 4) {
   return matches.slice(0, maxSentences).join('').trim();
 }
 
+const VALID_EVIDENCE_TAG_RE = /\[\[\s*EVIDENCE\s*:\s*(SUPPORTED|PARTIAL|PHILOSOPHICAL|UNSUPPORTED)\s*\]\]/i;
+const ANY_EVIDENCE_TAG_RE = /\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi;
+
+function normalizeEvidenceTags(rawText, { stripAll = false } = {}) {
+  const src = String(rawText || '');
+  if (!src) return '';
+  if (stripAll) {
+    return src.replace(ANY_EVIDENCE_TAG_RE, '').replace(/\n{3,}/g, '\n\n').trim();
+  }
+  const match = src.match(VALID_EVIDENCE_TAG_RE);
+  const cleaned = src.replace(ANY_EVIDENCE_TAG_RE, '').replace(/^\s*\n+/, '').trim();
+  if (!match) return cleaned;
+  const level = String(match[1] || '').toUpperCase();
+  return cleaned ? `[[EVIDENCE:${level}]]\n${cleaned}` : `[[EVIDENCE:${level}]]`;
+}
+
 function inspectAndSanitizeSpiciOutput(rawText, { isVoice = false, expectedLang = '' } = {}) {
   let text = String(rawText || '');
 
@@ -158,6 +174,9 @@ function inspectAndSanitizeSpiciOutput(rawText, { isVoice = false, expectedLang 
   if (!isVoice && text) {
     text = text.replace(/([^\n])\s+(#{2,3}\s+)/g, '$1\n\n$2');
   }
+
+  // 5b. Normalize or strip [[EVIDENCE:...]] tags (strip completely in voice mode, deduplicate in chat mode)
+  text = normalizeEvidenceTags(text, { stripAll: isVoice });
 
   // 6. Voice-mode strict formatting cleanup
   if (isVoice && text) {

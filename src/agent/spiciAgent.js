@@ -1348,6 +1348,13 @@ function buildAdaptiveModePromptBlock(adaptiveMode = 'GENERAL', { voiceMode = fa
     ? '- Start with "Namaste 🙏" on its own line (only when appropriate for turn 1), then immediately output the direct answer right below it as clean opening prose (2-4 sentences). NEVER output a "Direct Answer" or "**Direct Answer**" heading label.'
     : '- Output the direct answer immediately at the very top as clean opening prose (2-4 sentences). Do NOT repeat "Namaste 🙏" and NEVER output a "Direct Answer" or "**Direct Answer**" heading label.';
   const citationRule = '- Inline Citations: Whenever a verified URL exists in retrieved/search/vault sources, attach `[source](https://...)` directly at the end of the specific sentence/claim it supports. NEVER fabricate URLs, DOIs, or verse numbers; keep classical texts without URLs (e.g., *Ramayana, Bala Kanda*) as plain text in **References**, and omit **References** if none apply.';
+  const evidenceMeterRule = [
+    '- EVIDENCE METER TAG (MANDATORY — VERY FIRST LINE): Place exactly ONE machine-readable tag on the very first line of your output (before any text or greeting):',
+    '  * [[EVIDENCE:SUPPORTED]] — Strong scientific or historical/archaeological consensus supports the core claim.',
+    '  * [[EVIDENCE:PARTIAL]] — Partially supported, mixed studies, or ongoing research.',
+    '  * [[EVIDENCE:PHILOSOPHICAL]] — Primarily spiritual, theological, metaphorical, or traditional wisdom rather than testable science.',
+    '  * [[EVIDENCE:UNSUPPORTED]] — Claims contradicted by modern science or lacking empirical evidence (e.g., claims of modern technology in ancient texts).'
+  ].join('\n');
 
   if (adaptiveMode === 'CASUAL') {
     return [
@@ -1355,13 +1362,14 @@ function buildAdaptiveModePromptBlock(adaptiveMode = 'GENERAL', { voiceMode = fa
       isFirstTurn
         ? '- Give a warm 1-2 line reply starting with "Namaste 🙏" (when appropriate for a greeting/opener).'
         : '- Give a warm, natural 1-2 line reply (do NOT repeat "Namaste 🙏" robotically on follow-up turns).',
-      '- Do NOT include any section headers (**Direct Answer**, **Ancient Insight**, **Modern Science**, **Critical Validation**, **References**, etc.).'
+      '- Do NOT include any section headers (**Direct Answer**, **Ancient Insight**, **Modern Science**, **Critical Validation**, **References**, etc.) and NEVER output any [[EVIDENCE:...]] tag.'
     ].join('\n');
   }
 
   if (adaptiveMode === 'SPICI_CORE') {
     return [
       'INTENT MODE — SPICI_CORE (Spirituality, Philosophy, Ayurveda, Yoga, Meditation, Consciousness, Science vs Ancient Wisdom):',
+      evidenceMeterRule,
       openerRule,
       '- Immediately after the opening prose, use these EXACT markdown headings in this order (each on its own line):',
       '**Ancient Insight**',
@@ -1377,6 +1385,7 @@ function buildAdaptiveModePromptBlock(adaptiveMode = 'GENERAL', { voiceMode = fa
   if (adaptiveMode === 'HISTORICAL') {
     return [
       'INTENT MODE — HISTORICAL (Timelines, Historical/Religious Figures, Comparative Scriptures):',
+      evidenceMeterRule,
       openerRule,
       '- Immediately after the opening prose, use these EXACT markdown headings in this order (each on its own line):',
       '**Ancient & Textual Insight**',
@@ -1398,6 +1407,7 @@ function buildAdaptiveModePromptBlock(adaptiveMode = 'GENERAL', { voiceMode = fa
     '- Add **References** at the bottom ONLY if the question is research-heavy and you have genuine, verified sources; otherwise omit **References**.',
     '- Keep each section concise (2-4 sentences unless the user asks for a deep dive).',
     '- Never force spirituality, ancient texts, or unrelated disclaimers onto general tech or everyday questions.',
+    '- NEVER output any [[EVIDENCE:...]] tag.',
     citationRule
   ].join('\n');
 }
@@ -1478,6 +1488,7 @@ function buildCommentReplyPromptInstructions({ isBanter = false } = {}) {
 function postProcessCommentReply(text = '', { isBanter = false } = {}) {
   let out = String(text || '')
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]/gi, '')
     .trim();
   if (!out) return '';
 

@@ -4319,7 +4319,7 @@
         const walk = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, null);
         let node;
         while ((node = walk.nextNode())) {
-          if (node.parentElement && node.parentElement.closest('.spici-cite-icon, .spici-ref-pill')) continue;
+          if (node.parentElement && node.parentElement.closest('.spici-cite-icon, .spici-ref-pill, .spici-evidence-badge')) continue;
           const val = node.nodeValue || '';
           if (!val) continue;
           const start = joined.length;
@@ -4576,8 +4576,45 @@
         return out.join('');
       }
 
+      const SPICI_EVIDENCE_META = {
+        SUPPORTED: { cls: 'supported', label: 'Scientifically Supported' },
+        PARTIAL: { cls: 'partial', label: 'Partially Supported' },
+        PHILOSOPHICAL: { cls: 'philosophical', label: 'Philosophical & Traditional' },
+        UNSUPPORTED: { cls: 'unsupported', label: 'No Scientific Evidence' }
+      };
+
+      function formatSpiciTextForExport(rawText) {
+        let out = String(rawText || '');
+        const match = out.match(/^\s*\[\[\s*EVIDENCE\s*:\s*(SUPPORTED|PARTIAL|PHILOSOPHICAL|UNSUPPORTED)\s*\]\]\s*/i);
+        out = out.replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi, '').trim();
+        if (match) {
+          const meta = SPICI_EVIDENCE_META[String(match[1] || '').toUpperCase()];
+          if (meta) {
+            return `Evidence: ${meta.label}\n\n${out}`.trim();
+          }
+        }
+        return out;
+      }
+
       function formatAgentReplyHTML(text, highlightPhrase = '', { isStreaming = false } = {}) {
-        const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+        let raw = String(text || '').replace(/\r\n/g, '\n');
+        let badgeHtml = '';
+
+        // During live SSE streaming, hold/hide an incomplete leading [[EVIDENCE:...]] prefix until ']]' arrives
+        if (isStreaming && /^\s*(?:\[\s*|\[\[\s*(?:E|EV|EVI|EVID|EVIDE|EVIDEN|EVIDENC|EVIDENCE(?:\s*:[^\]]*)?)?)$/i.test(raw)) {
+          return '<span class="spici-stream-cursor" aria-hidden="true"></span>';
+        }
+
+        const evMatch = raw.match(/^\s*\[\[\s*EVIDENCE\s*:\s*(SUPPORTED|PARTIAL|PHILOSOPHICAL|UNSUPPORTED)\s*\]\]\s*/i);
+        if (evMatch) {
+          const meta = SPICI_EVIDENCE_META[String(evMatch[1] || '').toUpperCase()];
+          if (meta) {
+            badgeHtml = `<div class="spici-evidence-badge spici-evidence-${meta.cls}"><span class="spici-evidence-dot" aria-hidden="true"></span><span>${esc(meta.label)}</span></div>`;
+          }
+        }
+        raw = raw.replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi, '');
+
+        const lines = raw.split('\n');
         const sections = [];
         let current = { variant: 'plain', title: '', lines: [] };
 
@@ -4597,7 +4634,7 @@
         }
 
         const hasStructuredCards = sections.some((s) => s.variant !== 'plain');
-        const baseHtml = hasStructuredCards
+        const contentHtml = hasStructuredCards
           ? `<div class="spici-cards-stack">${sections.map((sec) => {
               const bodyHtml = renderSpiciBodyLinesHTML(sec.lines, { compactList: sec.variant === 'references', isStreaming });
               if (sec.variant === 'plain') {
@@ -4612,6 +4649,7 @@
             }).join('')}</div>`
           : renderSpiciBodyLinesHTML(lines, { isStreaming });
 
+        const baseHtml = `${badgeHtml}${contentHtml}`;
         return highlightPhrase ? highlightPhraseInHtmlContainer(baseHtml, highlightPhrase) : baseHtml;
       }
 
@@ -4775,6 +4813,7 @@
         }
         try {
           const cleanSpeech = String(text || '')
+            .replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi, '')
             .replace(/\[(?:source|cite|ref|reference|link|\d+)\]\([^)]+\)/gi, '')
             .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1')
             .replace(/https?:\/\/\S+/gi, ' ')
@@ -8526,7 +8565,7 @@
           const idx = Number(publishBotBtn.dataset.publishBotMsg);
           const m = (state.botMessages || [])[idx];
           if (!m || !m.text) return;
-          const cleanBody = String(m.text).replace(/^Namaste🙏?\s+/i, '').trim();
+          const cleanBody = formatSpiciTextForExport(m.text).replace(/^Namaste🙏?\s+/i, '').trim();
           const postText = `${cleanBody}\n\n— via Spici AI`;
           const targetRealm = m.suggestedRealm
             ? (m.suggestedRealm === 'science' ? 'science' : 'spirituality')
@@ -10033,7 +10072,7 @@
         const copyMsgBtn = t.closest('[data-copy-msg]');
         if (copyMsgBtn) {
           const m = state.botMessages[Number(copyMsgBtn.dataset.copyMsg)];
-          if (m && m.text) { copyTextSafe(m.text); showToast('Response copied!'); }
+          if (m && m.text) { copyTextSafe(formatSpiciTextForExport(m.text)); showToast('Response copied!'); }
           return;
         }
         const rateMsgBtn = t.closest('[data-rate-msg]');
@@ -10074,7 +10113,7 @@
           activeBotMsgMenuIdx = null;
           if (m && m.text) {
             generateAndShareQuoteCard({
-              text: m.text,
+              text: formatSpiciTextForExport(m.text),
               authorLabel: '@spici AI',
               url: window.location.origin + '/'
             });

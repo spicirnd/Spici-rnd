@@ -815,6 +815,71 @@
       0%, 100% { opacity: 1; }
       50% { opacity: 0.18; }
     }
+
+    /* Visual Evidence Meter Badge */
+    .spici-evidence-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.22rem 0.6rem;
+      margin-bottom: 0.45rem;
+      border-radius: 9999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      border: 1px solid transparent;
+      user-select: none;
+    }
+    .spici-evidence-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 9999px;
+      shrink: 0;
+    }
+    .spici-evidence-supported {
+      background: rgba(16, 185, 129, 0.1);
+      border-color: rgba(16, 185, 129, 0.28);
+      color: #047857;
+    }
+    .spici-evidence-supported .spici-evidence-dot { background: #10b981; }
+    html.dark .spici-evidence-supported {
+      background: rgba(16, 185, 129, 0.14);
+      border-color: rgba(52, 211, 153, 0.3);
+      color: #6ee7b7;
+    }
+    .spici-evidence-partial {
+      background: rgba(245, 158, 11, 0.1);
+      border-color: rgba(245, 158, 11, 0.3);
+      color: #b45309;
+    }
+    .spici-evidence-partial .spici-evidence-dot { background: #f59e0b; }
+    html.dark .spici-evidence-partial {
+      background: rgba(245, 158, 11, 0.14);
+      border-color: rgba(251, 191, 36, 0.32);
+      color: #fcd34d;
+    }
+    .spici-evidence-philosophical {
+      background: rgba(99, 102, 241, 0.1);
+      border-color: rgba(99, 102, 241, 0.28);
+      color: #4338ca;
+    }
+    .spici-evidence-philosophical .spici-evidence-dot { background: #6366f1; }
+    html.dark .spici-evidence-philosophical {
+      background: rgba(139, 92, 246, 0.16);
+      border-color: rgba(167, 139, 250, 0.32);
+      color: #c4b5fd;
+    }
+    .spici-evidence-unsupported {
+      background: rgba(244, 63, 94, 0.1);
+      border-color: rgba(244, 63, 94, 0.28);
+      color: #be123c;
+    }
+    .spici-evidence-unsupported .spici-evidence-dot { background: #f43f5e; }
+    html.dark .spici-evidence-unsupported {
+      background: rgba(244, 63, 94, 0.15);
+      border-color: rgba(251, 113, 133, 0.32);
+      color: #fda4af;
+    }
     html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after {
       animation-duration: 0.01ms !important;
       transition-duration: 0.01ms !important;
