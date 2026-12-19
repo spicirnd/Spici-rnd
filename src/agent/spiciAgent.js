@@ -1519,7 +1519,7 @@ function postProcessCommentReply(text = '', { isBanter = false } = {}) {
   let out = String(text || '')
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
     .replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]/gi, '')
-    .replace(/\[\[\s*FOLLOWUPS\s*:[^\]]*\]\]/gi, '')
+    .replace(/\[\[\s*FOLLOWUPS\s*:[\s\S]*?\]\]/gi, '')
     .trim();
   if (!out) return '';
 

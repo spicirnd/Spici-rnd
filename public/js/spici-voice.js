@@ -1107,7 +1107,7 @@
     function sanitizeTextForTtsClient(text) {
       return String(text || '')
         .replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi, '')
-        .replace(/\[\[\s*FOLLOWUPS\s*:[^\]]*\]\]\s*/gi, '')
+        .replace(/\[\[\s*FOLLOWUPS\s*:[\s\S]*?\]\]\s*/gi, '')
         .replace(/\[(?:source|cite|ref|reference|link|\d+)\]\([^)]+\)/gi, '')
         .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
         .replace(/https?:\/\/\S+/gi, '')

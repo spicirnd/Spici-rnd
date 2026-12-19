@@ -50,7 +50,15 @@ const INDIC_CONCEPT_MAP = [
   [/ఆత్మ|చేతన|బ్రహ్మం|आत्मा|चेतना|ब्रह्म/gi, ['consciousness', 'atman', 'brahman']],
   [/మనస్సు|ఆలోచన|मन/gi, ['mind', 'chitta', 'cognition']],
   [/ఒత్తిడి|ఆందోళన|तनाव|चिंता/gi, ['stress', 'anxiety', 'cortisol']],
-  [/విశ్వం|సృష్టి|ब्रह्मांड|सृष्टि/gi, ['cosmos', 'universe', 'creation']]
+  [/విశ్వం|సృష్టి|ब्रह्मांड|सृष्टि/gi, ['cosmos', 'universe', 'creation']],
+  [/సూర్యగ్రహణ|చంద్రగ్రహణ|గ్రహణ|सूर्यग्रहण|चंद्रग्रहण|ग्रहण|grahanam|grahan/gi, ['solar eclipse', 'eclipse', 'grahanam', 'food', 'myth', 'superstition']],
+  [/తినకూడ|తినడం|ఆహారం|భోజనం|खाना|भोजन|tinakoodada|aaharam/gi, ['food', 'fasting', 'eating']],
+  [/ఉపవాస|ఏకాదశి|उपवास|एकादशी|upavasam|ekadashi/gi, ['fasting', 'ekadashi', 'autophagy', 'intermittent']],
+  [/ఓం|మంత్ర|జపం|ओम|मंत्र|जप|chanting|japa/gi, ['om', 'chanting', 'mantra', 'vagus', 'limbic']],
+  [/తులసి|పసుపు|రాగి|तुलसी|हल्दी|तांबा|pasupu/gi, ['tulsi', 'turmeric', 'curcumin', 'copper', 'ayurveda']],
+  [/సంప్రదాయ|ఆచార|మూఢనమ్మక|నమ్మక|परंपरा|अंधविश्वास/gi, ['tradition', 'myth', 'superstition', 'ritual']],
+  [/జ్యోతిష్య|వాస్తు|గుడి|గంట|ज्योतिष|वास्तु|मंदिर|घंटी/gi, ['astrology', 'jyotisha', 'vastu', 'temple', 'astronomy']],
+  [/సైన్స్|విజ్ఞానం|శాస్త్ర|विज्ञान|वैज्ञानिक/gi, ['science', 'scientific', 'evidence', 'research']]
 ];
 
 function normalizeLibraryQuery(query) {
@@ -106,6 +114,8 @@ function extractSearchableFields(item) {
     item.finding,
     item.abstract,
     item.relation,
+    item.relationship,
+    Array.isArray(item.topics) ? item.topics.join(' ') : item.topics,
     item.description,
     item.note,
     item.ancientInsight,
@@ -210,13 +220,34 @@ function formatStudy(s) {
 }
 
 function formatLink(l) {
-  const id = l.id || l.link_id || '';
+  const id = l.id || l.link_id || 'UNKNOWN';
+  const parts = [`[${id}]`];
+  if (l.title) parts.push(String(l.title));
   const from = l.ancient_id || l.verse_id || l.from || '';
   const to = l.science_id || l.study_id || l.to || '';
-  const relation = l.relation || l.type || l.note || l.description || '';
-  const prefix = id ? `[${id}] ` : '';
   const pair = [from, to].filter(Boolean).join(' <-> ');
-  return `- ${prefix}${pair}${relation ? ` (${relation})` : ''}`.trim();
+  if (pair) parts.push(pair);
+  const rel = l.relationship || l.relation || l.type || '';
+  if (rel) parts.push(`Relationship: ${rel}`);
+  const desc = l.note || l.description || '';
+  if (desc) parts.push(`Note: ${String(desc).slice(0, 320)}`);
+  if (Array.isArray(l.sources) && l.sources.length) {
+    const srcLabels = l.sources
+      .map((s) => {
+        if (typeof s === 'string') return s.trim();
+        if (s && typeof s === 'object') {
+          const lbl = String(s.label || s.title || '').trim();
+          const u = String(s.url || s.href || s.link || '').trim();
+          if (lbl && u) return `${lbl} (${u})`;
+          return lbl || u;
+        }
+        return '';
+      })
+      .filter(Boolean);
+    if (srcLabels.length) parts.push(`Sources: ${srcLabels.join('; ')}`);
+  }
+  parts.push(...formatOptionalAdaptiveFields(l));
+  return `- ${parts.join(' | ')}`;
 }
 
 function getSpiciLibraryContext(query, options = {}) {

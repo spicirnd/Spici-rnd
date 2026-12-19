@@ -21,7 +21,7 @@
   function cleanCardProse(str) {
     return String(str || '')
       .replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]/gi, '')
-      .replace(/\[\[\s*FOLLOWUPS\s*:[^\]]*\]\]/gi, '')
+      .replace(/\[\[\s*FOLLOWUPS\s*:[\s\S]*?\]\]/gi, '')
       .replace(/\[(?:source|cite|ref|reference|link|\d+)\]\([^)]+\)/gi, '')
       .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/gi, '$1')
       .replace(/https?:\/\/\S+/gi, '')
@@ -87,7 +87,7 @@
 
     const stripped = raw
       .replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi, '')
-      .replace(/\[\[\s*FOLLOWUPS\s*:[^\]]*\]\]\s*/gi, '');
+      .replace(/\[\[\s*FOLLOWUPS\s*:[\s\S]*?\]\]\s*/gi, '');
 
     const buckets = {
       direct: [],

@@ -101,7 +101,7 @@ function limitSentences(text, maxSentences = 4) {
 
 const VALID_EVIDENCE_TAG_RE = /\[\[\s*EVIDENCE\s*:\s*(SUPPORTED|PARTIAL|PHILOSOPHICAL|UNSUPPORTED)\s*\]\]/i;
 const ANY_EVIDENCE_TAG_RE = /\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi;
-const ANY_FOLLOWUPS_TAG_RE = /\[\[\s*FOLLOWUPS\s*:([^\]]*)\]\]\s*/gi;
+const ANY_FOLLOWUPS_TAG_RE = /\[\[\s*FOLLOWUPS\s*:([\s\S]*?)\]\]\s*/gi;
 
 function normalizeEvidenceTags(rawText, { stripAll = false } = {}) {
   const src = String(rawText || '');
@@ -220,7 +220,7 @@ function inspectAndSanitizeSpiciOutput(rawText, { isVoice = false, expectedLang 
   if (isVoice && text) {
     text = text
       .replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi, '')
-      .replace(/\[\[\s*FOLLOWUPS\s*:[^\]]*\]\]\s*/gi, '')
+      .replace(/\[\[\s*FOLLOWUPS\s*:[\s\S]*?\]\]\s*/gi, '')
       .replace(/\[(?:source|cite|ref|reference|link|\d+)\]\([^)]+\)/gi, '')
       .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
       .replace(/https?:\/\/\S+/gi, '')
@@ -361,7 +361,7 @@ function createVoiceClauseSplitter(onClause) {
 
   const cleanClause = (s) => String(s || '')
     .replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi, '')
-    .replace(/\[\[\s*FOLLOWUPS\s*:[^\]]*\]\]\s*/gi, '')
+    .replace(/\[\[\s*FOLLOWUPS\s*:[\s\S]*?\]\]\s*/gi, '')
     .replace(/\[(?:source|cite|ref|reference|link|\d+)\]\([^)]+\)/gi, '')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/https?:\/\/\S+/gi, '')
@@ -374,7 +374,7 @@ function createVoiceClauseSplitter(onClause) {
     while (buf.length > 0) {
       // Strip complete internal tags and inline reference-only links before checking punctuation boundaries
       buf = buf
-        .replace(/\[\[\s*(?:EVIDENCE|FOLLOWUPS)\s*:[^\]]*\]\]\s*/gi, '')
+        .replace(/\[\[\s*(?:EVIDENCE|FOLLOWUPS)\s*:[\s\S]*?\]\]\s*/gi, '')
         .replace(/\[(?:source|cite|ref|reference|link|\d+)\]\([^)]+\)/gi, '');
       if (!buf.trim()) {
         buf = '';

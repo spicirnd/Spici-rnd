@@ -4598,7 +4598,7 @@
 
       function extractSpiciFollowups(rawText) {
         const src = String(rawText || '');
-        const match = src.match(/\[\[\s*FOLLOWUPS\s*:([^\]]*)\]\]/i);
+        const match = src.match(/\[\[\s*FOLLOWUPS\s*:([\s\S]*?)\]\]/i);
         if (!match) return [];
         return String(match[1] || '')
           .split('|')
@@ -4732,7 +4732,7 @@
         const match = out.match(/^\s*\[\[\s*EVIDENCE\s*:\s*(SUPPORTED|PARTIAL|PHILOSOPHICAL|UNSUPPORTED)\s*\]\]\s*/i);
         out = out
           .replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi, '')
-          .replace(/\[\[\s*FOLLOWUPS\s*:[^\]]*\]\]\s*/gi, '')
+          .replace(/\[\[\s*FOLLOWUPS\s*:[\s\S]*?\]\]\s*/gi, '')
           .trim();
         if (match) {
           const meta = SPICI_EVIDENCE_META[String(match[1] || '').toUpperCase()];
@@ -4761,11 +4761,11 @@
         }
         raw = raw
           .replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi, '')
-          .replace(/\[\[\s*FOLLOWUPS\s*:[^\]]*\]\]\s*/gi, '');
+          .replace(/\[\[\s*FOLLOWUPS\s*:[\s\S]*?\]\]\s*/gi, '');
 
         if (isStreaming) {
           // Hide an incomplete trailing [[FOLLOWUPS:...]] (or trailing '[[') until ']]' arrives
-          raw = raw.replace(/\s*(?:\[\[?\s*|\[\[\s*(?:F|FO|FOL|FOLL|FOLLO|FOLLOW|FOLLOWU|FOLLOWUP|FOLLOWUPS(?:\s*:[^\]]*)?)?)$/i, '');
+          raw = raw.replace(/\s*(?:\[\[?\s*|\[\[\s*(?:F|FO|FOL|FOLL|FOLLO|FOLLOW|FOLLOWU|FOLLOWUP|FOLLOWUPS(?:\s*:[\s\S]*)?)?)$/i, '');
         }
 
         const lines = raw.split('\n');
@@ -4968,7 +4968,7 @@
         try {
           const cleanSpeech = String(text || '')
             .replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi, '')
-            .replace(/\[\[\s*FOLLOWUPS\s*:[^\]]*\]\]\s*/gi, '')
+            .replace(/\[\[\s*FOLLOWUPS\s*:[\s\S]*?\]\]\s*/gi, '')
             .replace(/\[(?:source|cite|ref|reference|link|\d+)\]\([^)]+\)/gi, '')
             .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1')
             .replace(/https?:\/\/\S+/gi, ' ')
