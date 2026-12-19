@@ -464,6 +464,14 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
     }
 
     // Route EVERY voice utterance through Spici LangGraph multi-agent pipeline (never bypass)
+    let voiceHistory = [];
+    if (req.body && req.body.history) {
+      try {
+        const parsedHist = typeof req.body.history === 'string' ? JSON.parse(req.body.history) : req.body.history;
+        if (Array.isArray(parsedHist)) voiceHistory = parsedHist.slice(-10);
+      } catch {}
+    }
+
     const wantsStream = req.query.stream === '1' || Boolean(req.headers.accept && req.headers.accept.includes('text/event-stream'));
     if (wantsStream) {
       res.setHeader('Content-Type', 'text/event-stream');
@@ -480,20 +488,22 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
         user: req.currentUser || null,
         sessionId: null,
         message: transcript,
-        history: [],
+        history: voiceHistory,
         modelMode: 'auto',
         tempMode: !req.currentUser,
         preferredLang: detectedLang,
         voiceMode: true,
         onProgress: (ev) => sendSse('progress', ev)
       });
+      const reply = String(agentRes?.reply || '').trim();
+      if (!reply) throw new Error('Empty reply from Spici voice agent.');
       sendSse('done', {
         success: true,
         language: agentRes.lang || detectedLang,
         lang: agentRes.lang || detectedLang,
         transcript,
-        reply: agentRes.reply,
-        spokenSummary: agentRes.reply,
+        reply,
+        spokenSummary: reply,
         sources: agentRes.sources || [],
         steps: agentRes.steps || []
       });
@@ -504,25 +514,38 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
       user: req.currentUser || null,
       sessionId: null,
       message: transcript,
-      history: [],
+      history: voiceHistory,
       modelMode: 'auto',
       tempMode: !req.currentUser,
       preferredLang: detectedLang,
       voiceMode: true
     });
+    const reply = String(agentRes?.reply || '').trim();
+    if (!reply) {
+      return res.status(502).json({ error: 'Could not generate a voice response right now.' });
+    }
     return res.json({
       success: true,
       language: agentRes.lang || detectedLang,
       lang: agentRes.lang || detectedLang,
       transcript,
-      reply: agentRes.reply,
-      spokenSummary: agentRes.reply,
+      reply,
+      spokenSummary: reply,
       sources: agentRes.sources || [],
       steps: agentRes.steps || []
     });
   } catch (err) {
     console.error('Voice AI error:', err);
     const errOut = getSpiciAiErrorResponse(err);
+    if (res.headersSent) {
+      try {
+        if (!res.writableEnded) {
+          res.write('event: error\ndata: ' + JSON.stringify({ error: errOut.error }) + '\n\n');
+          res.end();
+        }
+      } catch {}
+      return;
+    }
     return res.status(errOut.status).json({ error: errOut.error });
   }
 });
