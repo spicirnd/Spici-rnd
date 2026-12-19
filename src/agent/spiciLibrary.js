@@ -3,13 +3,25 @@ const path = require('path');
 
 const BUNDLE_PATH = path.resolve(__dirname, '..', '..', 'data', 'spici_knowledge_bundle.json');
 
+let cachedBundle = null;
+let cachedBundleMtimeMs = 0;
+
 function loadBundle() {
   try {
     if (!fs.existsSync(BUNDLE_PATH)) return null;
+    const stat = fs.statSync(BUNDLE_PATH);
+    if (cachedBundle && stat.mtimeMs === cachedBundleMtimeMs) {
+      return cachedBundle;
+    }
     const raw = fs.readFileSync(BUNDLE_PATH, 'utf8');
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : null;
+    if (parsed && typeof parsed === 'object') {
+      cachedBundle = parsed;
+      cachedBundleMtimeMs = stat.mtimeMs;
+      return cachedBundle;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -41,8 +53,24 @@ const INDIC_CONCEPT_MAP = [
   [/విశ్వం|సృష్టి|ब्रह्मांड|सृष्टि/gi, ['cosmos', 'universe', 'creation']]
 ];
 
+function normalizeLibraryQuery(query) {
+  return String(query || '')
+    .replace(/\bmeditaion\b/gi, 'meditation')
+    .replace(/\bbrething\b/gi, 'breathing')
+    .replace(/\bayurvda\b/gi, 'ayurveda')
+    .replace(/\bgeeta\b/gi, 'gita')
+    .replace(/\bramayan\b/gi, 'ramayana')
+    .replace(/\bmahabharat\b/gi, 'mahabharata')
+    .replace(/\bdhyanam\b/gi, 'dhyana')
+    .replace(/\bpranayamam\b/gi, 'pranayama')
+    .replace(/\bswasa\b/gi, 'breath')
+    .replace(/\bmanasu\b/gi, 'mind')
+    .replace(/\bchetana\b/gi, 'consciousness')
+    .replace(/\bfrist\b/gi, 'first');
+}
+
 function tokenizeQuery(query) {
-  const raw = String(query || '');
+  const raw = normalizeLibraryQuery(query);
   const expanded = [];
   for (const [re, terms] of INDIC_CONCEPT_MAP) {
     if (re.test(raw)) {
@@ -79,7 +107,13 @@ function extractSearchableFields(item) {
     item.abstract,
     item.relation,
     item.description,
-    item.note
+    item.note,
+    item.ancientInsight,
+    item.ancient_insight,
+    item.modernScience,
+    item.modern_science,
+    item.criticalValidation,
+    item.critical_validation
   ]
     .filter(Boolean)
     .join(' ')
@@ -105,13 +139,48 @@ function scoreItem(item, tokens) {
 
 function pickTopMatches(items, tokens, limit) {
   if (!Array.isArray(items) || !items.length || !tokens.length) return [];
+  const minScore = tokens.length >= 2 ? 3 : 2;
   const scored = [];
   for (const item of items) {
     const score = scoreItem(item, tokens);
-    if (score >= 2) scored.push({ item, score });
+    if (score >= minScore) scored.push({ item, score });
   }
   scored.sort((a, b) => b.score - a.score);
   return scored.slice(0, limit).map((entry) => entry.item);
+}
+
+function collectVerifiedUrls(item) {
+  if (!item || typeof item !== 'object') return [];
+  const urls = [];
+  const add = (u) => {
+    const s = String(u || '').trim();
+    if (/^https?:\/\/\S+$/i.test(s) && !urls.includes(s)) urls.push(s);
+  };
+  add(item.pubmed_url || item.pubmedUrl || item.url);
+  if (item.pmid) add(`https://pubmed.ncbi.nlm.nih.gov/${item.pmid}/`);
+  if (Array.isArray(item.urls)) item.urls.forEach(add);
+  if (Array.isArray(item.sources)) {
+    item.sources.forEach((s) => {
+      if (typeof s === 'string') add(s);
+      else if (s && typeof s === 'object') add(s.url || s.href || s.link);
+    });
+  }
+  return urls;
+}
+
+function formatOptionalAdaptiveFields(item) {
+  const out = [];
+  const evLevel = item.evidenceLevel || item.evidence_level || item.proof_level || item.proofLevel;
+  if (evLevel) out.push(`EvidenceLevel: ${evLevel}`);
+  const ancient = item.ancientInsight || item.ancient_insight;
+  if (ancient) out.push(`AncientInsight: ${String(ancient).slice(0, 220)}`);
+  const modern = item.modernScience || item.modern_science;
+  if (modern) out.push(`ModernScience: ${String(modern).slice(0, 220)}`);
+  const crit = item.criticalValidation || item.critical_validation;
+  if (crit) out.push(`CriticalValidation: ${String(crit).slice(0, 200)}`);
+  const urls = collectVerifiedUrls(item);
+  if (urls.length) out.push(`VerifiedURLs: ${urls.join(', ')}`);
+  return out;
 }
 
 function formatVerse(v) {
@@ -125,6 +194,7 @@ function formatVerse(v) {
   if (v.english || v.translation || v.meaning) {
     parts.push(`English: ${v.english || v.translation || v.meaning}`);
   }
+  parts.push(...formatOptionalAdaptiveFields(v));
   return `- ${parts.join(' | ')}`;
 }
 
@@ -132,14 +202,10 @@ function formatStudy(s) {
   const id = s.id || s.study_id || s.pmid || 'UNKNOWN';
   const parts = [`[${id}]`];
   if (s.title) parts.push(String(s.title));
-  if (s.proof_level || s.proofLevel || s.evidence_level) {
-    parts.push(`Proof: ${s.proof_level || s.proofLevel || s.evidence_level}`);
-  }
-  const url = s.pubmed_url || s.pubmedUrl || s.url || (s.pmid ? `https://pubmed.ncbi.nlm.nih.gov/${s.pmid}/` : '');
-  if (url) parts.push(`URL: ${url}`);
   if (s.summary || s.finding || s.abstract) {
     parts.push(`Finding: ${String(s.summary || s.finding || s.abstract).slice(0, 220)}`);
   }
+  parts.push(...formatOptionalAdaptiveFields(s));
   return `- ${parts.join(' | ')}`;
 }
 
@@ -153,8 +219,11 @@ function formatLink(l) {
   return `- ${prefix}${pair}${relation ? ` (${relation})` : ''}`.trim();
 }
 
-function getSpiciLibraryContext(query) {
-  const bundle = loadBundle();
+function getSpiciLibraryContext(query, options = {}) {
+  const mode = String(options.adaptiveMode || '').toUpperCase();
+  if (mode === 'CASUAL' || mode === 'GENERAL') return '';
+
+  const bundle = options.bundleOverride || loadBundle();
   if (!bundle) return '';
 
   const tokens = tokenizeQuery(query);

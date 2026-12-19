@@ -2813,9 +2813,10 @@ async function runSpiciAgent({
 
   const routerNode = async () => {
     const recentHist = normalizeConversationHistory(baseHistory).slice(-16);
-    const spiciLibContext = getSpiciLibraryContext(queryText);
+    const shouldQueryLib = !isVoiceFastPath && (adaptiveMode === 'SPICI_CORE' || adaptiveMode === 'HISTORICAL');
+    const spiciLibContext = shouldQueryLib ? getSpiciLibraryContext(queryText, { adaptiveMode }) : '';
     const spiciLibBlock = spiciLibContext
-      ? `${spiciLibContext}\n\nWhen answering Spirituality & Science questions, ground your reply in these verified SPICI Library records, cite exact [ID]s and URLs, and clearly separate supported science from unproven claims.`
+      ? `${spiciLibContext}\n\nSPICI_LIBRARY GROUNDING: Use these verified records naturally in your response. If an EvidenceLevel is present, align your [[EVIDENCE:...]] badge with it. Use ONLY VerifiedURLs present above for inline [label](url) citation chips (never fabricate URLs).${!isFirstTurn ? ' Weave these facts smoothly into the ongoing multi-turn conversation without dumping raw notes or repeating greetings.' : ''}`
       : '';
     const sysPrompt = [
       buildSystemPrompt({
@@ -2986,7 +2987,8 @@ async function runSpiciAgent({
   };
 
   const ancientResearchNode = async () => {
-    const libCtx = getSpiciLibraryContext(retrievalQuery);
+    const shouldQueryLib = !isVoiceFastPath && (adaptiveMode === 'SPICI_CORE' || adaptiveMode === 'HISTORICAL');
+    const libCtx = shouldQueryLib ? getSpiciLibraryContext(retrievalQuery, { adaptiveMode }) : '';
     return {
       ancientContext: libCtx || '',
       steps: [{ node: 'ancient_research', status: 'done' }]
