@@ -84,8 +84,10 @@ function hasLeakedReasoningMarkers(text) {
 
 function stripEmptyMarkdownSections(text) {
   let out = String(text || '');
-  // Remove headings whose body until the next heading or EOF is empty/whitespace/punctuation only
-  out = out.replace(/(?:^|\n)\s*#{1,6}\s*[^\n]+\s*(?=\n\s*#{1,6}\s+|\s*$)/g, '');
+  // Remove markdown ## headings whose body until the next heading or EOF is empty/whitespace only
+  out = out.replace(/(?:^|\n)\s*#{1,6}\s*[^\n]+\s*(?=\n\s*(?:#{1,6}\s+|\*\*[A-Za-z& ]+\*\*\s*$)|\s*$)/g, '');
+  // Remove standalone **Section Heading** lines whose body until the next heading or EOF is empty
+  out = out.replace(/(?:^|\n)\s*\*\*(?:Direct Answer|Ancient Insight|Ancient & Textual Insight|Modern Science|Historical & Archaeological Evidence|Critical Validation|Key Breakdown|References)\*\*\s*:?\s*(?=\n\s*(?:#{1,6}\s+|\*\*(?:Direct Answer|Ancient Insight|Ancient & Textual Insight|Modern Science|Historical & Archaeological Evidence|Critical Validation|Key Breakdown|References)\*\*)|\s*$)/gi, '');
   return out.replace(/\n{3,}/g, '\n\n').trim();
 }
 
@@ -129,7 +131,7 @@ function inspectAndSanitizeSpiciOutput(rawText, { isVoice = false, expectedLang 
     }
   }
 
-  // 3. Strip "Direct Answer" labels and empty filler lines
+  // 3. Strip any accidental "Direct Answer" heading labels and empty filler lines
   text = text
     .replace(/(?:^|\n)\s*(?:#{1,6}\s*)?(?:\*\*)?Direct Answer(?:\*\*)?\s*:?\s*/gi, '\n')
     .replace(/[^\n.]*No matching ancient verses[^\n.]*\.?/gi, '')
@@ -160,12 +162,13 @@ function inspectAndSanitizeSpiciOutput(rawText, { isVoice = false, expectedLang 
   // 6. Voice-mode strict formatting cleanup
   if (isVoice && text) {
     text = text
+      .replace(/\[(?:source|cite|ref|reference|link|\d+)\]\([^)]+\)/gi, '')
       .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
       .replace(/https?:\/\/\S+/gi, '')
       .replace(/\bwww\.\S+/gi, '')
       .replace(/\bdoi:\s*\S+/gi, '')
       .replace(/\b10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/gi, '')
-      .replace(/(?:^|\n)\s*#{1,6}\s*[^\n]*(?:Ancient Insight|Modern Science|Critical Validation|References)\s*:?\s*/gi, ' ')
+      .replace(/(?:^|\n)\s*(?:#{1,6}\s*|\*\*)?(?:Direct Answer|Ancient Insight|Ancient & Textual Insight|Modern Science|Historical & Archaeological Evidence|Critical Validation|Key Breakdown|References)(?:\*\*)?\s*:?\s*/gi, ' ')
       .replace(/[*_`~#>|]/g, '')
       .replace(/^\s*[-•●▪]\s+/gm, '')
       .replace(/^\s*\d+\.\s+/gm, '')
@@ -262,7 +265,11 @@ function sanitizeSpiciOutput(rawText, { isVoice = false } = {}) {
  */
 function classifySpiciStage1Route(queryText = '', { isBanterComment = false, media = null, teamMode = false, activeSkill = null } = {}) {
   if (isBanterComment) return 'casual_fast';
-  const q = String(queryText || '').replace(/@spici\b/gi, ' ').trim();
+  const q = String(queryText || '')
+    .replace(/@spici\b/gi, ' ')
+    .replace(/\bfrist\b/gi, 'first')
+    .replace(/\bhow\s+is\s+first\s+born\b/gi, 'who was born first')
+    .trim();
   if (!q) return 'casual_fast';
   if (media || teamMode || activeSkill) return 'dual_analysis';
 
@@ -272,7 +279,7 @@ function classifySpiciStage1Route(queryText = '', { isBanterComment = false, med
   const thanksRe = /^(?:thanks?(?:\s+you)?|thx|ty|ok(?:ay)?|cool|great|nice|awesome|got\s*it|bye|goodbye|ధన్యవాదాలు|धन्यवाद|शुक्रिया)[\s!.,?🙏]*$/i;
   const identityOrFeatureRe = /^(?:(?:hi+|hello+|hey+|namaste|నమస్తే|नमस्ते)[\s,!.]*)?(?:(?:who|what)\s+are\s+you|what\s+can\s+you\s+do(?:\s+for\s+me)?|what\s+are\s+your\s+features|your\s+features|introduce\s+yourself|tell\s+me\s+about\s+yourself|how\s+do\s+you\s+work|what\s+is\s+spici|spici\s+(?:nee\s+)?features.*|నీ\s*ఫీచర్స్(?:\s*ఏంటో\s*చెప్పు)?|స్పైసీ\s*నీ\s*ఫీచర్స్.*|నీ\s*గురించి\s*చెప్పు|నువ్వు\s*ఎవరు|ఏం\s*చేయగలవు|तुम\s*कौन\s*हो|आप\s*क्या\s*कर\s*सकते\s*हैं|फीचर्स.*)[\s!.,?]*$/i;
 
-  const factualOrExpansionRe = /\b(?:explain\s+in\s+detail|in\s+detail|elaborate|tell\s+me\s+more|more\s+details?|go\s+deeper|expand|why|how|compare|versus|vs|who\s+born\s+first|born\s+first|timeline|history|historical|evidence|science|scientific|spiritual|religion|religious|rama|jesus|krishna|buddha|shiva|vedas?|gita|bible|quran|meditation|dhyana|yoga)\b/i;
+  const factualOrExpansionRe = /\b(?:explain\s+in\s+detail|in\s+detail|elaborate|tell\s+me\s+more|more\s+details?|go\s+deeper|expand|why|how|compare|versus|vs|who\s+born\s+first|who\s+was\s+born\s+first|born\s+first|first\s+born|timeline|history|historical|evidence|science|scientific|spiritual|religion|religious|rama|ram|jesus|krishna|buddha|shiva|vedas?|gita|bible|quran|meditation|dhyana|yoga|ayurveda|code|coding|program|python|javascript|explain)\b/i;
 
   if (!factualOrExpansionRe.test(q) && (greetingRe.test(q) || thanksRe.test(q) || (wordCount <= 12 && identityOrFeatureRe.test(q)))) {
     return 'casual_fast';

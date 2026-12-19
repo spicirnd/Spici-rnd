@@ -285,3 +285,175 @@ test('6. Multi-provider fallback in comment_reply mode passes Gemini thinkingCon
     }
   }
 });
+
+test('7. Intent-Aware Adaptive 4-mode routing & silent typo normalization', () => {
+  const intentRouter = require('../src/agent/intentRouter');
+  const { classifySpiciStage1Route } = require('../src/agent/spiciOutputGuard');
+
+  assert.equal(intentRouter.classifyAdaptiveMode('Hi!'), 'CASUAL');
+  assert.equal(intentRouter.classifyAdaptiveMode('Namaste'), 'CASUAL');
+  assert.equal(intentRouter.classifyAdaptiveMode('Compare Patanjali yoga and neuroscience on meditation'), 'SPICI_CORE');
+  assert.equal(intentRouter.classifyAdaptiveMode('how is first born lord rama or jesus'), 'HISTORICAL');
+  assert.equal(intentRouter.classifyAdaptiveMode('Explain async await in JavaScript'), 'GENERAL');
+
+  assert.equal(classifySpiciStage1Route('how is first born lord rama or jesus'), 'dual_analysis');
+  assert.equal(classifySpiciStage1Route('Namaste 🙏'), 'casual_fast');
+});
+
+test('8. Output guard strips accidental Direct Answer headings and strips inline [source] citations in voice mode', () => {
+  const { inspectAndSanitizeSpiciOutput } = require('../src/agent/spiciOutputGuard');
+  const sample = [
+    '**Direct Answer**',
+    'Lord Rama belongs to an earlier textual tradition than Jesus of Nazareth.',
+    '',
+    '**Ancient & Textual Insight**',
+    'Valmiki Ramayana places Rama in Treta Yuga [source](https://en.wikipedia.org/wiki/Rama).',
+    '',
+    '**Historical & Archaeological Evidence**',
+    'Historians date Jesus to c. 4 BCE – 30 CE [source](https://en.wikipedia.org/wiki/Jesus).'
+  ].join('\n');
+
+  const chatOut = inspectAndSanitizeSpiciOutput(sample, { isVoice: false });
+  assert.equal(/\*\*Direct Answer\*\*/i.test(chatOut.text), false);
+  assert.ok(chatOut.text.includes('Lord Rama belongs to an earlier textual tradition'));
+  assert.ok(chatOut.text.includes('**Ancient & Textual Insight**'));
+  assert.ok(chatOut.text.includes('[source](https://en.wikipedia.org/wiki/Rama)'));
+  assert.ok(chatOut.text.includes('**Historical & Archaeological Evidence**'));
+
+  const voiceOut = inspectAndSanitizeSpiciOutput(sample, { isVoice: true });
+  assert.equal(/Direct Answer|Ancient & Textual Insight|Historical & Archaeological Evidence|https?:\/\/|\bsource\b/i.test(voiceOut.text), false);
+  assert.ok(voiceOut.text.includes('Lord Rama belongs to an earlier textual tradition'));
+});
+
+test('9. runSpiciAgent uses HISTORICAL adaptive headings without Direct Answer / Unified Spici Answer / forced tech disclaimers', async () => {
+  const origFetch = global.fetch;
+  const prevEnv = {
+    FREELLMAPI_BASE_URL: process.env.FREELLMAPI_BASE_URL,
+    FREELLMAPI_API_KEY: process.env.FREELLMAPI_API_KEY,
+    GROQ_API_KEY: process.env.GROQ_API_KEY,
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY
+  };
+
+  process.env.FREELLMAPI_BASE_URL = 'http://mock-freellm.local/v1';
+  process.env.FREELLMAPI_API_KEY = 'mock-key';
+  delete process.env.GROQ_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+
+  const llmCalls = [];
+  global.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    if (u.includes('mock-freellm.local/v1/chat/completions')) {
+      const body = JSON.parse(opts.body);
+      llmCalls.push(body);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          model: 'mock-historical',
+          choices: [{
+            message: {
+              content: 'Namaste 🙏\n\nIn both textual tradition and historical chronology, Rama precedes Jesus.\n\n**Ancient & Textual Insight**\nThe Valmiki Ramayana is an ancient Sanskrit epic.\n\n**Historical & Archaeological Evidence**\nJesus of Nazareth lived in 1st-century Judea [source](https://en.wikipedia.org/wiki/Jesus).\n\n**Critical Validation**\nScriptural chronology and modern historiography use different dating methods.'
+            }
+          }]
+        })
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ results: [] }), text: async () => '<feed></feed>' };
+  };
+
+  try {
+    const res = await spiciAgent.runSpiciAgent({
+      message: 'how is first born lord rama or jesus',
+      mode: 'full_agent',
+      tempMode: true
+    });
+
+    assert.equal(llmCalls.length, 1);
+    const sysPrompt = llmCalls[0].messages[0].content;
+    assert.ok(sysPrompt.includes('INTENT MODE — HISTORICAL'));
+    assert.ok(sysPrompt.includes('**Ancient & Textual Insight**'));
+    assert.ok(sysPrompt.includes('[source](https://...)'));
+    assert.equal(sysPrompt.includes('Unified Spici Answer'), false);
+    assert.equal(sysPrompt.includes('No — ancient texts do not scientifically prove modern technology'), false);
+
+    assert.equal(/\*\*Direct Answer\*\*/i.test(res.reply), false);
+    assert.ok(res.reply.includes('Namaste 🙏'));
+    assert.ok(res.reply.includes('**Ancient & Textual Insight**'));
+    assert.ok(res.reply.includes('**Historical & Archaeological Evidence**'));
+    assert.ok(res.reply.includes('**Critical Validation**'));
+  } finally {
+    global.fetch = origFetch;
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+
+test('10. Direct Gemini SSE streaming emits tokens live without emitting Thinking/Connecting status text', async () => {
+  const origFetch = global.fetch;
+  const prevEnv = {
+    FREELLMAPI_BASE_URL: process.env.FREELLMAPI_BASE_URL,
+    FREELLMAPI_API_KEY: process.env.FREELLMAPI_API_KEY,
+    GROQ_API_KEY: process.env.GROQ_API_KEY,
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+    GEMINI_API_KEYS: process.env.GEMINI_API_KEYS
+  };
+
+  delete process.env.FREELLMAPI_BASE_URL;
+  delete process.env.FREELLMAPI_API_KEY;
+  delete process.env.GROQ_API_KEY;
+  delete process.env.GEMINI_API_KEYS;
+  process.env.GEMINI_API_KEY = 'mock-gemini-sse-key';
+
+  const streamedChunks = [];
+  const progressEvents = [];
+  const sseChunks = [
+    'data: {"candidates":[{"content":{"parts":[{"text":"Namaste 🙏\\n\\nAsync/await simplifies promises."}]}}]}\n\n',
+    'data: {"candidates":[{"content":{"parts":[{"text":"\\n\\n**Key Breakdown**\\n- Uses `async` functions."}]}}]}\n\n'
+  ];
+
+  global.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('streamGenerateContent')) {
+      let i = 0;
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'text/event-stream' }),
+        body: {
+          getReader() {
+            return {
+              async read() {
+                if (i >= sseChunks.length) return { done: true, value: undefined };
+                const val = new TextEncoder().encode(sseChunks[i++]);
+                return { done: false, value: val };
+              }
+            };
+          }
+        }
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ results: [] }), text: async () => '<feed></feed>' };
+  };
+
+  try {
+    const res = await spiciAgent.runSpiciAgent({
+      message: 'Explain async await in JavaScript',
+      mode: 'full_agent',
+      tempMode: true,
+      onProgress: (ev) => progressEvents.push(ev),
+      onToken: (delta) => streamedChunks.push(delta)
+    });
+
+    assert.equal(streamedChunks.length, 2);
+    assert.equal(progressEvents.some((e) => /thinking|connecting/i.test(String(e?.label || ''))), false);
+    assert.ok(res.reply.includes('**Key Breakdown**'));
+  } finally {
+    global.fetch = origFetch;
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});

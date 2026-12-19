@@ -1611,7 +1611,6 @@ router.post('/agent/chat/stream', requireAuth, async (req, res) => {
       sendEvent('error', { error: 'Message or media is required.' });
       return res.end();
     }
-    sendEvent('progress', { type: 'start', label: 'Connecting to Spici AI...' });
     const result = await spiciAgent.runSpiciAgent({
       user: req.currentUser,
       sessionId: req.body.sessionId || null,

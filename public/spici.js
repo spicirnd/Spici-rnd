@@ -4319,6 +4319,7 @@
         const walk = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, null);
         let node;
         while ((node = walk.nextNode())) {
+          if (node.parentElement && node.parentElement.closest('.spici-cite-icon, .spici-ref-pill')) continue;
           const val = node.nodeValue || '';
           if (!val) continue;
           const start = joined.length;
@@ -4375,31 +4376,242 @@
         if (listEl) listEl.scrollTop = listEl.scrollHeight;
       }
 
-      function formatAgentReplyHTML(text, highlightPhrase = '') {
-        let html = esc(String(text || ''));
-        html = html.replace(/`([^`\n]+)`/g, '<code class="rounded bg-white/10 px-1 py-0.5 text-[11px] font-mono text-cyan-200">$1</code>');
-        html = html.replace(/\*\*([^*\n]+)\*\*/g, '<strong class="font-bold text-slate-900">$1</strong>');
+      if (typeof document !== 'undefined' && !window.__spiciCiteFaviconErrBound) {
+        window.__spiciCiteFaviconErrBound = true;
+        document.addEventListener('error', (ev) => {
+          const img = ev && ev.target;
+          if (!img || !img.classList || !img.classList.contains('spici-cite-favicon')) return;
+          img.style.display = 'none';
+          const fallback = img.nextElementSibling;
+          if (fallback && fallback.classList && fallback.classList.contains('spici-cite-fallback')) {
+            fallback.classList.remove('hidden');
+          }
+        }, true);
+      }
+
+      function getSpiciUrlHost(urlStr) {
+        try {
+          const u = new URL(String(urlStr || '').trim());
+          return u.hostname.replace(/^www\./i, '');
+        } catch {
+          return '';
+        }
+      }
+
+      function getSpiciSourceIconHTML(urlStr) {
+        const host = getSpiciUrlHost(urlStr).toLowerCase();
+        const globeSvg = '<svg viewBox="0 0 24 24" class="spici-cite-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14.5 14.5 0 0 1 0 18M12 3a14.5 14.5 0 0 0 0 18"/></svg>';
+        if (host.includes('github.com')) {
+          return '<svg viewBox="0 0 24 24" class="spici-cite-svg" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.18-3.37-1.18-.45-1.15-1.11-1.46-1.11-1.46-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.64-1.33-2.22-.25-4.56-1.11-4.56-4.95 0-1.09.39-1.99 1.03-2.69-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.03a9.56 9.56 0 0 1 5 0c1.91-1.3 2.75-1.03 2.75-1.03.55 1.38.2 2.4.1 2.65.64.7 1.03 1.6 1.03 2.69 0 3.85-2.34 4.7-4.57 4.95.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg>';
+        }
+        if (host.includes('wikipedia.org')) {
+          return '<svg viewBox="0 0 24 24" class="spici-cite-svg" fill="currentColor" aria-hidden="true"><path d="M4 6h3.2l2.6 8.2L12.4 7l2.5 7.2L17.6 6H20l-4.2 12h-1.7L12 11.7 9.9 18H8.2L4 6Z"/></svg>';
+        }
+        if (host.includes('arxiv.org')) {
+          return '<svg viewBox="0 0 24 24" class="spici-cite-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 19 17 5M7 5l10 14"/></svg>';
+        }
+        if (host.includes('youtube.com') || host === 'youtu.be') {
+          return '<svg viewBox="0 0 24 24" class="spici-cite-svg" fill="currentColor" aria-hidden="true"><path d="M21.5 8.2a2.7 2.7 0 0 0-1.9-1.9C17.9 5.8 12 5.8 12 5.8s-5.9 0-7.6.5A2.7 2.7 0 0 0 2.5 8.2 28.5 28.5 0 0 0 2 12a28.5 28.5 0 0 0 .5 3.8 2.7 2.7 0 0 0 1.9 1.9c1.7.5 7.6.5 7.6.5s5.9 0 7.6-.5a2.7 2.7 0 0 0 1.9-1.9A28.5 28.5 0 0 0 22 12a28.5 28.5 0 0 0-.5-3.8ZM10 14.8V9.2l4.8 2.8-4.8 2.8Z"/></svg>';
+        }
+        if (host.includes('ncbi.nlm.nih.gov') || host.includes('pubmed')) {
+          return '<svg viewBox="0 0 24 24" class="spici-cite-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M12 7v6M9 10h6"/></svg>';
+        }
+        if (host.includes('reddit.com')) {
+          return '<svg viewBox="0 0 24 24" class="spici-cite-svg" fill="currentColor" aria-hidden="true"><circle cx="12" cy="13" r="7.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9.3" cy="12.5" r="1.1"/><circle cx="14.7" cy="12.5" r="1.1"/><path d="M9.5 15.5c1.5 1 3.5 1 5 0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M12 5.5 14 3l2.5.7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+        }
+        if (host === 'google.com' || host.endsWith('.google.com')) {
+          return '<svg viewBox="0 0 24 24" class="spici-cite-svg" fill="currentColor" aria-hidden="true"><path d="M21.35 11.1h-9.17v2.73h5.51c-.24 1.45-1.69 4.24-5.51 4.24a6.1 6.1 0 1 1 0-12.2c1.82 0 3.04.77 3.74 1.44l2.55-2.46A9.4 9.4 0 0 0 12.18 2a9.82 9.82 0 1 0 0 19.64c5.66 0 9.42-3.98 9.42-9.58 0-.64-.07-1.13-.25-1.96Z"/></svg>';
+        }
+        if (host) {
+          return `<img src="https://www.google.com/s2/favicons?domain=${esc(host)}&sz=32" alt="" class="spici-cite-favicon" loading="lazy" />${globeSvg.replace('class="spici-cite-svg"', 'class="spici-cite-svg spici-cite-fallback hidden"')}`;
+        }
+        return globeSvg;
+      }
+
+      function renderInlineCiteIconHTML(rawUrl, rawLabel = '') {
+        const cleanUrl = String(rawUrl || '').replace(/&amp;/g, '&').trim();
+        if (!/^https?:\/\//i.test(cleanUrl)) return '';
+        const host = getSpiciUrlHost(cleanUrl) || 'source';
+        const cleanLabel = String(rawLabel || '').trim();
+        const isGenericLabel = !cleanLabel || /^(?:source|cite|ref|reference|link|\d+)$/i.test(cleanLabel);
+        const title = isGenericLabel ? host : `${host} — ${cleanLabel}`;
+        return `<a href="${esc(cleanUrl)}" target="_blank" rel="noopener noreferrer" class="spici-cite-icon" title="${esc(title)}" aria-label="${esc(title)}">${getSpiciSourceIconHTML(cleanUrl)}</a>`;
+      }
+
+      function renderReferencePillHTML(rawLine) {
+        const text = String(rawLine || '').trim();
+        const mdMatch = text.match(/^\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)(.*)$/i);
+        if (mdMatch) {
+          const label = mdMatch[1].trim();
+          const url = mdMatch[2].trim();
+          const host = getSpiciUrlHost(url) || 'source';
+          const pillLabel = /^(?:source|cite|ref|reference|link|\d+)$/i.test(label) ? host : label;
+          return `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" class="spici-ref-pill" title="${esc(host)}">${getSpiciSourceIconHTML(url)}<span class="spici-ref-pill-label">${esc(pillLabel)}</span></a>`;
+        }
+        const parenUrlMatch = text.match(/^(.*?)\s*\((https?:\/\/[^\s)]+)\)\s*$/i);
+        if (parenUrlMatch) {
+          const title = parenUrlMatch[1].replace(/[—–-]\s*$/, '').trim();
+          const url = parenUrlMatch[2].trim();
+          const host = getSpiciUrlHost(url) || 'source';
+          const pillLabel = title || host;
+          return `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" class="spici-ref-pill" title="${esc(host)}">${getSpiciSourceIconHTML(url)}<span class="spici-ref-pill-label">${esc(pillLabel)}</span></a>`;
+        }
+        const bareUrlMatch = text.match(/^(https?:\/\/[^\s<)]+)$/i);
+        if (bareUrlMatch) {
+          const url = bareUrlMatch[1].trim();
+          const host = getSpiciUrlHost(url) || 'source';
+          return `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" class="spici-ref-pill" title="${esc(host)}">${getSpiciSourceIconHTML(url)}<span class="spici-ref-pill-label">${esc(host)}</span></a>`;
+        }
+        return null;
+      }
+
+      function matchSpiciSectionHeading(rawLine) {
+        const line = String(rawLine || '').trim();
+        if (!line) return null;
+        let label = '';
+        const mdHeading = line.match(/^#{1,6}\s+(.+?)\s*:?\s*$/);
+        const boldHeading = line.match(/^\*\*([^*\n]+)\*\*\s*:?\s*$/);
+        if (mdHeading) {
+          label = mdHeading[1].replace(/\*\*/g, '').trim();
+        } else if (boldHeading) {
+          label = boldHeading[1].trim();
+        } else {
+          return null;
+        }
+        const norm = label.toLowerCase().replace(/\s+/g, ' ');
+        if (norm === 'direct answer') return { variant: 'plain', title: '' };
+        if (norm === 'ancient insight' || norm === 'ancient & textual insight' || norm === 'ancient knowledge & evidence' || norm === 'ప్రాచీన జ్ఞానం' || norm === 'ప్రాచీన జ్ఞానం & ఆధారాలు' || norm === 'प्राचीन ज्ञान और प्रमाण') {
+          return { variant: 'ancient', title: label };
+        }
+        if (norm === 'modern science' || norm === 'historical & archaeological evidence' || norm === 'modern science & historical evidence' || norm === 'ఆధునిక విజ్ఞానం & చారిత్రక ఆధారాలు' || norm === 'आधुनिक विज्ञान और ऐतिहासिक प्रमाण') {
+          return { variant: 'science', title: label };
+        }
+        if (norm === 'critical validation' || norm === 'evidence analysis & comparison' || norm === 'ఆధారాల విశ్లేషణ & పోలిక' || norm === 'प्रमाण विश्लेषण और तुलना') {
+          return { variant: 'validation', title: label };
+        }
+        if (norm === 'key breakdown') return { variant: 'breakdown', title: label };
+        if (norm === 'references' || norm === 'ఆధారాలు' || norm === 'संदर्भ') return { variant: 'references', title: label };
+        return null;
+      }
+
+      function formatInlineMarkdownSafe(rawText, { isStreaming = false } = {}) {
+        let src = String(rawText || '');
+        if (isStreaming) {
+          // Avoid flashing incomplete raw URLs or unclosed markdown links during live SSE streaming
+          src = src
+            .replace(/\[[^\]\n]*\]\(https?:\/\/[^\s)]*$/i, '')
+            .replace(/\[(?:source|cite|ref|reference|link|\d+)?$/i, '');
+        }
+        const linkTokens = [];
+        src = src.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => {
+          const idx = linkTokens.length;
+          linkTokens.push(renderInlineCiteIconHTML(url, label));
+          return `\u0000SPICICITE${idx}\u0000`;
+        });
+        src = src.replace(/(^|[\s(>])(https?:\/\/[^\s<)]+)/g, (_, prefix, url) => {
+          const cleanedUrl = url.replace(/[.,;!?]+$/, '');
+          const trailingPunct = url.slice(cleanedUrl.length);
+          const idx = linkTokens.length;
+          linkTokens.push(renderInlineCiteIconHTML(cleanedUrl, ''));
+          return `${prefix}\u0000SPICICITE${idx}\u0000${trailingPunct}`;
+        });
+
+        let html = esc(src);
+        html = html.replace(/`([^`\n]+)`/g, '<code class="spici-inline-code">$1</code>');
+        html = html.replace(/\*\*([^*\n]+)\*\*/g, '<strong class="font-bold text-slate-900 dark:text-slate-100">$1</strong>');
         html = html.replace(/\*([^*\n]+)\*/g, '<em class="italic">$1</em>');
-        const lines = html.split('\n');
+        html = html.replace(/\u0000SPICICITE(\d+)\u0000/g, (_, idx) => linkTokens[Number(idx)] || '');
+        return html;
+      }
+
+      function renderSpiciBodyLinesHTML(rawLines, { compactList = false, isStreaming = false } = {}) {
         const out = [];
         let inList = false;
-        for (const rawLine of lines) {
-          const line = rawLine.trim();
-          const bulletMatch = line.match(/^(?:[-*•]|\d+\.)\s+(.+)$/);
+        let inCode = false;
+        let codeLines = [];
+
+        const closeList = () => {
+          if (inList) { out.push('</ul>'); inList = false; }
+        };
+        const closeCode = () => {
+          if (inCode) {
+            out.push(`<pre class="spici-code-block"><code>${esc(codeLines.join('\n'))}</code></pre>`);
+            inCode = false;
+            codeLines = [];
+          }
+        };
+
+        for (const rawLine of rawLines) {
+          const trimmed = String(rawLine || '').trim();
+          if (/^```/.test(trimmed)) {
+            closeList();
+            if (inCode) closeCode();
+            else { inCode = true; codeLines = []; }
+            continue;
+          }
+          if (inCode) {
+            codeLines.push(rawLine);
+            continue;
+          }
+          const bulletMatch = trimmed.match(/^(?:[-*•]|\d+\.)\s+(.+)$/);
           if (bulletMatch) {
-            if (!inList) { out.push('<ul class="list-disc pl-4 space-y-1 my-1">'); inList = true; }
-            out.push(`<li>${bulletMatch[1]}</li>`);
+            if (!inList) {
+              out.push(`<ul class="${compactList ? 'spici-ref-list' : 'list-disc pl-4 space-y-1 my-1'}">`);
+              inList = true;
+            }
+            const refPill = compactList ? renderReferencePillHTML(bulletMatch[1]) : null;
+            out.push(`<li>${refPill || formatInlineMarkdownSafe(bulletMatch[1], { isStreaming })}</li>`);
           } else {
-            if (inList) { out.push('</ul>'); inList = false; }
-            if (/^#{1,3}\s+(.+)$/.test(line)) {
-              out.push(`<p class="font-bold text-sky-700 pt-1">${line.replace(/^#{1,3}\s+/, '')}</p>`);
-            } else if (line) {
-              out.push(`<p>${line}</p>`);
+            closeList();
+            if (/^#{1,3}\s+(.+)$/.test(trimmed)) {
+              out.push(`<p class="font-bold text-sky-700 dark:text-sky-300 pt-1">${formatInlineMarkdownSafe(trimmed.replace(/^#{1,3}\s+/, ''), { isStreaming })}</p>`);
+            } else if (trimmed) {
+              const refPill = compactList ? renderReferencePillHTML(trimmed) : null;
+              out.push(refPill ? `<div class="my-0.5">${refPill}</div>` : `<p>${formatInlineMarkdownSafe(trimmed, { isStreaming })}</p>`);
             }
           }
         }
-        if (inList) out.push('</ul>');
-        const baseHtml = out.join('');
+        closeList();
+        closeCode();
+        return out.join('');
+      }
+
+      function formatAgentReplyHTML(text, highlightPhrase = '', { isStreaming = false } = {}) {
+        const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+        const sections = [];
+        let current = { variant: 'plain', title: '', lines: [] };
+
+        for (const rawLine of lines) {
+          const matched = matchSpiciSectionHeading(rawLine);
+          if (matched) {
+            if (current.title || current.lines.some((l) => l.trim())) {
+              sections.push(current);
+            }
+            current = { variant: matched.variant, title: matched.title, lines: [] };
+          } else {
+            current.lines.push(rawLine);
+          }
+        }
+        if (current.title || current.lines.some((l) => l.trim())) {
+          sections.push(current);
+        }
+
+        const hasStructuredCards = sections.some((s) => s.variant !== 'plain');
+        const baseHtml = hasStructuredCards
+          ? `<div class="spici-cards-stack">${sections.map((sec) => {
+              const bodyHtml = renderSpiciBodyLinesHTML(sec.lines, { compactList: sec.variant === 'references', isStreaming });
+              if (sec.variant === 'plain') {
+                return bodyHtml ? `<div class="spici-sec-top-answer space-y-1.5">${bodyHtml}</div>` : '';
+              }
+              return `
+                <section class="spici-sec-card spici-sec-${sec.variant}">
+                  <div class="spici-sec-title">${esc(sec.title)}</div>
+                  ${bodyHtml ? `<div class="spici-sec-body">${bodyHtml}</div>` : ''}
+                </section>
+              `;
+            }).join('')}</div>`
+          : renderSpiciBodyLinesHTML(lines, { isStreaming });
+
         return highlightPhrase ? highlightPhraseInHtmlContainer(baseHtml, highlightPhrase) : baseHtml;
       }
 
@@ -4563,8 +4775,9 @@
         }
         try {
           const cleanSpeech = String(text || '')
+            .replace(/\[(?:source|cite|ref|reference|link|\d+)\]\([^)]+\)/gi, '')
             .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1')
-            .replace(/https?:\/\/\S+/gi, ' link ')
+            .replace(/https?:\/\/\S+/gi, ' ')
             .replace(/^\s*[-•*]\s+/gm, '')
             .replace(/^\s*\d+\.\s+/gm, '')
             .replace(/[`*_#>\[\]()~|]+/g, ' ')
@@ -6093,6 +6306,7 @@
                     }
                     const menuOpen = activeBotMsgMenuIdx === idx;
                     const isSpeakingThis = isBotSpeaking && speakingMsgIdx === idx;
+                    const isMsgStreaming = isBotStreaming && idx === msgs.length - 1;
                     const displayAiName = (!cfg.botName || /spici\s*bot/i.test(cfg.botName)) ? 'Spici AI' : cfg.botName;
                     return `
                       <div class="flex items-start gap-3">
@@ -6105,13 +6319,9 @@
                             </div>
                             <button type="button" data-speak-msg="${idx}" class="${isSpeakingThis ? 'inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-100' : 'text-slate-400 hover:text-slate-900 shrink-0 p-1 rounded-md hover:bg-slate-100'}" title="${isSpeakingThis ? 'Mute / Stop Speaking' : 'Listen / Read Aloud'}"><i data-lucide="${isSpeakingThis ? 'volume-x' : 'volume-2'}" class="h-3.5 w-3.5"></i>${isSpeakingThis ? '<span>Mute</span>' : ''}</button>
                           </div>
-                          ${m.statusText ? `
-                            <div class="flex items-center gap-2 text-xs text-sky-600 py-0.5">
-                              <span class="inline-block h-3.5 w-3.5 rounded-full border-2 border-sky-600 border-t-transparent animate-spin shrink-0"></span>
-                              <span class="font-medium">${esc(m.statusText)}</span>
-                            </div>
-                          ` : ''}
-                          <div class="leading-relaxed space-y-1.5 text-[13.5px] ${state.spiciSettings?.appearance?.wrapCodeBlocks ? 'break-words' : 'overflow-x-auto'}">${formatAgentReplyHTML(m.text, isSpeakingThis ? activeSpeechChunkText : '')}</div>
+                          ${isMsgStreaming && !m.text
+                            ? `<div class="py-1"><span class="spici-stream-cursor" aria-hidden="true"></span></div>`
+                            : `<div class="leading-relaxed space-y-1.5 text-[13.5px] ${state.spiciSettings?.appearance?.wrapCodeBlocks ? 'break-words' : 'overflow-x-auto'}">${formatAgentReplyHTML(m.text, isSpeakingThis ? activeSpeechChunkText : '', { isStreaming: isMsgStreaming })}</div>`}
                           ${m.images && m.images.length ? `
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
                               ${m.images.map((imgItem, iIdx) => `
@@ -6191,7 +6401,7 @@
                               </details>
                             `;
                           })() : ''}
-                          ${!m.statusText && m.text ? `
+                          ${!isMsgStreaming && m.text ? `
                             <div class="relative flex items-center gap-1 pt-1.5 text-slate-500">
                               <button type="button" data-copy-msg="${idx}" class="inline-flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 hover:text-slate-900 transition" title="Copy response"><i data-lucide="copy" class="h-3.5 w-3.5"></i></button>
                               <button type="button" data-share-msg="${idx}" class="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-amber-700 hover:bg-amber-50 transition" title="Share"><i data-lucide="share-2" class="h-3.5 w-3.5"></i><span>Share</span></button>
@@ -10345,7 +10555,7 @@
             isBotStreaming = true;
             if (spiciVoiceMode) isBotThinking = true;
             const msgId = 'bm-b-' + Date.now();
-            const botMsg = { id: msgId, role: 'bot', text: '', statusText: 'Connecting to Spici AI...', sources: [], steps: [], actionsTaken: [], time: nowLabel };
+            const botMsg = { id: msgId, role: 'bot', text: '', statusText: '', sources: [], steps: [], actionsTaken: [], time: nowLabel };
             state.botMessages.push(botMsg);
             renderBotView(); if (window.lucide) window.lucide.createIcons();
             const autoScrollOn = !(state.spiciSettings && state.spiciSettings.behavior && state.spiciSettings.behavior.autoScroll === false);
@@ -10436,6 +10646,7 @@
             }
 
             let lastStreamRenderAt = 0;
+            let hasRenderedFirstToken = false;
             streamLangGraphAgent({
               sessionId: state.botTempMode ? null : state.activeBotSessionId,
               message: txt,
@@ -10450,14 +10661,6 @@
               approvalMode: state.botApprovalMode !== false,
               preferredLang: activePreferredLang,
               voiceMode: Boolean(spiciVoiceMode),
-              onProgress: (ev) => {
-                const target = state.botMessages.find((m) => m.id === msgId);
-                if (target && ev && ev.label && !target.text) {
-                  target.statusText = ev.label;
-                  renderBotView(); if (window.lucide) window.lucide.createIcons();
-                  scrollBot();
-                }
-              },
               onToken: (delta) => {
                 if (!delta) return;
                 const target = state.botMessages.find((m) => m.id === msgId);
@@ -10465,7 +10668,8 @@
                 target.statusText = '';
                 target.text = (target.text || '') + delta;
                 const now = Date.now();
-                if (now - lastStreamRenderAt >= 60) {
+                if (!hasRenderedFirstToken || now - lastStreamRenderAt >= 45) {
+                  hasRenderedFirstToken = true;
                   lastStreamRenderAt = now;
                   renderBotView(); if (window.lucide) window.lucide.createIcons();
                   scrollBot();
@@ -10569,6 +10773,7 @@
           if (!state.botTempMode && !state.activeBotSessionId) {
             state.activeBotSessionId = 'bs-' + Date.now();
           }
+          isBotStreaming = true;
           if (spiciVoiceMode) isBotThinking = true;
           const msgId = 'bm-b-' + Date.now();
           const botMsg = { id: msgId, role: 'bot', text: '', statusText: '', sources: [], time: nowLabel };
@@ -10598,6 +10803,7 @@
             }
           }).then(async (payload) => {
             try { localStorage.setItem(guestCountKey, String(guestCount + 1)); } catch {}
+            isBotStreaming = false;
             isBotThinking = false;
             if (payload && payload.geminiModel === 'geo-blocked-fallback' && state.aiConfig && state.aiConfig.geminiKey && state.aiConfig.geminiKey.trim()) {
               const browserGemini = await askLiveGeminiIfConfigured(txt, mediaCopy, null, prevHistory);
@@ -10635,6 +10841,7 @@
               speakBotText(finalTxt, resolvedGuestLang || payload.lang, () => { if (spiciVoiceMode) startVoiceModeListening(); }, { msgIdx: spokenIdx });
             }
           }).catch(async (err) => {
+            isBotStreaming = false;
             isBotThinking = false;
             if (err && (err.status === 429 || /Sign in to join/i.test(err.message || ''))) {
               const target = state.botMessages.find((m) => m.id === msgId);

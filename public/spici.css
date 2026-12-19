@@ -558,6 +558,263 @@
       border: none !important;
       color: #f8fafc !important;
     }
+
+    /* Spici Intent-Aware Adaptive Section Cards */
+    .spici-cards-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+    }
+    .spici-sec-card {
+      border-radius: 0.75rem;
+      padding: 0.65rem 0.85rem;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .spici-sec-title {
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      margin-bottom: 0.3rem;
+      color: #475569;
+    }
+    html.dark .spici-sec-title {
+      color: #94a3b8;
+    }
+    .spici-sec-body {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      font-size: 13.5px;
+      line-height: 1.6;
+      color: #1e293b;
+    }
+    html.dark .spici-sec-body {
+      color: #e2e8f0;
+    }
+    .spici-sec-direct {
+      padding: 0.15rem 0 0.35rem 0;
+      border-radius: 0;
+      background: transparent;
+    }
+    .spici-sec-direct .spici-sec-title {
+      color: #0f172a;
+    }
+    html.dark .spici-sec-direct .spici-sec-title {
+      color: #f8fafc;
+    }
+    .spici-sec-ancient {
+      border-left: 3px solid #F59E0B;
+      background: rgba(245, 158, 11, 0.07);
+    }
+    .spici-sec-ancient .spici-sec-title {
+      color: #b45309;
+    }
+    html.dark .spici-sec-ancient {
+      background: rgba(245, 158, 11, 0.09);
+    }
+    html.dark .spici-sec-ancient .spici-sec-title {
+      color: #fbbf24;
+    }
+    .spici-sec-science {
+      border-left: 3px solid #0EA5E9;
+      background: rgba(14, 165, 233, 0.07);
+    }
+    .spici-sec-science .spici-sec-title {
+      color: #0369a1;
+    }
+    html.dark .spici-sec-science {
+      background: rgba(14, 165, 233, 0.09);
+    }
+    html.dark .spici-sec-science .spici-sec-title {
+      color: #38bdf8;
+    }
+    .spici-sec-validation {
+      border: 1px solid rgba(99, 102, 241, 0.24);
+      border-left: 3px solid #6366F1;
+      background: rgba(99, 102, 241, 0.06);
+    }
+    .spici-sec-validation .spici-sec-title {
+      color: #4338ca;
+    }
+    html.dark .spici-sec-validation {
+      border-color: rgba(99, 102, 241, 0.32);
+      border-left-color: #6366F1;
+      background: rgba(99, 102, 241, 0.11);
+    }
+    html.dark .spici-sec-validation .spici-sec-title {
+      color: #a5b4fc;
+    }
+    .spici-sec-breakdown {
+      border-left: 3px solid #64748b;
+      background: rgba(100, 116, 139, 0.06);
+    }
+    html.dark .spici-sec-breakdown {
+      background: rgba(148, 163, 184, 0.08);
+    }
+    .spici-sec-references {
+      padding: 0.45rem 0.7rem;
+      background: rgba(15, 23, 42, 0.03);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+    }
+    html.dark .spici-sec-references {
+      background: rgba(255, 255, 255, 0.03);
+      border-color: rgba(148, 163, 184, 0.18);
+    }
+    .spici-sec-references .spici-sec-body {
+      font-size: 12px;
+      line-height: 1.45;
+      color: #475569;
+    }
+    html.dark .spici-sec-references .spici-sec-body {
+      color: #94a3b8;
+    }
+    .spici-ref-list {
+      list-style: disc;
+      padding-left: 1.1rem;
+      margin: 0.15rem 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.2rem;
+    }
+    .spici-sec-link {
+      color: #0284c7;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      word-break: break-word;
+    }
+    html.dark .spici-sec-link {
+      color: #38bdf8;
+    }
+    .spici-inline-code {
+      border-radius: 0.3rem;
+      background: rgba(15, 23, 42, 0.07);
+      padding: 0.1rem 0.35rem;
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      color: #0369a1;
+    }
+    html.dark .spici-inline-code {
+      background: rgba(255, 255, 255, 0.1);
+      color: #7dd3fc;
+    }
+    .spici-code-block {
+      border-radius: 0.65rem;
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 0.65rem 0.85rem;
+      font-size: 12px;
+      overflow-x: auto;
+      margin: 0.25rem 0;
+    }
+
+    /* Clean top opening prose (no Direct Answer heading) */
+    .spici-sec-top-answer {
+      font-size: 13.5px;
+      line-height: 1.65;
+      color: #0f172a;
+      padding-bottom: 0.15rem;
+    }
+    html.dark .spici-sec-top-answer {
+      color: #f1f5f9;
+    }
+
+    /* ChatGPT-style inline clickable source icon chips */
+    .spici-cite-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 18px;
+      height: 18px;
+      margin: 0 2px;
+      border-radius: 9999px;
+      background: rgba(15, 23, 42, 0.06);
+      border: 1px solid rgba(15, 23, 42, 0.12);
+      color: #475569;
+      vertical-align: middle;
+      text-decoration: none;
+      transition: transform 0.12s ease, background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+    }
+    .spici-cite-icon:hover {
+      background: rgba(14, 165, 233, 0.14);
+      border-color: rgba(14, 165, 233, 0.45);
+      color: #0284c7;
+      transform: translateY(-1px);
+    }
+    html.dark .spici-cite-icon {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.16);
+      color: #cbd5e1;
+    }
+    html.dark .spici-cite-icon:hover {
+      background: rgba(56, 189, 248, 0.2);
+      border-color: rgba(56, 189, 248, 0.5);
+      color: #7dd3fc;
+    }
+    .spici-cite-svg,
+    .spici-cite-favicon {
+      width: 11px;
+      height: 11px;
+      display: block;
+      object-fit: contain;
+      border-radius: 2px;
+    }
+
+    /* Compact clickable icon pills inside **References** */
+    .spici-ref-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      max-width: 100%;
+      padding: 0.2rem 0.55rem;
+      border-radius: 9999px;
+      background: rgba(15, 23, 42, 0.05);
+      border: 1px solid rgba(15, 23, 42, 0.12);
+      color: #334155;
+      font-size: 11.5px;
+      font-weight: 500;
+      text-decoration: none;
+      transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+    }
+    .spici-ref-pill:hover {
+      background: rgba(14, 165, 233, 0.12);
+      border-color: rgba(14, 165, 233, 0.4);
+      color: #0369a1;
+    }
+    html.dark .spici-ref-pill {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: rgba(255, 255, 255, 0.14);
+      color: #cbd5e1;
+    }
+    html.dark .spici-ref-pill:hover {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: rgba(56, 189, 248, 0.45);
+      color: #7dd3fc;
+    }
+    .spici-ref-pill-label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 24rem;
+    }
+
+    /* Minimal blinking cursor during sub-second TTFT gap (no status text) */
+    .spici-stream-cursor {
+      display: inline-block;
+      width: 7px;
+      height: 15px;
+      border-radius: 2px;
+      background: #0ea5e9;
+      vertical-align: middle;
+      animation: spici-cursor-blink 0.9s steps(2, start) infinite;
+    }
+    html.dark .spici-stream-cursor {
+      background: #38bdf8;
+    }
+    @keyframes spici-cursor-blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.18; }
+    }
     html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after {
       animation-duration: 0.01ms !important;
       transition-duration: 0.01ms !important;
