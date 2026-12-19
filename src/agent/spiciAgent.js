@@ -2407,6 +2407,7 @@ async function runSpiciAgent({
     voiceMode &&
     /\b(?:paper|study|studies|doi|arxiv|pubmed|research\s+paper|exact\s+verse|shloka|latest|news|weather|price|search\s+on\s+google)\b/i.test(rawQueryText || queryText)
   );
+  const isVoiceFastPath = Boolean(voiceMode && !isExplicitVoiceResearch);
   const geminiKeys = getGeminiCandidateKeys(customApiKey);
   const apiKey = geminiKeys[0] || '';
   const freeLlmConfig = getFreeLlmConfig();
