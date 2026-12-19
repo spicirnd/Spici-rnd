@@ -1355,6 +1355,17 @@ function buildAdaptiveModePromptBlock(adaptiveMode = 'GENERAL', { voiceMode = fa
     '  * [[EVIDENCE:PHILOSOPHICAL]] — Primarily spiritual, theological, metaphorical, or traditional wisdom rather than testable science.',
     '  * [[EVIDENCE:UNSUPPORTED]] — Claims contradicted by modern science or lacking empirical evidence (e.g., claims of modern technology in ancient texts).'
   ].join('\n');
+  const followupsCoreRule = [
+    '- FOLLOW-UP CHIPS TAG (MANDATORY — VERY LAST LINE): On the very last line of your response, append exactly ONE machine-readable tag with 2 to 3 crisp, high-value follow-up questions separated by `|`:',
+    '  [[FOLLOWUPS: Question 1 | Question 2 | Question 3]]',
+    '  * Keep each question short (max 6-10 words), directly relevant to your answer, and in the exact same language/style as the user (English, Telugu, or Tenglish).',
+    '  * Suggest diverse angles: e.g., checking the exact original scripture/verse, exploring scientific counter-arguments or studies, or a practical/simpler explanation.'
+  ].join('\n');
+  const followupsGeneralRule = [
+    '- FOLLOW-UP CHIPS TAG (MANDATORY — VERY LAST LINE): On the very last line of your response, append exactly ONE machine-readable tag with 2 to 3 crisp, high-value follow-up questions separated by `|`:',
+    '  [[FOLLOWUPS: Question 1 | Question 2 | Question 3]]',
+    '  * Keep each question short (max 6-10 words), directly relevant to your answer, and in the exact same language/style as the user.'
+  ].join('\n');
 
   if (adaptiveMode === 'CASUAL') {
     return [
@@ -1362,7 +1373,7 @@ function buildAdaptiveModePromptBlock(adaptiveMode = 'GENERAL', { voiceMode = fa
       isFirstTurn
         ? '- Give a warm 1-2 line reply starting with "Namaste 🙏" (when appropriate for a greeting/opener).'
         : '- Give a warm, natural 1-2 line reply (do NOT repeat "Namaste 🙏" robotically on follow-up turns).',
-      '- Do NOT include any section headers (**Direct Answer**, **Ancient Insight**, **Modern Science**, **Critical Validation**, **References**, etc.) and NEVER output any [[EVIDENCE:...]] tag.'
+      '- Do NOT include any section headers (**Direct Answer**, **Ancient Insight**, **Modern Science**, **Critical Validation**, **References**, etc.) and NEVER output any [[EVIDENCE:...]] or [[FOLLOWUPS:...]] tag.'
     ].join('\n');
   }
 
@@ -1378,7 +1389,8 @@ function buildAdaptiveModePromptBlock(adaptiveMode = 'GENERAL', { voiceMode = fa
       '**References**',
       '- Keep each section concise (2-4 sentences unless the user explicitly asks for a deep dive).',
       '- Keep scriptural/philosophical insights strictly separate from experimentally verified science.',
-      citationRule + modernTechNote
+      citationRule + modernTechNote,
+      followupsCoreRule
     ].join('\n');
   }
 
@@ -1395,7 +1407,8 @@ function buildAdaptiveModePromptBlock(adaptiveMode = 'GENERAL', { voiceMode = fa
       '- Keep each section concise (2-4 sentences unless the user explicitly asks for a deep dive).',
       '- Clearly distinguish traditional/scriptural chronology from archaeological and historical scholarly consensus.',
       '- Never force unrelated science (such as genetics or biology) onto a historical or timeline question.',
-      citationRule + modernTechNote
+      citationRule + modernTechNote,
+      followupsCoreRule
     ].join('\n');
   }
 
@@ -1408,7 +1421,8 @@ function buildAdaptiveModePromptBlock(adaptiveMode = 'GENERAL', { voiceMode = fa
     '- Keep each section concise (2-4 sentences unless the user asks for a deep dive).',
     '- Never force spirituality, ancient texts, or unrelated disclaimers onto general tech or everyday questions.',
     '- NEVER output any [[EVIDENCE:...]] tag.',
-    citationRule
+    citationRule,
+    followupsGeneralRule
   ].join('\n');
 }
 
@@ -1489,6 +1503,7 @@ function postProcessCommentReply(text = '', { isBanter = false } = {}) {
   let out = String(text || '')
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
     .replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]/gi, '')
+    .replace(/\[\[\s*FOLLOWUPS\s*:[^\]]*\]\]/gi, '')
     .trim();
   if (!out) return '';
 

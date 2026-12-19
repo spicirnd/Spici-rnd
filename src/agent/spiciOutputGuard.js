@@ -101,6 +101,7 @@ function limitSentences(text, maxSentences = 4) {
 
 const VALID_EVIDENCE_TAG_RE = /\[\[\s*EVIDENCE\s*:\s*(SUPPORTED|PARTIAL|PHILOSOPHICAL|UNSUPPORTED)\s*\]\]/i;
 const ANY_EVIDENCE_TAG_RE = /\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi;
+const ANY_FOLLOWUPS_TAG_RE = /\[\[\s*FOLLOWUPS\s*:([^\]]*)\]\]\s*/gi;
 
 function normalizeEvidenceTags(rawText, { stripAll = false } = {}) {
   const src = String(rawText || '');
@@ -113,6 +114,30 @@ function normalizeEvidenceTags(rawText, { stripAll = false } = {}) {
   if (!match) return cleaned;
   const level = String(match[1] || '').toUpperCase();
   return cleaned ? `[[EVIDENCE:${level}]]\n${cleaned}` : `[[EVIDENCE:${level}]]`;
+}
+
+function normalizeFollowupTags(rawText, { stripAll = false } = {}) {
+  const src = String(rawText || '');
+  if (!src) return '';
+  if (stripAll) {
+    return src.replace(ANY_FOLLOWUPS_TAG_RE, '').replace(/\n{3,}/g, '\n\n').trim();
+  }
+  let chosenItems = [];
+  const matches = [...src.matchAll(ANY_FOLLOWUPS_TAG_RE)];
+  for (const m of matches) {
+    const parts = String(m[1] || '')
+      .split('|')
+      .map((s) => s.replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+    if (parts.length > 0) {
+      chosenItems = parts.slice(0, 3);
+      break;
+    }
+  }
+  const cleaned = src.replace(ANY_FOLLOWUPS_TAG_RE, '').replace(/\n{3,}/g, '\n\n').trim();
+  if (!chosenItems.length) return cleaned;
+  const tag = `[[FOLLOWUPS: ${chosenItems.join(' | ')}]]`;
+  return cleaned ? `${cleaned}\n\n${tag}` : tag;
 }
 
 function inspectAndSanitizeSpiciOutput(rawText, { isVoice = false, expectedLang = '' } = {}) {
@@ -175,8 +200,9 @@ function inspectAndSanitizeSpiciOutput(rawText, { isVoice = false, expectedLang 
     text = text.replace(/([^\n])\s+(#{2,3}\s+)/g, '$1\n\n$2');
   }
 
-  // 5b. Normalize or strip [[EVIDENCE:...]] tags (strip completely in voice mode, deduplicate in chat mode)
+  // 5b. Normalize or strip [[EVIDENCE:...]] & [[FOLLOWUPS:...]] tags (strip completely in voice mode)
   text = normalizeEvidenceTags(text, { stripAll: isVoice });
+  text = normalizeFollowupTags(text, { stripAll: isVoice });
 
   // 6. Voice-mode strict formatting cleanup
   if (isVoice && text) {

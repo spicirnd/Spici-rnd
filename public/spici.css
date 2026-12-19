@@ -880,6 +880,47 @@
       border-color: rgba(251, 113, 133, 0.32);
       color: #fda4af;
     }
+
+    /* Smart Clickable Follow-up Chips */
+    .spici-followup-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      padding-top: 0.35rem;
+    }
+    .spici-followup-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.38rem 0.72rem;
+      min-height: 32px;
+      border-radius: 9999px;
+      border: 1px solid rgba(15, 23, 42, 0.12);
+      background: rgba(15, 23, 42, 0.035);
+      color: #334155;
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1.25;
+      text-align: left;
+      cursor: pointer;
+      transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+    }
+    .spici-followup-chip:hover {
+      background: rgba(14, 165, 233, 0.1);
+      border-color: rgba(14, 165, 233, 0.4);
+      color: #0369a1;
+      transform: translateY(-1px);
+    }
+    html.dark .spici-followup-chip {
+      border-color: rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.05);
+      color: #cbd5e1;
+    }
+    html.dark .spici-followup-chip:hover {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: rgba(56, 189, 248, 0.45);
+      color: #7dd3fc;
+    }
     html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after {
       animation-duration: 0.01ms !important;
       transition-duration: 0.01ms !important;

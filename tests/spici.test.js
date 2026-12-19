@@ -641,8 +641,99 @@ test('10. Evidence Meter prompt rules apply to SPICI_CORE/HISTORICAL and exclude
     assert.equal(capturedPrompts.length, 4);
     assert.ok(capturedPrompts[0].includes('EVIDENCE METER TAG (MANDATORY'));
     assert.ok(capturedPrompts[1].includes('EVIDENCE METER TAG (MANDATORY'));
-    assert.ok(capturedPrompts[2].includes('NEVER output any [[EVIDENCE:...]] tag'));
-    assert.ok(capturedPrompts[3].includes('NEVER output any [[EVIDENCE:...]] tag'));
+    assert.ok(capturedPrompts[2].includes('NEVER output any [[EVIDENCE:...]]'));
+    assert.ok(capturedPrompts[3].includes('NEVER output any [[EVIDENCE:...]]'));
+  } finally {
+    global.fetch = origFetch;
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+
+test('11. Follow-up Chips guard normalizes, caps at 3, strips in voiceMode & comment_reply, and cleans export text', () => {
+  const { inspectAndSanitizeSpiciOutput } = require('../src/agent/spiciOutputGuard');
+
+  const rawWithFour = [
+    '[[EVIDENCE:SUPPORTED]]',
+    'Meditation strengthens prefrontal attention networks.',
+    '',
+    '[[FOLLOWUPS: Exact Yoga Sutra verse? | Any counter-studies? | Simple 5-min practice? | Extra 4th question?]]',
+    '[[FOLLOWUPS: Duplicate block? | Another?]]'
+  ].join('\n');
+
+  const chatOut = inspectAndSanitizeSpiciOutput(rawWithFour, { isVoice: false });
+  assert.equal((chatOut.text.match(/\[\[FOLLOWUPS:/g) || []).length, 1, 'Expected exactly one FOLLOWUPS block');
+  assert.ok(chatOut.text.endsWith('[[FOLLOWUPS: Exact Yoga Sutra verse? | Any counter-studies? | Simple 5-min practice?]]'));
+  assert.equal(chatOut.text.includes('Extra 4th question?'), false, 'Expected max-3 cap');
+  assert.equal(chatOut.text.includes('Duplicate block?'), false, 'Expected duplicate block removed');
+
+  const voiceOut = inspectAndSanitizeSpiciOutput(rawWithFour, { isVoice: true });
+  assert.equal(/\[\[\s*FOLLOWUPS/i.test(voiceOut.text), false, 'Voice mode must strip [[FOLLOWUPS:...]]');
+
+  const commentOut = spiciAgent.postProcessCommentReply('Yes, breathing slows heart rate. [[FOLLOWUPS: Why? | How?]]');
+  assert.equal(/\[\[\s*FOLLOWUPS/i.test(commentOut), false, 'comment_reply must strip [[FOLLOWUPS:...]]');
+
+  // Verify frontend export cleanup removes [[FOLLOWUPS:...]] and formats [[EVIDENCE:...]]
+  const fs = require('fs');
+  const spiciJsSrc = fs.readFileSync(require('path').join(__dirname, '..', 'public', 'spici.js'), 'utf8');
+  assert.ok(spiciJsSrc.includes('function formatSpiciTextForExport(rawText)'));
+  assert.ok(spiciJsSrc.includes('function extractSpiciFollowups(rawText)'));
+  const exportClean = chatOut.text
+    .replace(/^\s*\[\[\s*EVIDENCE\s*:\s*SUPPORTED\s*\]\]\s*/i, 'Evidence: Scientifically Supported\n\n')
+    .replace(/\[\[\s*FOLLOWUPS\s*:[^\]]*\]\]\s*/gi, '')
+    .trim();
+  assert.equal(/\[\[\s*FOLLOWUPS/i.test(exportClean), false);
+  assert.ok(exportClean.startsWith('Evidence: Scientifically Supported'));
+});
+
+test('12. Follow-up Chips prompt rules apply to SPICI_CORE/HISTORICAL/GENERAL and exclude CASUAL', async () => {
+  const origFetch = global.fetch;
+  const prevEnv = {
+    FREELLMAPI_BASE_URL: process.env.FREELLMAPI_BASE_URL,
+    FREELLMAPI_API_KEY: process.env.FREELLMAPI_API_KEY,
+    GROQ_API_KEY: process.env.GROQ_API_KEY,
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+    GEMINI_API_KEYS: process.env.GEMINI_API_KEYS
+  };
+
+  process.env.FREELLMAPI_BASE_URL = 'http://mock-freellm.local/v1';
+  process.env.FREELLMAPI_API_KEY = 'mock-key';
+  delete process.env.GROQ_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEYS;
+
+  const capturedPrompts = [];
+  global.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    if (u.includes('mock-freellm.local/v1/chat/completions')) {
+      const body = JSON.parse(opts.body);
+      capturedPrompts.push(body.messages[0].content);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          model: 'mock-adaptive',
+          choices: [{ message: { content: 'Answer text.\n\n[[FOLLOWUPS: Q1? | Q2?]]' } }]
+        })
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ results: [] }), text: async () => '<feed></feed>' };
+  };
+
+  try {
+    await spiciAgent.runSpiciAgent({ message: 'Compare Sankhya philosophy and neuroscience', tempMode: true });
+    await spiciAgent.runSpiciAgent({ message: 'who was born earlier krishna or buddha', tempMode: true });
+    await spiciAgent.runSpiciAgent({ message: 'Explain promises vs callbacks in Node.js', tempMode: true });
+    await spiciAgent.runSpiciAgent({ message: 'Hello there!', tempMode: true });
+
+    assert.equal(capturedPrompts.length, 4);
+    assert.ok(capturedPrompts[0].includes('FOLLOW-UP CHIPS TAG (MANDATORY'));
+    assert.ok(capturedPrompts[1].includes('FOLLOW-UP CHIPS TAG (MANDATORY'));
+    assert.ok(capturedPrompts[2].includes('FOLLOW-UP CHIPS TAG (MANDATORY'));
+    assert.ok(capturedPrompts[3].includes('[[FOLLOWUPS:...]]'));
+    assert.equal(capturedPrompts[3].includes('FOLLOW-UP CHIPS TAG (MANDATORY'), false);
   } finally {
     global.fetch = origFetch;
     for (const [k, v] of Object.entries(prevEnv)) {

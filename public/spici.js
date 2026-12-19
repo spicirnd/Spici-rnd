@@ -3855,6 +3855,19 @@
                                 </span>
                               ` : ''}
                             </div>
+                            ${idx === msgs.length - 1 ? (() => {
+                              const followups = extractSpiciFollowups(m.text);
+                              return followups.length ? `
+                                <div class="spici-followup-chips">
+                                  ${followups.map((q) => `
+                                    <button type="button" data-followup-chip="${esc(q)}" class="spici-followup-chip">
+                                      <span>${esc(q)}</span>
+                                      <i data-lucide="arrow-up-right" class="h-3 w-3 shrink-0 opacity-70"></i>
+                                    </button>
+                                  `).join('')}
+                                </div>
+                              ` : '';
+                            })() : ''}
                           ` : ''}
                           <button type="button" data-open-profile-post="${esc(p.id)}" data-profile-uid="${esc(profileUser.id)}" data-profile-list="posts" class="flex flex-1 flex-col justify-between w-full text-left">
                             ${p.image
@@ -4319,7 +4332,7 @@
         const walk = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, null);
         let node;
         while ((node = walk.nextNode())) {
-          if (node.parentElement && node.parentElement.closest('.spici-cite-icon, .spici-ref-pill, .spici-evidence-badge')) continue;
+          if (node.parentElement && node.parentElement.closest('.spici-cite-icon, .spici-ref-pill, .spici-evidence-badge, .spici-followup-chips')) continue;
           const val = node.nodeValue || '';
           if (!val) continue;
           const start = joined.length;
@@ -4583,10 +4596,24 @@
         UNSUPPORTED: { cls: 'unsupported', label: 'No Scientific Evidence' }
       };
 
+      function extractSpiciFollowups(rawText) {
+        const src = String(rawText || '');
+        const match = src.match(/\[\[\s*FOLLOWUPS\s*:([^\]]*)\]\]/i);
+        if (!match) return [];
+        return String(match[1] || '')
+          .split('|')
+          .map((q) => q.replace(/\s+/g, ' ').trim())
+          .filter(Boolean)
+          .slice(0, 3);
+      }
+
       function formatSpiciTextForExport(rawText) {
         let out = String(rawText || '');
         const match = out.match(/^\s*\[\[\s*EVIDENCE\s*:\s*(SUPPORTED|PARTIAL|PHILOSOPHICAL|UNSUPPORTED)\s*\]\]\s*/i);
-        out = out.replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi, '').trim();
+        out = out
+          .replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi, '')
+          .replace(/\[\[\s*FOLLOWUPS\s*:[^\]]*\]\]\s*/gi, '')
+          .trim();
         if (match) {
           const meta = SPICI_EVIDENCE_META[String(match[1] || '').toUpperCase()];
           if (meta) {
@@ -4612,7 +4639,14 @@
             badgeHtml = `<div class="spici-evidence-badge spici-evidence-${meta.cls}"><span class="spici-evidence-dot" aria-hidden="true"></span><span>${esc(meta.label)}</span></div>`;
           }
         }
-        raw = raw.replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi, '');
+        raw = raw
+          .replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi, '')
+          .replace(/\[\[\s*FOLLOWUPS\s*:[^\]]*\]\]\s*/gi, '');
+
+        if (isStreaming) {
+          // Hide an incomplete trailing [[FOLLOWUPS:...]] (or trailing '[[') until ']]' arrives
+          raw = raw.replace(/\s*(?:\[\[?\s*|\[\[\s*(?:F|FO|FOL|FOLL|FOLLO|FOLLOW|FOLLOWU|FOLLOWUP|FOLLOWUPS(?:\s*:[^\]]*)?)?)$/i, '');
+        }
 
         const lines = raw.split('\n');
         const sections = [];
@@ -4814,6 +4848,7 @@
         try {
           const cleanSpeech = String(text || '')
             .replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi, '')
+            .replace(/\[\[\s*FOLLOWUPS\s*:[^\]]*\]\]\s*/gi, '')
             .replace(/\[(?:source|cite|ref|reference|link|\d+)\]\([^)]+\)/gi, '')
             .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1')
             .replace(/https?:\/\/\S+/gi, ' ')
@@ -6460,6 +6495,19 @@
                                 </div>
                               ` : ''}
                             </div>
+                            ${idx === msgs.length - 1 ? (() => {
+                              const followups = extractSpiciFollowups(m.text);
+                              return followups.length ? `
+                                <div class="spici-followup-chips">
+                                  ${followups.map((q) => `
+                                    <button type="button" data-followup-chip="${esc(q)}" class="spici-followup-chip">
+                                      <span>${esc(q)}</span>
+                                      <i data-lucide="arrow-up-right" class="h-3 w-3 shrink-0 opacity-70"></i>
+                                    </button>
+                                  `).join('')}
+                                </div>
+                              ` : '';
+                            })() : ''}
                           ` : ''}
                         </div>
                       </div>
@@ -10067,6 +10115,22 @@
           const m = state.botMessages[msgIdx];
           if (m && m.text) speakBotText(m.text, null, null, { msgIdx });
           else showToast('Nothing to read aloud yet', 'error');
+          return;
+        }
+        const followupChipBtn = t.closest('[data-followup-chip]');
+        if (followupChipBtn) {
+          if (isBotStreaming || isBotThinking) return;
+          const q = String(followupChipBtn.dataset.followupChip || '').trim();
+          const inpEl = document.getElementById('bot-prompt-input');
+          const chatForm = document.getElementById('bot-chat-form');
+          if (q && inpEl && chatForm) {
+            inpEl.value = q;
+            if (typeof chatForm.requestSubmit === 'function') {
+              chatForm.requestSubmit();
+            } else {
+              chatForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+            }
+          }
           return;
         }
         const copyMsgBtn = t.closest('[data-copy-msg]');
