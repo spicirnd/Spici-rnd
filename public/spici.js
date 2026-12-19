@@ -4498,48 +4498,6 @@
         }
       }
 
-      // Voice selector (strictly pairs Female with Female & Male with Male across Indian & global languages)
-      function pickSweetFemaleVoice(lang) {
-        if (!window.speechSynthesis || !window.speechSynthesis.getVoices) return null;
-        const voices = window.speechSynthesis.getVoices() || [];
-        if (!voices.length) return null;
-        const gender = (state.aiConfig && state.aiConfig.voiceGender) || 'female';
-        const langPrefix = String(lang || 'en-IN').split('-')[0].toLowerCase();
-        const femaleHints = ['neerja', 'swara', 'shruti', 'mohini', 'heera', 'kalpana', 'lekha', 'priya', 'ananya', 'pallavi', 'sapna', 'sobhana', 'tanishaa', 'nabanita', 'aarohi', 'dhwani', 'zira', 'aria', 'jenny', 'samantha', 'ava', 'sonia', 'libby', 'milena', 'irina', 'svetlana', 'nanami', 'chitra', 'female', 'woman', 'google uk english female', 'google हिन्दी'];
-        const maleHints = ['ravi', 'prabhakar', 'prabhat', 'madhur', 'hemant', 'prakash', 'mohan', 'david', 'mark', 'guy', 'daniel', 'george', 'ryan', 'dmitry', 'pavel', 'valluvar', 'male', 'man', 'google uk english male'];
-        const wantHints = gender === 'male' ? maleHints : femaleHints;
-        const avoidHints = gender === 'male' ? femaleHints : maleHints;
-        const nameKeywordsByLang = {
-          te: ['telugu', 'తెలుగు', 'shruti', 'mohan', 'chitra'],
-          hi: ['hindi', 'हिन्दी', 'swara', 'madhur', 'hemant', 'kalpana', 'lekha']
-        };
-        const langNameKeys = nameKeywordsByLang[langPrefix] || [];
-        const matchesLang = voices.filter((v) => {
-          const vl = String(v.lang || '').toLowerCase();
-          const vn = String(v.name || '').toLowerCase();
-          return vl.startsWith(langPrefix) || langNameKeys.some((k) => vn.includes(k));
-        });
-        const inLangMatch = matchesLang.find((v) => wantHints.some((h) => String(v.name || '').toLowerCase().includes(h)));
-        if (inLangMatch) return inLangMatch;
-        const inLangNonOpposite = matchesLang.find((v) => !avoidHints.some((h) => String(v.name || '').toLowerCase().includes(h)));
-        if (inLangNonOpposite) return inLangNonOpposite;
-        if (matchesLang[0]) return matchesLang[0];
-        // Never force an English voice onto Telugu/Hindi/non-English text
-        if (langPrefix !== 'en') return null;
-        const globalMatch = voices.find((v) => wantHints.some((h) => String(v.name || '').toLowerCase().includes(h)));
-        return globalMatch || voices[0];
-      }
-
-      if (typeof window !== 'undefined' && window.speechSynthesis && typeof window.speechSynthesis.onvoiceschanged !== 'undefined') {
-        try { window.speechSynthesis.getVoices(); } catch {}
-        window.speechSynthesis.onvoiceschanged = () => {
-          const activeId = document.activeElement && document.activeElement.id;
-          if (state.appTab === 'bot' && state.botPanelOpen && activeId !== 'bot-prompt-input') {
-            renderBotView();
-          }
-        };
-      }
-
       function splitSpeechIntoChunks(text, maxLen = 175) {
         const sentences = String(text || '').match(/[^.!?।\n]+[.!?।\n]*/g) || [String(text || '')];
         const chunks = [];
@@ -4584,7 +4542,6 @@
         activeSpeechChunkIndex = -1;
         activeSpeechChunkText = '';
         activeUtterances = [];
-        try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
         if (state.appTab === 'bot') {
           renderBotView();
           if (window.lucide) window.lucide.createIcons();
@@ -4592,7 +4549,6 @@
       }
 
       function speakBotText(text, forceLang, onDone, opts = {}) {
-        const hasNativeTts = Boolean(window.speechSynthesis && typeof SpeechSynthesisUtterance !== 'undefined');
         if (isVoiceModeMuted && spiciVoiceMode) {
           isBotSpeaking = false;
           speakingMsgIdx = null;
@@ -4619,10 +4575,6 @@
           const mySession = ++speechSessionId;
           clearSpeechWatchdog();
           stopTtsAudio();
-          const needsCancel = hasNativeTts && (window.speechSynthesis.speaking || window.speechSynthesis.pending);
-          if (needsCancel) {
-            try { window.speechSynthesis.cancel(); } catch (e) {}
-          }
 
           const gender = (state.aiConfig && state.aiConfig.voiceGender) || 'female';
           const detectedFromSpeech = detectInputLanguage(cleanSpeech);
@@ -4729,48 +4681,8 @@
 
           const startSpeakingChunks = () => {
             if (mySession !== speechSessionId) return;
-            const voice = hasNativeTts ? pickSweetFemaleVoice(targetLang) : null;
-
-            const speakNativeChunkAt = (chunkIdx) => {
-              if (mySession !== speechSessionId) return;
-              if (chunkIdx >= chunks.length) {
-                finishSpeech();
-                return;
-              }
-              updateActiveChunkUI(chunkIdx);
-              const utter = new SpeechSynthesisUtterance(chunks[chunkIdx]);
-              utter.lang = (voice && voice.lang) ? voice.lang : targetLang;
-              if (voice) utter.voice = voice;
-              utter.pitch = pitch;
-              utter.rate = rate;
-              utter.volume = 1.0;
-              activeUtterances.push(utter);
-
-              let chunkSettled = false;
-              const nextNative = () => {
-                if (chunkSettled || mySession !== speechSessionId) return;
-                chunkSettled = true;
-                clearSpeechWatchdog();
-                speakNativeChunkAt(chunkIdx + 1);
-              };
-              utter.onend = nextNative;
-              utter.onerror = nextNative;
-              const estMs = Math.max(4500, Math.round((chunks[chunkIdx].length / Math.max(0.6, rate)) * 125));
-              speechWatchdogTimer = setTimeout(nextNative, estMs);
-              try {
-                if (window.speechSynthesis.paused) window.speechSynthesis.resume();
-                window.speechSynthesis.speak(utter);
-              } catch (e) {
-                nextNative();
-              }
-            };
-
-            playServerAudioChunkAt(0, (failedIdx) => {
-              if (hasNativeTts) {
-                speakNativeChunkAt(failedIdx);
-              } else {
-                finishSpeech();
-              }
+            playServerAudioChunkAt(0, () => {
+              finishSpeech();
             });
           };
 
@@ -4906,7 +4818,6 @@
         if (window.SpiciLiveVoice && window.SpiciLiveVoice.isActive()) {
           window.SpiciLiveVoice.stop();
         }
-        try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
         const voiceHost = document.getElementById('bot-voice-overlay-host');
         if (voiceHost) voiceHost.innerHTML = '';
         const orb = document.getElementById('spici-voice-floating-orb');
@@ -5104,12 +5015,9 @@
             const spoken = String(data.text).trim();
             const inp = document.getElementById('bot-prompt-input');
             const currentVal = inp ? String(inp.value || '').trim() : String(botPromptDraft || '').trim();
-            const baseDraft = autoSendOnEnd ? '' : currentVal;
-            const combined = baseDraft ? `${baseDraft} ${spoken}` : spoken;
+            const combined = currentVal ? `${currentVal} ${spoken}` : spoken;
             botPromptDraft = combined;
-            if (autoSendOnEnd) {
-              submitDictatedPrompt(combined);
-            } else if (inp) {
+            if (inp) {
               inp.value = combined;
               syncBotComposerActionButtons();
               inp.focus();
@@ -5979,7 +5887,7 @@
       function syncBotComposerActionButtons() {
         const inp = document.getElementById('bot-prompt-input');
         const sendBtn = document.getElementById('bot-send-btn');
-        const voiceBtn = document.getElementById('bot-live-voice-btn');
+        const micBtn = document.getElementById('bot-voice-btn');
         const hasText = Boolean((inp && inp.value.trim().length > 0) || (!inp && (botPromptDraft || '').trim().length > 0) || pendingBotMedia);
 
         // Swap top-right Incognito -> New chat when typing or inside an active conversation
@@ -5996,17 +5904,13 @@
           topNewChatBtn.classList.toggle('inline-flex', showNewChat);
         }
 
-        if (!sendBtn || !voiceBtn) return;
-        if (hasText) {
-          sendBtn.classList.remove('hidden');
-          sendBtn.classList.add('inline-flex');
-          voiceBtn.classList.add('hidden');
-          voiceBtn.classList.remove('inline-flex');
-        } else {
-          sendBtn.classList.add('hidden');
-          sendBtn.classList.remove('inline-flex');
-          voiceBtn.classList.remove('hidden');
-          voiceBtn.classList.add('inline-flex');
+        if (sendBtn) {
+          sendBtn.classList.toggle('hidden', !hasText);
+          sendBtn.classList.toggle('inline-flex', hasText);
+        }
+        if (micBtn) {
+          micBtn.classList.toggle('hidden', hasText);
+          micBtn.classList.toggle('inline-flex', !hasText);
         }
       }
 
@@ -6101,17 +6005,23 @@
                 <span>Upgrade Plan</span>
               </button>
             </div>
-            <div id="bot-composer-row" class="flex items-center gap-2.5 w-full">
+            <div id="bot-composer-row" class="flex items-center gap-2 w-full">
               <form id="bot-chat-form" autocomplete="off" class="grok-pill-composer flex-1 min-w-0 flex flex-nowrap items-center gap-1.5 rounded-full px-3 py-1.5 sm:px-3.5 sm:py-2">
                 <input id="bot-media-input" type="file" accept="image/*,video/*" class="hidden" />
                 <button type="button" id="bot-upload-media-btn" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900" title="Attach image or video">
                   <i data-lucide="plus" class="h-4 w-4"></i>
                 </button>
                 <input id="bot-prompt-input" type="text" autocomplete="off" aria-autocomplete="none" autocorrect="off" value="${esc(botPromptDraft)}" placeholder="Ask Spici AI anything..." class="min-w-0 flex-1 bg-transparent px-1.5 py-1.5 text-base text-slate-900 placeholder-slate-400 focus:outline-none" />
-                <button type="submit" id="bot-send-btn" class="grok-send-btn ${pendingBotMedia ? 'inline-flex' : 'hidden'} h-8 w-8 shrink-0 items-center justify-center rounded-full transition" title="Send">
+                <button type="button" id="bot-voice-btn" class="${(botPromptDraft && botPromptDraft.trim()) || pendingBotMedia ? 'hidden' : 'inline-flex'} h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-slate-700 transition hover:bg-slate-200" title="Voice Dictation" aria-label="Voice Dictation">
+                  <i data-lucide="mic" class="h-4 w-4"></i>
+                </button>
+                <button type="submit" id="bot-send-btn" class="grok-send-btn ${(botPromptDraft && botPromptDraft.trim()) || pendingBotMedia ? 'inline-flex' : 'hidden'} h-8 w-8 shrink-0 items-center justify-center rounded-full transition" title="Send" aria-label="Send">
                   <i data-lucide="arrow-up" class="h-4 w-4"></i>
                 </button>
               </form>
+              <button type="button" id="bot-live-voice-btn" class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white shadow-sm transition hover:bg-sky-600 ${spiciVoiceMode ? 'active ring-2 ring-sky-400' : ''}" title="Gemini Live Audio" aria-label="Gemini Live Audio">
+                <i data-lucide="audio-lines" class="h-4 w-4"></i>
+              </button>
             </div>
           </div>
         `;

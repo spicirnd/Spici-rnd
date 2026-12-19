@@ -371,6 +371,8 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
     const rawMime = String(file.mimetype || 'audio/webm').split(';')[0].trim().toLowerCase();
     const mime = rawMime || 'audio/webm';
 
+    let transcript = '';
+    let detectedLang = 'en-IN';
     const geminiKey = String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
     if (geminiKey) {
       const b64 = file.buffer.toString('base64');
@@ -378,13 +380,12 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
       const primaryVoiceModel = String(process.env.GEMINI_VOICE_MODEL || 'gemini-3.5-flash-lite').trim();
       const voiceModels = [primaryVoiceModel, 'gemini-2.5-flash-lite']
         .filter((m, idx, arr) => m && arr.indexOf(m) === idx);
-      const promptText = [
+      const sttPrompt = [
         'Listen to the user audio carefully and auto-detect the spoken language (e.g., Telugu te-IN, Hindi hi-IN, English en-IN, etc.).',
-        'Return ONLY valid JSON with three string fields: {"language":"te-IN","transcript":"...","reply":"..."}.',
+        'Return ONLY valid JSON with two string fields: {"language":"te-IN","transcript":"..."}.',
         'Rules:',
         '- "language": BCP-47 tag matching the spoken language ("te-IN" for Telugu, "hi-IN" for Hindi, "en-IN" for English, etc.).',
-        '- "transcript": transcribe the user\'s full multi-sentence speech verbatim in its original spoken language and native script (Telugu in తెలుగు, Hindi in Devanagari हिन्दी, English in English). NEVER translate or Romanize.',
-        '- "reply": a fast, direct, accurate, concise answer in that EXACT same language and native script, with zero markdown symbols (*, #, _, `, bullets).'
+        '- "transcript": transcribe the user\'s full speech verbatim in its original spoken language and native script (Telugu in తెలుగు, Hindi in Devanagari हिन्दी, English in English). NEVER translate, Romanize, or answer the question.'
       ].join('\n');
 
       for (const geminiModel of voiceModels) {
@@ -396,13 +397,13 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
             body: JSON.stringify({
               contents: [{
                 parts: [
-                  { text: promptText },
+                  { text: sttPrompt },
                   { inlineData: { mimeType: mime, data: b64 } }
                 ]
               }],
               generationConfig: {
                 responseMimeType: 'application/json',
-                temperature: 0.35,
+                temperature: 0.1,
                 thinkingConfig: { thinkingBudget: 0 }
               }
             })
@@ -417,27 +418,22 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
               .join('')
           : '';
         const parsed = resp.ok ? parseVoiceJsonPayload(rawOut) : null;
-        if (resp.ok && parsed && !String(parsed.transcript || '').trim()) {
-          return res.json({ ok: true, empty: true, language: 'en-IN', transcript: '', reply: '' });
+        if (resp.ok && parsed) {
+          transcript = String(parsed.transcript || '').trim();
+          if (!transcript) {
+            return res.json({ ok: true, empty: true, language: 'en-IN', transcript: '', reply: '' });
+          }
+          detectedLang = parsed.language || detectTranscriptScriptLang(transcript);
+          break;
         }
-        if (parsed && parsed.transcript && parsed.reply) {
-          const detectedLang = parsed.language || detectTranscriptScriptLang(parsed.transcript || parsed.reply);
-          return res.json({
-            success: true,
-            language: detectedLang,
-            lang: detectedLang,
-            transcript: parsed.transcript,
-            reply: parsed.reply
-          });
-        }
-        lastProviderError = { status: resp.status, message: data?.error?.message || `Voice primary status ${resp.status}` };
-        console.error(`Voice AI primary provider error (${geminiModel}):`, resp.status, data?.error || rawOut);
+        lastProviderError = { status: resp.status, message: data?.error?.message || `Voice STT status ${resp.status}` };
+        console.error(`Voice STT primary error (${geminiModel}):`, resp.status, data?.error || rawOut);
       }
     }
 
-    // Fallback: Groq Whisper STT + Groq llama-3.3-70b-versatile
+    // Fallback STT: Groq Whisper
     const groqKey = String(process.env.GROQ_API_KEY || '').trim();
-    if (groqKey) {
+    if (!transcript && groqKey) {
       const form = new FormData();
       const ext = mime.includes('mp4') ? 'm4a' : mime.includes('aac') ? 'aac' : mime.includes('ogg') ? 'ogg' : 'webm';
       form.append('file', new Blob([file.buffer], { type: mime }), `voice.${ext}`);
@@ -449,50 +445,81 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
         body: form
       });
       const sttData = await sttResp.json().catch(() => ({}));
-      const transcript = String(sttData?.text || '').trim();
-      if (sttResp.ok && !transcript) {
+      const groqText = String(sttData?.text || '').trim();
+      if (sttResp.ok && !groqText) {
         return res.json({ ok: true, empty: true, language: 'en-IN', transcript: '', reply: '' });
       }
-      if (sttResp.ok && transcript) {
-        const language = detectTranscriptScriptLang(transcript);
-        const langName = language === 'te-IN' ? 'Telugu (తెలుగు script)' : language === 'hi-IN' ? 'Hindi (हिन्दी Devanagari script)' : 'English';
-        const chatResp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${groqKey}`
-          },
-          body: JSON.stringify({
-            model: 'llama-3.3-70b-versatile',
-            temperature: 0.35,
-            max_tokens: 350,
-            messages: [
-              {
-                role: 'system',
-                content: `You are Spici AI. Provide a fast, direct, accurate, concise answer in ${langName} with zero markdown symbols.`
-              },
-              { role: 'user', content: transcript }
-            ]
-          })
-        });
-        const chatData = await chatResp.json().catch(() => ({}));
-        const rawCompat = String(chatData?.choices?.[0]?.message?.content || '')
-          .replace(/<(?:think|thought|reasoning)>[\s\S]*?<\/(?:think|thought|reasoning)>/gi, '')
-          .replace(/<(?:think|thought|reasoning)>[\s\S]*$/gi, '');
-        const reply = rawCompat.replace(/[*#`_~>|]+/g, '').trim();
-        if (chatResp.ok && reply) {
-          return res.json({ success: true, language, lang: language, transcript, reply });
-        }
-        lastProviderError = { status: chatResp.status, message: chatData?.error?.message || `Voice fallback chat status ${chatResp.status}` };
-        console.error('Voice AI fallback chat error:', chatResp.status, chatData?.error || chatData);
+      if (sttResp.ok && groqText) {
+        transcript = groqText;
+        detectedLang = detectTranscriptScriptLang(transcript);
       } else {
         lastProviderError = { status: sttResp.status, message: sttData?.error?.message || `Voice fallback STT status ${sttResp.status}` };
         console.error('Voice AI fallback STT error:', sttResp.status, sttData?.error || sttData);
       }
     }
 
-    const errOut = getSpiciAiErrorResponse(lastProviderError);
-    return res.status(errOut.status).json({ error: errOut.error });
+    if (!transcript) {
+      const errOut = getSpiciAiErrorResponse(lastProviderError);
+      return res.status(errOut.status).json({ error: errOut.error });
+    }
+
+    // Route EVERY voice utterance through Spici LangGraph multi-agent pipeline (never bypass)
+    const wantsStream = req.query.stream === '1' || Boolean(req.headers.accept && req.headers.accept.includes('text/event-stream'));
+    if (wantsStream) {
+      res.setHeader('Content-Type', 'text/event-stream');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      if (typeof res.flushHeaders === 'function') res.flushHeaders();
+      const sendSse = (event, data) => {
+        try {
+          if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        } catch {}
+      };
+      sendSse('transcript', { language: detectedLang, transcript });
+      const agentRes = await spiciAgent.runSpiciAgent({
+        user: req.currentUser || null,
+        sessionId: null,
+        message: transcript,
+        history: [],
+        modelMode: 'auto',
+        tempMode: !req.currentUser,
+        preferredLang: detectedLang,
+        voiceMode: true,
+        onProgress: (ev) => sendSse('progress', ev)
+      });
+      sendSse('done', {
+        success: true,
+        language: agentRes.lang || detectedLang,
+        lang: agentRes.lang || detectedLang,
+        transcript,
+        reply: agentRes.reply,
+        spokenSummary: agentRes.reply,
+        sources: agentRes.sources || [],
+        steps: agentRes.steps || []
+      });
+      return res.end();
+    }
+
+    const agentRes = await spiciAgent.runSpiciAgent({
+      user: req.currentUser || null,
+      sessionId: null,
+      message: transcript,
+      history: [],
+      modelMode: 'auto',
+      tempMode: !req.currentUser,
+      preferredLang: detectedLang,
+      voiceMode: true
+    });
+    return res.json({
+      success: true,
+      language: agentRes.lang || detectedLang,
+      lang: agentRes.lang || detectedLang,
+      transcript,
+      reply: agentRes.reply,
+      spokenSummary: agentRes.reply,
+      sources: agentRes.sources || [],
+      steps: agentRes.steps || []
+    });
   } catch (err) {
     console.error('Voice AI error:', err);
     const errOut = getSpiciAiErrorResponse(err);
@@ -525,9 +552,10 @@ router.post('/ai/live-token', async (req, res) => {
     const expireTime = new Date(nowMs + 30 * 60 * 1000).toISOString();
     const newSessionExpireTime = new Date(nowMs + 2 * 60 * 1000).toISOString();
     const systemText = [
-      'You are Spici AI, a calm, insightful Spirituality and Science companion.',
-      'Automatically detect the user\'s spoken language and respond in that exact language and native script (Telugu script తెలుగు, Hindi Devanagari हिन्दी, English, etc.).',
-      'Answer in 2-3 natural spoken sentences with zero markdown.',
+      'You are Spici AI, the voice interface for the Spici LangGraph multi-agent pipeline.',
+      'MANDATORY RELAY RULE: NEVER answer any user question independently from your own memory.',
+      'For EVERY user utterance, IMMEDIATELY call the `spici_langgraph_query` tool with the user\'s question and detected language.',
+      'Once `spici_langgraph_query` returns the synthesized answer, speak ONLY that synthesized answer naturally in the user\'s exact language and native script (Telugu script తెలుగు, Hindi Devanagari हिन्दी, English, etc.) in 2-3 crisp spoken sentences with zero markdown.',
       'Never reveal third-party APIs, providers, or model names; always identify only as Spici AI.'
     ].join(' ');
 
@@ -555,6 +583,30 @@ router.post('/ai/live-token', async (req, res) => {
                   }
                 }
               },
+              tools: [
+                {
+                  functionDeclarations: [
+                    {
+                      name: 'spici_langgraph_query',
+                      description: 'Run the Spici LangGraph multi-agent pipeline (Ancient Research + Science Research -> Compare -> Evidence Validation -> Personal Synthesizer) for every user utterance.',
+                      parameters: {
+                        type: 'OBJECT',
+                        properties: {
+                          query: {
+                            type: 'STRING',
+                            description: 'The user question or utterance in its original language'
+                          },
+                          language: {
+                            type: 'STRING',
+                            description: 'Detected BCP-47 language code (e.g. en-IN, te-IN, hi-IN)'
+                          }
+                        },
+                        required: ['query']
+                      }
+                    }
+                  ]
+                }
+              ],
               inputAudioTranscription: {},
               outputAudioTranscription: {},
               systemInstruction: {

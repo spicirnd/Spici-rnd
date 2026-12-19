@@ -715,52 +715,7 @@
       listEl.scrollTop = listEl.scrollHeight;
     }
 
-    function getVoicesReady() {
-      return new Promise((resolve) => {
-        if (!window.speechSynthesis) return resolve([]);
-        const existing = window.speechSynthesis.getVoices();
-        if (existing && existing.length) return resolve(existing);
-
-        let settled = false;
-        const done = () => {
-          if (settled) return;
-          settled = true;
-          resolve(window.speechSynthesis.getVoices() || []);
-        };
-        window.speechSynthesis.addEventListener('voiceschanged', done, { once: true });
-        setTimeout(done, 500);
-      });
-    }
-
-    function pickBestVoice(voices, langCode) {
-      if (!voices || !voices.length) return null;
-      const target = String(langCode || 'en-IN').toLowerCase();
-      const prefix = target.split('-')[0];
-
-      const scoreVoice = (v) => {
-        const vLang = String(v.lang || '').toLowerCase();
-        const vName = String(v.name || '');
-        let score = 0;
-        if (vLang === target) score += 100;
-        else if (vLang.startsWith(prefix)) score += 60;
-        else return -1;
-
-        if (/natural|online|google|shruti|mohan|swara|neerja/i.test(vName)) score += 30;
-        if (v.default) score += 5;
-        return score;
-      };
-
-      let best = null;
-      let bestScore = -1;
-      for (const v of voices) {
-        const s = scoreVoice(v);
-        if (s > bestScore) {
-          bestScore = s;
-          best = v;
-        }
-      }
-      return best || voices.find((v) => v.default) || voices[0];
-    }
+    let activeFallbackTtsAudio = null;
 
     function splitSentences(text) {
       const parts = String(text || '')
@@ -796,10 +751,14 @@
         clearTimeout(speechResumeTimer);
         speechResumeTimer = null;
       }
-      if (window.speechSynthesis) {
+      if (activeFallbackTtsAudio) {
         try {
-          window.speechSynthesis.cancel();
+          activeFallbackTtsAudio.onended = null;
+          activeFallbackTtsAudio.onerror = null;
+          activeFallbackTtsAudio.pause();
+          activeFallbackTtsAudio.src = '';
         } catch {}
+        activeFallbackTtsAudio = null;
       }
     }
 
@@ -906,19 +865,10 @@
 
     async function speakReply(text, langCode) {
       if (!isOpen) return;
-      if (!window.speechSynthesis) {
-        isSpeaking = false;
-        startListening();
-        return;
-      }
-
       stopSpeech();
       stopRecognition();
       isSpeaking = true;
       setOrbState('speaking');
-
-      const voices = await getVoicesReady();
-      if (!isOpen || !isSpeaking) return;
 
       const cleanForTts = String(text || '')
         .replace(/https?:\/\/\S+/gi, '')
@@ -928,24 +878,19 @@
         .replace(/\s+/g, ' ')
         .trim();
       const chunks = splitSentences(cleanForTts);
-      const voice = pickBestVoice(voices, langCode || selectedLang);
+      const targetLang = String(langCode || selectedLang || 'en-IN').trim() || 'en-IN';
       let idx = 0;
 
       const finishSpeaking = () => {
         if (!isSpeaking) return;
-        isSpeaking = false;
-        clearSpeechFallback();
-        if (speechResumeTimer) {
-          clearTimeout(speechResumeTimer);
-          speechResumeTimer = null;
-        }
+        stopSpeech();
         if (isOpen && !isMuted) {
           speechResumeTimer = setTimeout(() => {
             speechResumeTimer = null;
             if (isOpen && !isMuted && !isProcessing && !isSpeaking) {
               startListening();
             }
-          }, 350);
+          }, 300);
         } else if (isOpen && isMuted) {
           setOrbState('muted');
         }
@@ -956,22 +901,19 @@
           finishSpeaking();
           return;
         }
-
         clearSpeechFallback();
-        const chunkText = chunks[idx++];
-        const utter = new SpeechSynthesisUtterance(chunkText);
-        utter.lang = langCode || selectedLang;
-        if (voice) utter.voice = voice;
-        utter.rate = 1.0;
-
-        const estMs = Math.max(4000, chunkText.length * 110);
-        speechFallbackTimer = setTimeout(() => {
+        const chunkText = String(chunks[idx++] || '').trim().slice(0, 200);
+        if (!chunkText) {
           speakNext();
-        }, estMs);
-
-        utter.onend = speakNext;
-        utter.onerror = speakNext;
-        window.speechSynthesis.speak(utter);
+          return;
+        }
+        const audio = new Audio(`/api/agent/tts?text=${encodeURIComponent(chunkText)}&lang=${encodeURIComponent(targetLang)}`);
+        activeFallbackTtsAudio = audio;
+        const estMs = Math.max(4500, chunkText.length * 120);
+        speechFallbackTimer = setTimeout(speakNext, estMs);
+        audio.onended = speakNext;
+        audio.onerror = speakNext;
+        audio.play().catch(speakNext);
       };
 
       speakNext();
@@ -1275,9 +1217,6 @@
       voiceEngineMode = 'fallback';
       stopLiveMode();
       if (!isOpen) return;
-      if (window.speechSynthesis) {
-        window.speechSynthesis.getVoices();
-      }
       setOrbState(isMuted ? 'muted' : 'listening');
       if (!isMuted) startListening();
     }
@@ -1345,6 +1284,53 @@
           return;
         }
 
+        if (msg.toolCall && Array.isArray(msg.toolCall.functionCalls)) {
+          for (const fc of msg.toolCall.functionCalls) {
+            if (fc.name === 'spici_langgraph_query') {
+              const q = String(fc.args?.query || liveUserTurnBuffer || '').trim();
+              const qLang = String(fc.args?.language || selectedLang || 'auto').trim();
+              if (q) {
+                liveUserTurnBuffer = '';
+                if (liveUserPreviewEl) {
+                  liveUserPreviewEl.remove();
+                  liveUserPreviewEl = null;
+                }
+                appendTranscript('user', q);
+                callTurns.push({ role: 'user', content: q });
+              }
+              let spokenReply = '';
+              try {
+                const r = await fetch('/api/voice/chat', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    message: q,
+                    language: qLang,
+                    preferredLanguage: selectedLang,
+                    history: callTurns.slice(-8)
+                  })
+                });
+                const d = await r.json().catch(() => ({}));
+                spokenReply = String(d?.spokenSummary || d?.reply || '').trim();
+                if (spokenReply) {
+                  callTurns.push({ role: 'assistant', content: spokenReply });
+                }
+              } catch {}
+              if (ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({
+                  toolResponse: {
+                    functionResponses: [{
+                      id: fc.id,
+                      name: fc.name,
+                      response: { reply: spokenReply || 'Could not process right now.' }
+                    }]
+                  }
+                }));
+              }
+            }
+          }
+        }
+
         const sc = msg.serverContent;
         if (!sc) return;
 
@@ -1401,6 +1387,12 @@
           handleConnectFailure();
         } else if (isOpen && gen === liveSessionGen) {
           flushLiveTranscriptTurns();
+          // Automatic WebSocket reconnect + token refresh
+          setTimeout(() => {
+            if (isOpen && gen === liveSessionGen && voiceEngineMode === 'live') {
+              startVoiceSession();
+            }
+          }, 700);
         }
       };
     }
@@ -1500,6 +1492,27 @@
 
     async function startVoiceSession() {
       setOrbState('thinking');
+      try {
+        // Primary: reuse /api/ai/live-token ephemeral token
+        const liveRes = await fetch('/api/ai/live-token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ language: selectedLang })
+        });
+        if (!isOpen) return;
+        const liveData = await liveRes.json().catch(() => null);
+        if (liveRes.ok && liveData && liveData.token) {
+          const cleanModel = String(liveData.model || 'gemini-4-live').replace(/^models\//, '');
+          await startLiveMode({
+            mode: 'live',
+            token: liveData.token,
+            model: cleanModel,
+            fallbackModel: cleanModel === 'gemini-3.8-live' ? '' : 'gemini-3.8-live',
+            systemInstruction: ''
+          });
+          return;
+        }
+      } catch {}
       try {
         const res = await fetch('/api/voice/session', {
           method: 'POST',
