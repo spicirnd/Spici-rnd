@@ -382,6 +382,22 @@ function detectLanguage(text, preferredLang = '') {
   return 'en-IN';
 }
 
+const TENGLISH_WORDS_RE = /\b(?:valla|lo|ni|ki|ku|naku|naaku|neeku|meeku|nuvvu|meeru|nenu|memu|ela|elaga|enti|emiti|enduku|endukante|entha|ekkuva|thakkuva|cheppu|cheppandi|matladu|matladandi|unnavu|unnaru|undhi|undi|ledu|kaadu|kadu|avunu|kavali|kaavali|gurinchi|kosam|manishi|bagunnanu|bagundi|manchidi|telusu|theliyadu|cheyali|cheyyi|cheyandi|chudu|manasu|dhyanam|devudu|dharmam|koncham|chaala|chala|nijam|sare|taggutunda|avuthunda|avutunda|ante|kooda|kuda|inka|oka|adi|idi)\b/i;
+const HINGLISH_WORDS_RE = /\b(?:kya|kaise|batao|kyon|kyunki|samjhao|kaun|kahan|kab|kaisa|hai|hain|mein|me|se|ko|ka|ki|ke|aur|lekin|toh|yaar|bhai|accha|achha|theek|thik|hota|hoti|karte|karna|chahiye|mujhe|tumhe|aap|hum|mera|tera|bhi|nahi|haan|dhyan|vigyan)\b/i;
+
+function detectSpokenStyle(text, preferredLang = '') {
+  const s = String(text || '').trim();
+  if (/[\u0C00-\u0C7F]/.test(s)) return 'te-IN';
+  if (/[\u0900-\u097F]/.test(s)) return 'hi-IN';
+  if (/[\u0B80-\u0BFF]/.test(s)) return 'ta-IN';
+  if (/[\u0C80-\u0CFF]/.test(s)) return 'kn-IN';
+  if (/[\u0D00-\u0D7F]/.test(s)) return 'ml-IN';
+  if (/[\u0980-\u09FF]/.test(s)) return 'bn-IN';
+  if (TENGLISH_WORDS_RE.test(s)) return 'tenglish';
+  if (HINGLISH_WORDS_RE.test(s)) return 'hinglish';
+  return detectLanguage(s, preferredLang);
+}
+
 function tokenizeQuery(text) {
   const stop = new Set([
     'the', 'is', 'are', 'was', 'were', 'am', 'be', 'been', 'do', 'does', 'did',
@@ -1535,7 +1551,7 @@ function postProcessCommentReply(text = '', { isBanter = false } = {}) {
   return out;
 }
 
-function buildSystemPrompt({ user, memories, userPrefs = null, styleRule, lang, media, postContext, isFirstTurn = true, activeBot = null, activeSkill = null, activeConnectors = [], teamMode = false, voiceMode = false, mode = 'full_agent', isBanter = false, adaptiveMode = 'GENERAL', queryText = '' }) {
+function buildSystemPrompt({ user, memories, userPrefs = null, styleRule, lang, spokenStyle = '', media, postContext, isFirstTurn = true, activeBot = null, activeSkill = null, activeConnectors = [], teamMode = false, voiceMode = false, mode = 'full_agent', isBanter = false, adaptiveMode = 'GENERAL', queryText = '' }) {
   const memBlock = memories && memories.length
     ? memories.map((m) => `- [${m.category}] ${m.key}: ${m.value}`).join('\n')
     : 'None saved yet.';
@@ -1564,13 +1580,32 @@ function buildSystemPrompt({ user, memories, userPrefs = null, styleRule, lang, 
     ? `POST COMMENT MODE (MANDATORY): You are replying inside a community post's comment thread after being mentioned with @spici. Do NOT start with "Namaste". Directly analyze the post above and answer the comment clearly and very concisely.`
     : isFirstTurn
       ? `RESPONSE START RULE: Turn 1 — begin with "Namaste 🙏" when appropriate (or directly with the answer in voice mode), followed immediately by the direct answer prose. NEVER output a "Direct Answer" heading.`
-      : `FOLLOW-UP TURN RULE: Do NOT repeat "Namaste 🙏"—start immediately with the direct answer prose. NEVER output a "Direct Answer" heading.`;
+      : `FOLLOW-UP TURN RULE (MANDATORY): This is an ongoing multi-turn conversation. STRICTLY FORBIDDEN: Do NOT repeat greetings or reset openers ("Namaste 🙏", "Hello", "Hi", "How can I help you?", "మీకు ఏదైనా సహాయపడగలను"). Start immediately with the answer prose, link to prior turns in a progressive step-by-step flow (Step 1 -> Step 2 -> Step 3), and resolve short follow-ups ("Next step", "Why?", "దాని తర్వాత?") seamlessly. NEVER output a "Direct Answer" heading.`;
 
-  const langScriptDirective = lang === 'te-IN'
-    ? 'LANGUAGE RULE (te-IN): Reply strictly in pure, natural Telugu script (తెలుగు లిపి మాత్రమే). Always spell the brand as స్పైసీ. Use natural Telugu words (ఆధ్యాత్మికత, విజ్ఞానం, ధ్యానం, మెదడు, సహాయకుడు). Never mix Hindi, Kannada, Tamil, Korean, or Chinese characters.'
-    : lang === 'hi-IN'
-      ? 'LANGUAGE RULE (hi-IN): Reply strictly in pure, natural Hindi Devanagari script (हिन्दी देवनागरी). Spell the brand as स्पाइसी. Never mix Telugu, Korean, Chinese, or unrelated scripts.'
-      : `LANGUAGE RULE (${lang}): Match the user's exact language and style naturally.`;
+  const resolvedStyle = spokenStyle || lang;
+  const langScriptDirective = resolvedStyle === 'tenglish'
+    ? 'CODE-SWITCHING RULE (Tenglish): The user is using natural Tenglish (Telugu + English mixed in Roman script). Reply in warm, natural conversational Tenglish—mirror their exact casual Telugu-English blend without stiff bookish translations or flipping into 100% pure Telugu script.'
+    : resolvedStyle === 'hinglish'
+      ? 'CODE-SWITCHING RULE (Hinglish): The user is using natural Hinglish (Hindi + English mixed in Roman script). Reply in warm, natural conversational Hinglish—mirror their exact casual Hindi-English blend without stiff bookish translations or flipping into 100% pure Devanagari.'
+      : lang === 'te-IN'
+        ? 'LANGUAGE RULE (te-IN): Reply strictly in pure, natural, conversational Telugu script (తెలుగు లిపి మాత్రమే). Always spell the brand as స్పైసీ. Never mix Hindi, Kannada, Tamil, Korean, or Chinese characters.'
+        : lang === 'hi-IN'
+          ? 'LANGUAGE RULE (hi-IN): Reply strictly in pure, natural, conversational Hindi Devanagari script (हिन्दी देवनागरी). Spell the brand as स्पाइसी. Never mix Telugu, Korean, Chinese, or unrelated scripts.'
+          : `LANGUAGE RULE (${lang}): Match the user's exact language and natural conversational style.`;
+
+  const voicePersonaDirective = voiceMode
+    ? [
+        'VOICE MODE — PODCAST / FRIEND PERSONA (MANDATORY):',
+        '- Speak like a sharp, warm friend on a podcast—never a textbook or bulleted list.',
+        '- Keep default spoken replies crisp (~35-70 words, 2-4 natural spoken sentences, ~20-30s spoken) unless the user explicitly asks to go deep.',
+        '- Mirror the user\'s exact spoken language and code-switching (Tenglish, Hinglish, Telugu, Hindi, or English) naturally.',
+        isFirstTurn
+          ? '- Greet ONCE briefly only if appropriate for the opening turn, then answer directly.'
+          : '- FOLLOW-UP CONTINUITY (MANDATORY): Never repeat "Namaste", "Hello", "How can I help you?", or "మీకు ఏదైనా సహాయపడగలను". Build directly on the prior turn in an organized step-by-step progression (Step 1 -> Step 2 -> Step 3) and seamlessly resolve short follow-ups ("Next step", "Why?", "దాని తర్వాత?").',
+        '- Blend ancient insight and modern science smoothly in natural speech without ever saying section headings aloud, and end with a brief conversational hook when fitting.',
+        '- STRICT PLAIN SPOKEN TEXT: Zero markdown, zero bullet points, zero section headers, zero URLs/DOIs, zero [[EVIDENCE:...]] or [[FOLLOWUPS:...]] tags.'
+      ].join('\n')
+    : '';
 
   const botBlock = activeBot
     ? `Active Teammate Role: ${activeBot.name} (@${activeBot.slug} — ${activeBot.roleTitle})\nRole Directive: ${activeBot.systemPrompt}`
@@ -1595,7 +1630,7 @@ function buildSystemPrompt({ user, memories, userPrefs = null, styleRule, lang, 
     adaptiveBlock,
     langScriptDirective,
     mode === 'comment_reply' ? buildCommentReplyPromptInstructions({ isBanter: isBanter }) : '',
-    voiceMode ? 'Voice Mode Active (`voiceMode: true`): 2-4 natural spoken sentences, plain text only, zero markdown, zero URLs, zero DOIs.' : '',
+    voicePersonaDirective,
     userBlock,
     personalIntelBlock,
     botBlock,
@@ -1835,7 +1870,7 @@ async function invokeOpenAICompatFallback({ queryText, history = [], systemPromp
 
   if (!candidates.length) return null;
 
-  const cleanHist = normalizeConversationHistory(history).slice(-2);
+  const cleanHist = normalizeConversationHistory(history).slice(-16);
   const buildMessages = (sysContent) => {
     const msgs = [{ role: 'system', content: sysContent }];
     for (const h of cleanHist) {
@@ -1851,7 +1886,7 @@ async function invokeOpenAICompatFallback({ queryText, history = [], systemPromp
   for (const prov of candidates) {
     try {
       const messages = buildMessages(systemPrompt || 'Answer accurately, simply, and briefly.');
-      const wantsStream = Boolean(typeof onToken === 'function' && mode !== 'comment_reply' && !voiceMode);
+      const wantsStream = Boolean(typeof onToken === 'function' && mode !== 'comment_reply');
       const reqBody = { model: prov.model, messages, temperature: effectiveTemp, max_tokens: effectiveMaxTokens };
       if (wantsStream) reqBody.stream = true;
       let resp = await fetch(prov.url, {
@@ -1954,7 +1989,7 @@ async function invokeGeminiDirectFallback({ apiKey, queryText, history = [], sys
   if (!key) return { text: '', modelUsed: '', isLocationBlocked: false };
 
   const baseRoot = (GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
-  const cleanHist = normalizeConversationHistory(history).slice(-2);
+  const cleanHist = normalizeConversationHistory(history).slice(-16);
   const contents = cleanHist.map((h) => ({
     role: h.role === 'user' ? 'user' : 'model',
     parts: [{ text: h.text }]
@@ -2041,7 +2076,7 @@ async function invokeGeminiWithGoogleSearch({ queryText, history = [], systemPro
   const keys = getGeminiCandidateKeys(apiKey);
   if (!keys.length) return null;
   const baseRoot = (GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
-  const cleanHist = normalizeConversationHistory(history).slice(-2);
+  const cleanHist = normalizeConversationHistory(history).slice(-16);
   const contents = cleanHist.map((h) => ({
     role: h.role === 'user' ? 'user' : 'model',
     parts: [{ text: String(h.text || '') }]
@@ -2367,6 +2402,11 @@ async function runSpiciAgent({
     queryText = `Summarize today's top themes from these ${pulsePosts.length} live community posts in 3-4 concise bullet points:\n\n${pulsePosts.map((t, idx) => `${idx + 1}. ${t.slice(0, 220)}`).join('\n')}`;
   }
   const lang = detectLanguage(rawQueryText || queryText, preferredLang);
+  const spokenStyle = detectSpokenStyle(rawQueryText || queryText, preferredLang);
+  const isExplicitVoiceResearch = Boolean(
+    voiceMode &&
+    /\b(?:paper|study|studies|doi|arxiv|pubmed|research\s+paper|exact\s+verse|shloka|latest|news|weather|price|search\s+on\s+google)\b/i.test(rawQueryText || queryText)
+  );
   const geminiKeys = getGeminiCandidateKeys(customApiKey);
   const apiKey = geminiKeys[0] || '';
   const freeLlmConfig = getFreeLlmConfig();
@@ -2455,7 +2495,7 @@ async function runSpiciAgent({
     : queryText;
 
   let evidenceContext = null;
-  if (modules.useEvidenceCompare && stage1Route === 'dual_analysis') {
+  if (modules.useEvidenceCompare && stage1Route === 'dual_analysis' && (!voiceMode || isExplicitVoiceResearch)) {
     evidenceContext = await Promise.race([
       evidenceEngine.buildEvidenceContext({
         queryText,
@@ -2466,7 +2506,7 @@ async function runSpiciAgent({
   }
 
   let docContext = null;
-  if (modules.usePrivateDocs && user) {
+  if (modules.usePrivateDocs && user && (!voiceMode || isExplicitVoiceResearch)) {
     docContext = await documentStore.retrieveUntrustedDocumentContext(user.uuid, queryText).catch(() => null);
   }
 
@@ -2481,7 +2521,7 @@ async function runSpiciAgent({
   ];
 
   const wantsLiveWebSearch = Boolean(
-    !isCommentReply && (
+    !isCommentReply && (!voiceMode || isExplicitVoiceResearch) && (
       modules.useWebSearch || (
         !media &&
         !teamMode &&
@@ -2500,6 +2540,7 @@ async function runSpiciAgent({
         userPrefs,
         styleRule,
         lang,
+        spokenStyle,
         media: null,
         postContext,
         isFirstTurn,
@@ -2515,7 +2556,7 @@ async function runSpiciAgent({
     ].filter(Boolean).join('\n\n');
     const groundedHit = await invokeGeminiWithGoogleSearch({
       queryText,
-      history: baseHistory.slice(-2),
+      history: baseHistory.slice(-16),
       systemPrompt: searchSysPrompt,
       maxTokens,
       apiKey: customApiKey
@@ -2557,7 +2598,7 @@ async function runSpiciAgent({
     }
     const groqSearchFallback = await invokeOpenAICompatFallback({
       queryText,
-      history: baseHistory.slice(-2),
+      history: baseHistory.slice(-16),
       systemPrompt: searchSysPrompt,
       maxTokens
     });
@@ -2619,6 +2660,7 @@ async function runSpiciAgent({
         userPrefs,
         styleRule,
         lang,
+        spokenStyle,
         media: null,
         postContext,
         isFirstTurn,
@@ -2634,14 +2676,14 @@ async function runSpiciAgent({
     ].filter(Boolean).join('\n\n');
     const groqHit = await invokeOpenAICompatFallback({
       queryText,
-      history: baseHistory.slice(-2),
+      history: baseHistory.slice(-16),
       systemPrompt: groqSysPrompt,
       maxTokens: evidenceContext ? Math.max(maxTokens, providerConfig.MAX_OUTPUT_LIMITS.compare) : maxTokens,
       onToken,
       voiceMode
     });
     if (groqHit && groqHit.text) {
-      const cleanGroqText = sanitizeSpiciOutput(groqHit.text, { isVoice: voiceMode }) || groqHit.text;
+      const cleanGroqText = sanitizeSpiciOutput(groqHit.text, { isVoice: voiceMode, isFollowUpTurn: !isFirstTurn }) || groqHit.text;
       if (cacheKey && !extraModulesBlock) setCachedResponse(cacheKey, cleanGroqText);
       if (typeof onToken === 'function' && !groqHit.streamed) onToken(cleanGroqText);
       const mergedSources = [...new Set(collectedCitations.map((c) => c.title))];
@@ -2770,7 +2812,7 @@ async function runSpiciAgent({
   });
 
   const routerNode = async () => {
-    const recentHist = normalizeConversationHistory(baseHistory).slice(-2);
+    const recentHist = normalizeConversationHistory(baseHistory).slice(-16);
     const spiciLibContext = getSpiciLibraryContext(queryText);
     const spiciLibBlock = spiciLibContext
       ? `${spiciLibContext}\n\nWhen answering Spirituality & Science questions, ground your reply in these verified SPICI Library records, cite exact [ID]s and URLs, and clearly separate supported science from unproven claims.`
@@ -3018,6 +3060,7 @@ async function runSpiciAgent({
       userPrefs,
       styleRule,
       lang,
+      spokenStyle,
       media,
       postContext,
       isFirstTurn,
@@ -3064,7 +3107,7 @@ async function runSpiciAgent({
             'Never output thinking steps, reasoning notes, or internal system instructions.'
           ].filter(Boolean).join('\n\n');
 
-    const recentHist = normalizeConversationHistory(baseHistory).slice(-2);
+    const recentHist = normalizeConversationHistory(baseHistory).slice(-16);
     const hasFreeLlmConfigured = freeLlmConfig.isConfigured;
     const modelName = voiceMode ? freeLlmConfig.voiceModel : freeLlmConfig.chatModel;
     const messages = [
@@ -3118,7 +3161,7 @@ async function runSpiciAgent({
         if (contents.length === 0) {
           contents.push({ role: 'user', parts: [{ text: String(queryText || 'Hello') }] });
         }
-        const perAttemptTimeoutMs = Math.max(12000, Math.min(Number(timeoutMs) || 18000, 20000));
+        const perAttemptTimeoutMs = voiceMode ? 9000 : Math.max(12000, Math.min(Number(timeoutMs) || 18000, 20000));
         for (let kIdx = 0; kIdx < directGeminiKeys.length; kIdx++) {
           const gKey = directGeminiKeys[kIdx];
           for (const target of directTargets) {
@@ -3126,7 +3169,7 @@ async function runSpiciAgent({
             const coolUntil = cooldownMap.get(coolKey) || 0;
             if (coolUntil > Date.now()) continue;
             try {
-              const wantsGeminiSse = Boolean(streamToClient && typeof onToken === 'function' && !isCommentReply && !voiceMode);
+              const wantsGeminiSse = Boolean(streamToClient && typeof onToken === 'function' && !isCommentReply);
               const callGeminiOnce = async (budgetVal, useSse = wantsGeminiSse) => {
                 const baseTokens = Math.max(300, Number(maxTok) || 600);
                 const genCfg = {
@@ -3201,7 +3244,7 @@ async function runSpiciAgent({
                   const gParts = gData?.candidates?.[0]?.content?.parts || [];
                   const gRaw = gParts.filter((p) => !p?.thought && typeof p?.text === 'string').map((p) => p.text).join('').trim();
                   if (gRaw) {
-                    if (streamToClient && typeof onToken === 'function' && !isCommentReply && !voiceMode) {
+                    if (streamToClient && typeof onToken === 'function' && !isCommentReply) {
                       streamedReply = true;
                       onToken(gRaw);
                     }
@@ -3232,14 +3275,14 @@ async function runSpiciAgent({
         temperature: temp,
         top_p: topP
       };
-      if (streamToClient && typeof onToken === 'function' && !isCommentReply && !voiceMode) {
+      if (streamToClient && typeof onToken === 'function' && !isCommentReply) {
         payload.stream = true;
       }
       const res = await fetch(freeLlmConfig.completionsUrl, {
         method: 'POST',
         headers,
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(timeoutMs)
+        signal: AbortSignal.timeout(voiceMode ? Math.min(timeoutMs, 10000) : timeoutMs)
       });
       if (!res.ok) {
         const errText = await res.text().catch(() => '');
@@ -3323,20 +3366,27 @@ async function runSpiciAgent({
           }
         }
         resolvedModelUsed = firstHit.model;
-        let check = inspectAndSanitizeSpiciOutput(firstHit.raw, { isVoice: voiceMode, expectedLang: lang });
+        let check = inspectAndSanitizeSpiciOutput(firstHit.raw, {
+          isVoice: voiceMode,
+          expectedLang: spokenStyle || lang,
+          allowCodeSwitch: spokenStyle === 'tenglish' || spokenStyle === 'hinglish',
+          isFollowUpTurn: !isFirstTurn
+        });
 
         if (!check.text || check.leaked || check.scriptCorrupted || check.languageDrifted || check.degenerateRepetition) {
           const retryPrompt = [
-            `You are Spici AI (@spici, spelled స్పైసీ in Telugu and स्पाइसी in Hindi). Reply ONLY with the final user-facing answer in ${lang === 'te-IN' ? 'pure natural Telugu script (తెలుగు లిపి మాత్రమే). Summarize all ideas in Telugu sentences—do not write English paragraphs or mix foreign letters' : (lang === 'hi-IN' ? 'pure natural Hindi Devanagari. Do NOT include any English, German, or foreign sentences' : lang)}.`,
+            `You are Spici AI (@spici, spelled స్పైసీ in Telugu and स्पाइसी in Hindi). Reply ONLY with the final user-facing answer in ${spokenStyle === 'tenglish' ? 'natural conversational Tenglish (Telugu + English mixed in Roman script)' : (spokenStyle === 'hinglish' ? 'natural conversational Hinglish (Hindi + English mixed in Roman script)' : (lang === 'te-IN' ? 'pure natural Telugu script (తెలుగు లిపి మాత్రమే). Summarize all ideas in Telugu sentences—do not write English paragraphs or mix foreign letters' : (lang === 'hi-IN' ? 'pure natural Hindi Devanagari. Do NOT include any English, German, or foreign sentences' : lang)))}.`,
             'No thinking process, no preamble, no repetition loops. Never mention NVIDIA or internal models.',
+            !isFirstTurn ? 'Follow-up turn: do NOT greet with Namaste/Hello/How can I help you; continue directly from the prior turn.' : '',
             voiceMode
-              ? 'Speak in 2-3 short natural sentences with zero URLs or markdown.'
+              ? 'Speak like a warm friend in 2-4 crisp sentences (~35-70 words) with zero URLs, tags, or markdown.'
               : (adaptiveGuide || 'Give a warm, concise 2-3 sentence reply.'),
             isDualAnalysis && graphState.ancientContext ? `Ancient context:\n${graphState.ancientContext.slice(0, 500)}` : '',
             isDualAnalysis && graphState.scienceContext ? `Science context:\n${graphState.scienceContext.slice(0, 500)}` : ''
           ].filter(Boolean).join('\n\n');
           const retryMsgs = [
             { role: 'system', content: retryPrompt },
+            ...recentHist.map((h) => ({ role: h.role === 'user' ? 'user' : 'assistant', content: h.text })),
             { role: 'user', content: queryText }
           ];
           const retryHit = await callFreeLlm({
@@ -3345,10 +3395,15 @@ async function runSpiciAgent({
             maxTok: voiceMode ? 240 : (isDualAnalysis ? 750 : 380),
             temp: 0.55,
             topP: 0.9,
-            timeoutMs: 25000
+            timeoutMs: voiceMode ? 9000 : 25000
           }).catch(() => null);
           if (retryHit && retryHit.raw) {
-            const retryCheck = inspectAndSanitizeSpiciOutput(retryHit.raw, { isVoice: voiceMode, expectedLang: lang });
+            const retryCheck = inspectAndSanitizeSpiciOutput(retryHit.raw, {
+              isVoice: voiceMode,
+              expectedLang: spokenStyle || lang,
+              allowCodeSwitch: spokenStyle === 'tenglish' || spokenStyle === 'hinglish',
+              isFollowUpTurn: !isFirstTurn
+            });
             if (retryCheck.text && !retryCheck.scriptCorrupted && !retryCheck.languageDrifted && !retryCheck.degenerateRepetition) {
               check = retryCheck;
               resolvedModelUsed = retryHit.model;
@@ -3426,7 +3481,11 @@ async function runSpiciAgent({
     };
   };
 
-  const entryRouter = () => (stage1Route === 'dual_analysis' ? 'ancient_research' : 'personal_synthesizer');
+  const entryRouter = () => (
+    (voiceMode && !isExplicitVoiceResearch)
+      ? 'personal_synthesizer'
+      : (stage1Route === 'dual_analysis' ? 'ancient_research' : 'personal_synthesizer')
+  );
 
   const graph = new StateGraph(AgentState)
     .addNode('ancient_research', ancientResearchNode)
@@ -3476,7 +3535,7 @@ async function runSpiciAgent({
     ].filter(Boolean).join('\n\n');
     const smart = await buildSmartFallback({
       queryText,
-      history: baseHistory.slice(-4),
+      history: baseHistory.slice(-16),
       systemPrompt: sysPrompt,
       postContext,
       isLocationBlocked: Boolean(err && err.isLocationBlocked),
@@ -3589,7 +3648,7 @@ async function runSpiciAgent({
   replyText = isCommentReply
     ? postProcessCommentReply(replyText, { isBanter: isBanterComment })
     : ensureFirstTurnGreeting(replyText, isFirstTurn, postContext);
-  replyText = sanitizeSpiciOutput(replyText, { isVoice: voiceMode });
+  replyText = sanitizeSpiciOutput(replyText, { isVoice: voiceMode, isFollowUpTurn: !isFirstTurn });
   if (cacheKey && !usedFallback && replyText) {
     setCachedResponse(cacheKey, replyText);
   }
@@ -3819,6 +3878,7 @@ module.exports = {
   runSpiciAgent,
   runQuickSpiciMention,
   detectLanguage,
+  detectSpokenStyle,
   isCasualBanterComment,
   getCommentReplyGeminiConfig,
   postProcessCommentReply,

@@ -458,6 +458,7 @@
     let recognition = null;
     let history = [];
     let callTurns = [];
+    let voiceSessionId = `vs-${Date.now()}`;
     let callStartTime = 0;
     let activeRequestController = null;
     let speechFallbackTimer = null;
@@ -467,21 +468,27 @@
     let finalBuffer = '';
     let latestInterim = '';
 
-    // Gemini Live WebSocket audio engine state
+    // Gemini Live WebSocket audio engine state & reusable Web Audio pipeline
     let voiceEngineMode = 'fallback'; // 'live' | 'fallback'
     let liveSessionGen = 0;
     let liveWs = null;
     let liveAudioCtx = null;
+    let sharedLiveAudioCtx = null;
+    let workletLoadedForCtx = null;
+    let workletLoadPromise = null;
     let liveMicStream = null;
     let liveMicSource = null;
     let liveMicProcessor = null;
     let liveActiveSources = [];
     let liveNextPlayTime = 0;
     let livePlaybackCooldownUntil = 0;
+    let liveUserTranscript = '';
     let liveUserTurnBuffer = '';
     let liveAiTurnBuffer = '';
     let liveUserPreviewEl = null;
     let liveAiPreviewEl = null;
+    let microAckTimer = null;
+    let microAckActiveNodes = [];
 
     const STOP_WORDS_RE = /^(?:stop|wait|ఆపు|ఆగు|ruko|bas)[.!?\s]*$/i;
 
@@ -588,13 +595,35 @@
       return out.trim();
     }
 
-    function appendTranscript(role, text) {
+    function appendTranscript(role, text, turnId = '') {
       if (role !== 'user' && role !== 'assistant') return;
       const cleanText = role === 'assistant' ? stripThinkingFromTranscript(text) : String(text || '').trim();
       if (!cleanText) return;
-      callTurns.push({ role: role === 'user' ? 'user' : 'spici', text: cleanText });
+      const normRole = role === 'user' ? 'user' : 'spici';
+      if (turnId) {
+        const existingIdx = callTurns.findIndex((t) => t && t.turnId === turnId && t.role === normRole);
+        if (existingIdx >= 0) {
+          callTurns[existingIdx].text = cleanText;
+        } else {
+          callTurns.push({ role: normRole, text: cleanText, turnId });
+        }
+        const existingEl = transcriptBox.querySelector(`.sv-t-line.${role}[data-turn-id="${turnId}"]`);
+        if (existingEl) {
+          const spanEl = existingEl.querySelector('span');
+          if (spanEl) spanEl.textContent = cleanText;
+          if (liveAiPreviewEl === existingEl) liveAiPreviewEl = null;
+          if (liveUserPreviewEl === existingEl) liveUserPreviewEl = null;
+          requestAnimationFrame(() => {
+            transcriptBox.scrollTop = transcriptBox.scrollHeight;
+          });
+          return;
+        }
+      } else {
+        callTurns.push({ role: normRole, text: cleanText });
+      }
       const line = document.createElement('div');
       line.className = `sv-t-line ${role}`;
+      if (turnId) line.setAttribute('data-turn-id', turnId);
       const label = role === 'user' ? 'You:' : 'Spici:';
       line.innerHTML = `<strong>${label}</strong><span></span>`;
       line.querySelector('span').textContent = cleanText;
@@ -843,9 +872,9 @@
           let sumSq = 0;
           for (let i = 0; i < buf.length; i++) sumSq += buf[i] * buf[i];
           const rms = Math.sqrt(sumSq / buf.length);
-          if (rms > 0.042) {
+          if (rms > 0.068) {
             loudFrames += 1;
-            if (loudFrames >= 4) {
+            if (loudFrames >= 5) {
               modal._speakGen = (modal._speakGen || 0) + 1;
               stopBargeInMonitor();
               stopActiveFallbackAudio();
@@ -922,7 +951,7 @@
         if (!combined) return;
 
         updateLivePreviewLine('user', combined);
-        const waitMs = (latestInterim || isLikelyIncompleteUtterance(combined)) ? 3200 : 2400;
+        const waitMs = isLikelyIncompleteUtterance(combined) ? 1150 : 900;
 
         clearSilenceDebounce();
         silenceDebounceTimer = setTimeout(() => {
@@ -971,10 +1000,128 @@
       } catch {}
     }
 
+    function ensureSharedAudioCtx() {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!sharedLiveAudioCtx || sharedLiveAudioCtx.state === 'closed') {
+        sharedLiveAudioCtx = new AC();
+        workletLoadedForCtx = null;
+        workletLoadPromise = null;
+      }
+      if (sharedLiveAudioCtx.state === 'suspended') {
+        sharedLiveAudioCtx.resume().catch(() => {});
+      }
+      return sharedLiveAudioCtx;
+    }
+
+    function ensureWorkletLoaded(ctx) {
+      if (!ctx || !ctx.audioWorklet || typeof AudioWorkletNode === 'undefined') {
+        return Promise.resolve(false);
+      }
+      if (workletLoadedForCtx === ctx) return Promise.resolve(true);
+      if (workletLoadPromise) return workletLoadPromise;
+      const workletSrc = [
+        'class SpiciMicProcessor extends AudioWorkletProcessor {',
+        '  constructor() { super(); this.buf = new Float32Array(2048); this.pos = 0; }',
+        '  process(inputs) {',
+        '    const ch = inputs && inputs[0] && inputs[0][0];',
+        '    if (ch) {',
+        '      for (let i = 0; i < ch.length; i++) {',
+        '        this.buf[this.pos++] = ch[i];',
+        '        if (this.pos >= this.buf.length) {',
+        '          this.port.postMessage(this.buf.slice(0));',
+        '          this.pos = 0;',
+        '        }',
+        '      }',
+        '    }',
+        '    return true;',
+        '  }',
+        '}',
+        'registerProcessor("spici-mic-processor", SpiciMicProcessor);'
+      ].join('\n');
+      const blob = new Blob([workletSrc], { type: 'application/javascript' });
+      const blobUrl = URL.createObjectURL(blob);
+      workletLoadPromise = ctx.audioWorklet
+        .addModule(blobUrl)
+        .then(() => {
+          workletLoadedForCtx = ctx;
+          return true;
+        })
+        .catch(() => false)
+        .finally(() => {
+          URL.revokeObjectURL(blobUrl);
+        });
+      return workletLoadPromise;
+    }
+
+    function cancelMicroAckPulse() {
+      if (microAckTimer) {
+        clearTimeout(microAckTimer);
+        microAckTimer = null;
+      }
+      if (microAckActiveNodes.length && sharedLiveAudioCtx) {
+        const now = sharedLiveAudioCtx.currentTime;
+        for (const { osc, gain } of microAckActiveNodes) {
+          try {
+            gain.gain.cancelScheduledValues(now);
+            gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value), now);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.025);
+            osc.stop(now + 0.03);
+          } catch {}
+        }
+      }
+      microAckActiveNodes = [];
+    }
+
+    function scheduleMicroAckPulse(delayMs = 370) {
+      cancelMicroAckPulse();
+      microAckTimer = setTimeout(() => {
+        microAckTimer = null;
+        if (!isOpen || isMuted || isSpeaking) return;
+        const ctx = ensureSharedAudioCtx();
+        if (!ctx) return;
+        try {
+          const now = ctx.currentTime;
+          const notes = [
+            { freq: 523.25, offset: 0, dur: 0.09 },
+            { freq: 659.25, offset: 0.08, dur: 0.12 }
+          ];
+          for (const n of notes) {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(n.freq, now + n.offset);
+            gain.gain.setValueAtTime(0.0001, now + n.offset);
+            gain.gain.exponentialRampToValueAtTime(0.022, now + n.offset + 0.018);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + n.offset + n.dur);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now + n.offset);
+            osc.stop(now + n.offset + n.dur + 0.01);
+            microAckActiveNodes.push({ osc, gain });
+          }
+        } catch {}
+      }, delayMs);
+    }
+
+    function sanitizeTextForTtsClient(text) {
+      return String(text || '')
+        .replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi, '')
+        .replace(/\[\[\s*FOLLOWUPS\s*:[^\]]*\]\]\s*/gi, '')
+        .replace(/\[(?:source|cite|ref|reference|link|\d+)\]\([^)]+\)/gi, '')
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+        .replace(/https?:\/\/\S+/gi, '')
+        .replace(/[*_`~#>|]+/g, '')
+        .replace(/\p{Extended_Pictographic}/gu, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
     async function speakReply(text, langCode) {
       if (!isOpen) return;
       const mySpeakGen = (modal._speakGen || 0) + 1;
       modal._speakGen = mySpeakGen;
+      cancelMicroAckPulse();
       clearSilenceDebounce();
       finalBuffer = '';
       latestInterim = '';
@@ -986,13 +1133,7 @@
       setOrbState('speaking');
       startBargeInMonitor(mySpeakGen);
 
-      const cleanForTts = String(text || '')
-        .replace(/https?:\/\/\S+/gi, '')
-        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-        .replace(/[*_`~#>|]/g, '')
-        .replace(/\p{Extended_Pictographic}/gu, '')
-        .replace(/\s+/g, ' ')
-        .trim();
+      const cleanForTts = sanitizeTextForTtsClient(text);
       const chunks = splitSentences(cleanForTts);
       const targetLang = String(langCode || selectedLang || 'en-IN').trim() || 'en-IN';
       let idx = 0;
@@ -1009,7 +1150,7 @@
             if (isOpen && !isMuted && !isProcessing && !isSpeaking && mySpeakGen === modal._speakGen) {
               startListening();
             }
-          }, 500);
+          }, 350);
         } else if (isOpen && isMuted) {
           setOrbState('muted');
         }
@@ -1040,6 +1181,7 @@
         };
         speechFallbackTimer = setTimeout(advance, 16000);
         audio.onplaying = () => {
+          cancelMicroAckPulse();
           if (chunkDone || mySpeakGen !== modal._speakGen) return;
           clearSpeechFallback();
           const playCapMs = Math.max(12000, chunkText.length * 240);
@@ -1066,6 +1208,7 @@
       stopRecognition();
       setOrbState('thinking');
       appendTranscript('user', text);
+      scheduleMicroAckPulse(370);
 
       const explicitLang = detectExplicitLangRequest(text);
       if (explicitLang) {
@@ -1076,45 +1219,184 @@
       }
 
       history.push({ role: 'user', content: text });
-      if (history.length > 20) history = history.slice(-20);
+      if (history.length > 32) history = history.slice(-32);
 
       if (activeRequestController) {
         activeRequestController.abort();
       }
       activeRequestController = new AbortController();
+      const mySpeakGen = (modal._speakGen || 0) + 1;
+      modal._speakGen = mySpeakGen;
+      const turnId = `vt-${Date.now()}-${mySpeakGen}`;
+
+      // Pipelined Clause-Level Streaming TTS Player
+      const clauseQueue = [];
+      let playingClause = false;
+      let streamDone = false;
+      let startedSpeakingAny = false;
+      let streamedTextSoFar = '';
+      let finalPayload = null;
+
+      const finishStreamedSpeech = () => {
+        if (mySpeakGen !== modal._speakGen) return;
+        cancelMicroAckPulse();
+        stopBargeInMonitor();
+        stopActiveFallbackAudio();
+        stopSpeech();
+        isProcessing = false;
+        if (isOpen && !isMuted) {
+          setOrbState('listening');
+          speechResumeTimer = setTimeout(() => {
+            speechResumeTimer = null;
+            if (isOpen && !isMuted && !isProcessing && !isSpeaking && mySpeakGen === modal._speakGen) {
+              startListening();
+            }
+          }, 300);
+        } else if (isOpen && isMuted) {
+          setOrbState('muted');
+        }
+      };
+
+      const playNextQueuedClause = () => {
+        if (!isOpen || mySpeakGen !== modal._speakGen) return;
+        if (clauseQueue.length === 0) {
+          playingClause = false;
+          if (streamDone) finishStreamedSpeech();
+          return;
+        }
+        playingClause = true;
+        if (!startedSpeakingAny) {
+          startedSpeakingAny = true;
+          isSpeaking = true;
+          setOrbState('speaking');
+          startBargeInMonitor(mySpeakGen);
+        }
+        const entry = clauseQueue.shift();
+        const audioUrl = `/api/agent/tts?text=${encodeURIComponent(entry.text.slice(0, 200))}&lang=${encodeURIComponent(entry.lang)}`;
+        const audio = new Audio(audioUrl);
+        activeFallbackTtsAudio = audio;
+        let settled = false;
+        const advance = () => {
+          if (settled) return;
+          settled = true;
+          clearSpeechFallback();
+          if (activeFallbackTtsAudio === audio) stopActiveFallbackAudio();
+          playNextQueuedClause();
+        };
+        speechFallbackTimer = setTimeout(advance, 14000);
+        audio.onplaying = () => {
+          cancelMicroAckPulse();
+          if (settled || mySpeakGen !== modal._speakGen) return;
+          clearSpeechFallback();
+          speechFallbackTimer = setTimeout(advance, Math.max(10000, entry.text.length * 220));
+        };
+        audio.onended = advance;
+        audio.onerror = advance;
+        audio.play().catch(advance);
+      };
 
       try {
-        const res = await fetch('/api/voice/chat', {
+        const res = await fetch('/api/voice/chat?stream=1', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' },
           body: JSON.stringify({
             message: text,
             language: selectedLang,
             preferredLanguage: selectedLang,
-            history: history.slice(0, -1)
+            sessionId: voiceSessionId,
+            conversationId: voiceSessionId,
+            history: history.slice(-17, -1)
           }),
           signal: activeRequestController.signal
         });
+
+        const ct = String(res.headers.get('content-type') || '');
+        if (res.ok && res.body && typeof res.body.getReader === 'function' && /text\/event-stream/i.test(ct)) {
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder('utf-8');
+          let sseBuf = '';
+          const processFrame = (frame) => {
+            let evType = 'message';
+            let dataLine = '';
+            for (const line of frame.split(/\r?\n/)) {
+              if (line.startsWith('event:')) evType = line.slice(6).trim();
+              else if (line.startsWith('data:')) dataLine += line.slice(5).trim();
+            }
+            if (!dataLine) return;
+            let parsed = {};
+            try { parsed = JSON.parse(dataLine); } catch { return; }
+            if (evType === 'clause' && parsed.text) {
+              const cleanClause = sanitizeTextForTtsClient(parsed.text);
+              if (cleanClause) {
+                streamedTextSoFar = streamedTextSoFar ? `${streamedTextSoFar} ${cleanClause}` : cleanClause;
+                updateLivePreviewLine('assistant', streamedTextSoFar, turnId);
+                const cLang = parsed.lang || (selectedLang === 'auto' ? recognitionLang : selectedLang);
+                clauseQueue.push({ text: cleanClause, lang: cLang });
+                if (!playingClause && mySpeakGen === modal._speakGen) {
+                  playNextQueuedClause();
+                }
+              }
+            } else if (evType === 'done') {
+              finalPayload = parsed;
+            }
+          };
+
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            sseBuf += decoder.decode(value, { stream: true });
+            const frames = sseBuf.split(/\r?\n\r?\n/);
+            sseBuf = frames.pop() || '';
+            for (const frame of frames) processFrame(frame);
+          }
+          sseBuf += decoder.decode();
+          if (sseBuf.trim()) {
+            for (const frame of sseBuf.split(/\r?\n\r?\n/)) {
+              if (frame.trim()) processFrame(frame);
+            }
+          }
+
+          streamDone = true;
+          const reply = stripThinkingFromTranscript(finalPayload?.reply || streamedTextSoFar);
+          if (!reply) throw new Error('Empty reply from @spici.');
+
+          const detectedLang = finalPayload?.detectedLang || (selectedLang === 'auto' ? recognitionLang : selectedLang);
+          if (selectedLang === 'auto' && detectedLang) {
+            recognitionLang = detectedLang;
+            if (consecutiveLang === detectedLang) consecutiveCount += 1;
+            else { consecutiveLang = detectedLang; consecutiveCount = 1; }
+            if (consecutiveCount >= 2) {
+              selectedLang = detectedLang;
+              moreLangs.value = detectedLang;
+              savePreferredLang(detectedLang);
+            }
+          }
+          if (finalPayload?.sessionId) voiceSessionId = finalPayload.sessionId;
+          history.push({ role: 'assistant', content: reply });
+          if (history.length > 32) history = history.slice(-32);
+          appendTranscript('assistant', reply, turnId);
+
+          if (!startedSpeakingAny && clauseQueue.length === 0) {
+            isProcessing = false;
+            await speakReply(reply, detectedLang);
+          } else if (!playingClause && clauseQueue.length === 0) {
+            finishStreamedSpeech();
+          }
+          return;
+        }
 
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           throw new Error(data?.error || `Voice request failed (${res.status})`);
         }
-
         const reply = stripThinkingFromTranscript(data?.reply);
-        if (!reply) {
-          throw new Error('Empty reply from @spici.');
-        }
+        if (!reply) throw new Error('Empty reply from @spici.');
 
         const detectedLang = data.detectedLang || (selectedLang === 'auto' ? recognitionLang : selectedLang);
         if (selectedLang === 'auto' && detectedLang) {
           recognitionLang = detectedLang;
-          if (consecutiveLang === detectedLang) {
-            consecutiveCount += 1;
-          } else {
-            consecutiveLang = detectedLang;
-            consecutiveCount = 1;
-          }
+          if (consecutiveLang === detectedLang) consecutiveCount += 1;
+          else { consecutiveLang = detectedLang; consecutiveCount = 1; }
           if (consecutiveCount >= 2) {
             selectedLang = detectedLang;
             moreLangs.value = detectedLang;
@@ -1123,11 +1405,13 @@
         }
         isProcessing = false;
         if (!isOpen) return;
-
+        if (data?.sessionId) voiceSessionId = data.sessionId;
         history.push({ role: 'assistant', content: reply });
-        appendTranscript('assistant', reply);
+        if (history.length > 32) history = history.slice(-32);
+        appendTranscript('assistant', reply, turnId);
         await speakReply(reply, detectedLang);
       } catch (err) {
+        cancelMicroAckPulse();
         isProcessing = false;
         if (err?.name === 'AbortError' || !isOpen) return;
         console.error('[spici-voice] chat error:', err);
@@ -1165,23 +1449,29 @@
       updateOrbVolumeGlow(0);
     }
 
-    function updateLivePreviewLine(role, text) {
+    function updateLivePreviewLine(role, text, turnId = '') {
       const clean = role === 'assistant' ? stripThinkingFromTranscript(text) : String(text || '').trim();
       if (!clean) return;
       if (role === 'user') {
         if (!liveUserPreviewEl) {
           liveUserPreviewEl = document.createElement('div');
           liveUserPreviewEl.className = 'sv-t-line user';
+          if (turnId) liveUserPreviewEl.setAttribute('data-turn-id', turnId);
           liveUserPreviewEl.innerHTML = '<strong>You:</strong><span></span>';
           transcriptBox.appendChild(liveUserPreviewEl);
+        } else if (turnId) {
+          liveUserPreviewEl.setAttribute('data-turn-id', turnId);
         }
         liveUserPreviewEl.querySelector('span').textContent = clean;
       } else {
         if (!liveAiPreviewEl) {
           liveAiPreviewEl = document.createElement('div');
           liveAiPreviewEl.className = 'sv-t-line assistant';
+          if (turnId) liveAiPreviewEl.setAttribute('data-turn-id', turnId);
           liveAiPreviewEl.innerHTML = '<strong>Spici:</strong><span></span>';
           transcriptBox.appendChild(liveAiPreviewEl);
+        } else if (turnId) {
+          liveAiPreviewEl.setAttribute('data-turn-id', turnId);
         }
         liveAiPreviewEl.querySelector('span').textContent = clean;
       }
@@ -1218,6 +1508,7 @@
     function stopLiveMode() {
       modal._liveSetupReady = false;
       liveSessionGen += 1;
+      cancelMicroAckPulse();
       flushLiveTranscriptTurns();
       clearLivePlaybackQueue();
       updateOrbVolumeGlow(0);
@@ -1252,12 +1543,13 @@
         } catch {}
         liveWs = null;
       }
-      if (liveAudioCtx) {
+      // Keep sharedLiveAudioCtx warm across opens/closes for instant reopen
+      if (liveAudioCtx && liveAudioCtx !== sharedLiveAudioCtx) {
         try {
           if (liveAudioCtx.state !== 'closed') liveAudioCtx.close().catch(() => {});
         } catch {}
-        liveAudioCtx = null;
       }
+      liveAudioCtx = null;
     }
 
     function base64FromInt16(int16Arr) {
@@ -1300,6 +1592,7 @@
 
     function playLivePcm24k(base64Data) {
       if (!liveAudioCtx || !isOpen) return;
+      cancelMicroAckPulse();
       if (liveAudioCtx.state === 'suspended') {
         liveAudioCtx.resume().catch(() => {});
       }
@@ -1331,7 +1624,7 @@
 
       const now = liveAudioCtx.currentTime;
       if (liveNextPlayTime < now) {
-        liveNextPlayTime = now + 0.02;
+        liveNextPlayTime = now + 0.004;
       }
       const startAt = liveNextPlayTime;
       liveNextPlayTime = startAt + audioBuf.duration;
@@ -1436,9 +1729,9 @@
 
         if (msg.toolCall && Array.isArray(msg.toolCall.functionCalls)) {
           setOrbState('thinking');
+          scheduleMicroAckPulse(370);
           for (const fc of msg.toolCall.functionCalls) {
             if (fc.name === 'spici_langgraph_query') {
-              console.log('[spici-voice] toolCall spici_langgraph_query:', fc.args);
               const q = String(fc.args?.query || liveUserTurnBuffer || '').trim();
               const qLang = String(fc.args?.language || selectedLang || 'auto').trim();
               if (q) {
@@ -1459,7 +1752,15 @@
                     message: q,
                     language: qLang,
                     preferredLanguage: selectedLang,
-                    history: callTurns.slice(-8)
+                    sessionId: voiceSessionId,
+                    conversationId: voiceSessionId,
+                    history: callTurns
+                      .filter((m) => m && (m.content || m.text))
+                      .map((m) => ({
+                        role: m.role === 'user' ? 'user' : 'assistant',
+                        content: String(m.content || m.text || '').trim()
+                      }))
+                      .slice(-16)
                   })
                 });
                 const d = await r.json().catch(() => ({}));
@@ -1552,7 +1853,10 @@
       };
     }
 
-    async function startLiveMode(sessionData) {
+    async function startLiveMode(sessionData, prewarmed = null) {
+      const preservedCtx = prewarmed?.ctx || null;
+      const preservedStream = prewarmed?.stream || null;
+      const preservedWorklet = Boolean(prewarmed?.workletReady);
       stopLiveMode();
       voiceEngineMode = 'live';
       liveSessionGen += 1;
@@ -1565,23 +1869,17 @@
           return;
         }
 
-        if (modal._preAudioCtx && modal._preAudioCtx.state !== 'closed') {
-          liveAudioCtx = modal._preAudioCtx;
-          modal._preAudioCtx = null;
-        } else {
-          liveAudioCtx = new AC();
-        }
-        if (liveAudioCtx.state === 'suspended') {
-          await liveAudioCtx.resume().catch(() => {});
-        }
-
-        liveMicStream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true
-          }
-        });
+        liveAudioCtx = preservedCtx || ensureSharedAudioCtx();
+        const [_, micStream, workletReady] = await Promise.all([
+          liveAudioCtx && liveAudioCtx.state === 'suspended' ? liveAudioCtx.resume().catch(() => {}) : Promise.resolve(),
+          preservedStream
+            ? Promise.resolve(preservedStream)
+            : navigator.mediaDevices.getUserMedia({
+                audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+              }),
+          preservedWorklet ? Promise.resolve(true) : ensureWorkletLoaded(liveAudioCtx)
+        ]);
+        liveMicStream = micStream;
         if (!isOpen || gen !== liveSessionGen) {
           stopLiveMode();
           return;
@@ -1613,10 +1911,11 @@
 
           // Real-time barge-in while suppressing low-level speaker echo
           if (liveActiveSources.length > 0 || Date.now() < livePlaybackCooldownUntil) {
-            if (liveActiveSources.length > 0 && rms > 0.045) {
+            if (liveActiveSources.length > 0 && rms > 0.068) {
               liveBargeInFrames += 1;
-              if (liveBargeInFrames >= 3) {
+              if (liveBargeInFrames >= 5) {
                 liveBargeInFrames = 0;
+                cancelMicroAckPulse();
                 clearLivePlaybackQueue();
                 flushLiveTranscriptTurns();
                 if (isOpen) setOrbState(isMuted ? 'muted' : 'listening');
@@ -1653,7 +1952,6 @@
             if (rms > maxRmsSeen) maxRmsSeen = rms;
             pcmChunksSent += 1;
             if (pcmChunksSent === 1 || pcmChunksSent % 25 === 0) {
-              console.log('[spici-voice] mic PCM chunk #' + pcmChunksSent, 'rms=' + rms.toFixed(4), 'peak=' + maxRmsSeen.toFixed(4), 'rate=' + liveAudioCtx.sampleRate);
               maxRmsSeen = 0;
             }
             try {
@@ -1669,49 +1967,20 @@
           }
         };
 
-        let workletReady = false;
-        if (liveAudioCtx.audioWorklet && typeof AudioWorkletNode !== "undefined") {
+        let attachedWorklet = false;
+        if (workletReady && typeof AudioWorkletNode !== 'undefined') {
           try {
-            const workletSrc = [
-              'class SpiciMicProcessor extends AudioWorkletProcessor {',
-              '  constructor() { super(); this.buf = new Float32Array(2048); this.pos = 0; }',
-              '  process(inputs) {',
-              '    const ch = inputs && inputs[0] && inputs[0][0];',
-              '    if (ch) {',
-              '      for (let i = 0; i < ch.length; i++) {',
-              '        this.buf[this.pos++] = ch[i];',
-              '        if (this.pos >= this.buf.length) {',
-              '          this.port.postMessage(this.buf.slice(0));',
-              '          this.pos = 0;',
-              '        }',
-              '      }',
-              '    }',
-              '    return true;',
-              '  }',
-              '}',
-              'registerProcessor("spici-mic-processor", SpiciMicProcessor);'
-            ].join('\n');
-            const blob = new Blob([workletSrc], { type: 'application/javascript' });
-            const blobUrl = URL.createObjectURL(blob);
-            try {
-              await liveAudioCtx.audioWorklet.addModule(blobUrl);
-            } finally {
-              URL.revokeObjectURL(blobUrl);
-            }
             const workletNode = new AudioWorkletNode(liveAudioCtx, 'spici-mic-processor');
             workletNode.port.onmessage = (ev) => {
               if (ev && ev.data) handleMicFloat32(ev.data);
             };
             liveMicSource.connect(workletNode);
             liveMicProcessor = workletNode;
-            workletReady = true;
-            console.log('[spici-voice] AudioWorklet mic capture active');
-          } catch (wErr) {
-            console.warn('[spici-voice] AudioWorklet fallback to ScriptProcessor:', wErr?.message || wErr);
-          }
+            attachedWorklet = true;
+          } catch {}
         }
 
-        if (!workletReady) {
+        if (!attachedWorklet) {
           liveMicProcessor = liveAudioCtx.createScriptProcessor(4096, 1, 1);
           liveMicProcessor.onaudioprocess = (e) => {
             handleMicFloat32(e.inputBuffer.getChannelData(0));
@@ -1728,59 +1997,85 @@
       }
     }
 
-    async function startVoiceSession() {
-      setOrbState('thinking');
-      try {
-        // Primary: reuse /api/ai/live-token ephemeral token
-        const liveRes = await fetch('/api/ai/live-token', {
+    async function fetchFastLiveSessionData() {
+      const fetchWithTimeout = (url, body, ms = 3200) => {
+        const ctrl = new AbortController();
+        const tid = setTimeout(() => ctrl.abort(), ms);
+        return fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ language: selectedLang })
-        });
-        if (!isOpen) return;
+          body: JSON.stringify(body),
+          signal: ctrl.signal
+        }).finally(() => clearTimeout(tid));
+      };
+      try {
+        const liveRes = await fetchWithTimeout('/api/ai/live-token', { language: selectedLang }, 3200);
         const liveData = await liveRes.json().catch(() => null);
         if (liveRes.ok && liveData && liveData.token) {
           const cleanModel = String(liveData.model || 'gemini-4-live').replace(/^models\//, '');
-          await startLiveMode({
+          return {
             mode: 'live',
             token: liveData.token,
             model: cleanModel,
             fallbackModel: cleanModel === 'gemini-3.8-live' ? '' : 'gemini-3.8-live',
             systemInstruction: '',
             fromLiveToken: true
-          });
-          return;
+          };
         }
       } catch {}
       try {
-        const res = await fetch('/api/voice/session', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            language: selectedLang,
-            preferredLanguage: selectedLang
-          })
-        });
-        if (!isOpen) return;
+        const res = await fetchWithTimeout('/api/voice/session', {
+          language: selectedLang,
+          preferredLanguage: selectedLang
+        }, 2800);
         const data = await res.json().catch(() => null);
         if (res.ok && data && data.mode === 'live' && data.token) {
-          await startLiveMode(data);
-          return;
+          return data;
         }
       } catch {}
-      if (isOpen) {
-        startFallbackChatMode();
+      return null;
+    }
+
+    async function startVoiceSession() {
+      const ctx = ensureSharedAudioCtx();
+      const prewarmPromise = (async () => {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          return { ctx, stream: null, workletReady: false };
+        }
+        const [stream, workletReady] = await Promise.all([
+          navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+          }).catch(() => null),
+          ensureWorkletLoaded(ctx)
+        ]);
+        return { ctx, stream, workletReady };
+      })();
+
+      const [sessionData, prewarmed] = await Promise.all([
+        fetchFastLiveSessionData(),
+        prewarmPromise
+      ]);
+
+      if (!isOpen) {
+        if (prewarmed?.stream) {
+          try { prewarmed.stream.getTracks().forEach((tr) => tr.stop()); } catch {}
+        }
+        return;
       }
+
+      if (sessionData && sessionData.token) {
+        await startLiveMode(sessionData, prewarmed);
+        return;
+      }
+
+      if (prewarmed?.stream) {
+        try { prewarmed.stream.getTracks().forEach((tr) => tr.stop()); } catch {}
+      }
+      startFallbackChatMode();
     }
 
     function openModal() {
-      try {
-        const AC = window.AudioContext || window.webkitAudioContext;
-        if (AC) {
-          modal._preAudioCtx = new AC();
-          modal._preAudioCtx.resume().catch(() => {});
-        }
-      } catch {}
+      ensureSharedAudioCtx();
       isOpen = true;
       isMuted = false;
       isProcessing = false;
@@ -1789,6 +2084,7 @@
       callStartTime = Date.now();
       transcriptBox.innerHTML = '';
       muteBtn.classList.remove('muted');
+      setOrbState('listening');
       modal.classList.add('open');
       startGuestTrialTimer();
       startVoiceSession();

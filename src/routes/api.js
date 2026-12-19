@@ -468,9 +468,10 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
     if (req.body && req.body.history) {
       try {
         const parsedHist = typeof req.body.history === 'string' ? JSON.parse(req.body.history) : req.body.history;
-        if (Array.isArray(parsedHist)) voiceHistory = parsedHist.slice(-10);
+        if (Array.isArray(parsedHist)) voiceHistory = parsedHist.slice(-16);
       } catch {}
     }
+    const activeVoiceSessionId = String(req.body?.sessionId || req.body?.conversationId || '').trim() || `vs-${Date.now()}`;
 
     const wantsStream = req.query.stream === '1' || Boolean(req.headers.accept && req.headers.accept.includes('text/event-stream'));
     if (wantsStream) {
@@ -486,7 +487,7 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
       sendSse('transcript', { language: detectedLang, transcript });
       const agentRes = await spiciAgent.runSpiciAgent({
         user: req.currentUser || null,
-        sessionId: null,
+        sessionId: activeVoiceSessionId,
         message: transcript,
         history: voiceHistory,
         modelMode: 'auto',
@@ -499,6 +500,7 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
       if (!reply) throw new Error('Empty reply from Spici voice agent.');
       sendSse('done', {
         success: true,
+        sessionId: activeVoiceSessionId,
         language: agentRes.lang || detectedLang,
         lang: agentRes.lang || detectedLang,
         transcript,
@@ -512,7 +514,7 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
 
     const agentRes = await spiciAgent.runSpiciAgent({
       user: req.currentUser || null,
-      sessionId: null,
+      sessionId: activeVoiceSessionId,
       message: transcript,
       history: voiceHistory,
       modelMode: 'auto',
@@ -526,6 +528,7 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
     }
     return res.json({
       success: true,
+      sessionId: activeVoiceSessionId,
       language: agentRes.lang || detectedLang,
       lang: agentRes.lang || detectedLang,
       transcript,
@@ -575,10 +578,10 @@ router.post('/ai/live-token', async (req, res) => {
     const expireTime = new Date(nowMs + 30 * 60 * 1000).toISOString();
     const newSessionExpireTime = new Date(nowMs + 2 * 60 * 1000).toISOString();
     const systemText = [
-      'You are Spici AI, the voice interface for the Spici LangGraph multi-agent pipeline.',
+      'You are Spici AI, a warm, sharp podcast-style voice friend for Spirituality, Science, and everyday conversation.',
       'MANDATORY RELAY RULE: NEVER answer any user question independently from your own memory.',
       'For EVERY user utterance, IMMEDIATELY call the `spici_langgraph_query` tool with the user\'s question and detected language.',
-      'Once `spici_langgraph_query` returns the synthesized answer, speak ONLY that synthesized answer naturally in the user\'s exact language and native script (Telugu script తెలుగు, Hindi Devanagari हिन्दी, English, etc.) in 2-3 crisp spoken sentences with zero markdown.',
+      'Once `spici_langgraph_query` returns the synthesized answer, speak ONLY that synthesized answer naturally—mirroring the user\'s exact language and code-switching (Tenglish, Hinglish, Telugu, Hindi, English) in 2-4 crisp conversational sentences (~35-70 words) with zero markdown or headings.',
       'Never reveal third-party APIs, providers, or model names; always identify only as Spici AI.'
     ].join(' ');
 
@@ -590,6 +593,7 @@ router.post('/ai/live-token', async (req, res) => {
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(4000),
           body: JSON.stringify({
             uses: 1,
             expireTime,

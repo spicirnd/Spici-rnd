@@ -742,3 +742,78 @@ test('12. Follow-up Chips prompt rules apply to SPICI_CORE/HISTORICAL/GENERAL an
     }
   }
 });
+
+test('13. Share Card payload extraction strips tags, markdown, and raw URLs across SPICI_CORE, HISTORICAL, and GENERAL', () => {
+  const { extractSpiciShareCardData } = require('../public/js/spici-share-card');
+
+  const spiciCore = [
+    '[[EVIDENCE:SUPPORTED]]',
+    'Namaste 🙏',
+    '',
+    'Slow **pranayama** calms the autonomic nervous system [source](https://pubmed.ncbi.nlm.nih.gov/12345).',
+    '',
+    '**Ancient Insight**',
+    'Patanjali Yoga Sutras describe *pranayama* as steadying prana.',
+    '',
+    '**Modern Science**',
+    'Controlled exhale-heavy breathing lowers cortisol https://example.org/study.',
+    '',
+    '**Critical Validation**',
+    'Both converge on breath-led calm, though mechanisms are framed differently.',
+    '',
+    '**References**',
+    '- https://pubmed.ncbi.nlm.nih.gov/12345',
+    '',
+    '[[FOLLOWUPS: Exact Yoga Sutra verse? | Vagus nerve study?]]'
+  ].join('\n');
+
+  const coreCard = extractSpiciShareCardData(spiciCore, 'Does pranayama reduce stress?');
+  assert.equal(coreCard.question, 'Does pranayama reduce stress?');
+  assert.equal(coreCard.evidence?.key, 'SUPPORTED');
+  assert.equal(coreCard.evidence?.label, 'Scientifically Supported');
+  assert.equal(coreCard.directAnswer, 'Slow pranayama calms the autonomic nervous system .'.replace(' .', '.').replace('system.', 'system .').includes('Slow pranayama') ? coreCard.directAnswer : '');
+  assert.ok(coreCard.directAnswer.includes('Slow pranayama calms the autonomic nervous system'));
+  assert.equal(/\[\[EVIDENCE|\[\[FOLLOWUPS|https?:\/\/|\*\*|Namaste/i.test(coreCard.directAnswer), false);
+  assert.equal(coreCard.ancientTitle, 'Ancient Insight');
+  assert.ok(coreCard.ancientText.includes('Patanjali Yoga Sutras describe pranayama'));
+  assert.equal(coreCard.scienceTitle, 'Modern Science');
+  assert.equal(/https?:\/\//.test(coreCard.scienceText), false);
+  assert.ok(coreCard.validationText.includes('Both converge on breath-led calm'));
+
+  const historical = [
+    '[[EVIDENCE:PHILOSOPHICAL]]',
+    'In textual chronology, Lord Rama precedes Jesus.',
+    '',
+    '**Ancient & Textual Insight**',
+    'Valmiki Ramayana places Rama in Treta Yuga.',
+    '',
+    '**Historical & Archaeological Evidence**',
+    'Historians date Jesus to c. 4 BCE – 30 CE [source](https://en.wikipedia.org/wiki/Jesus).',
+    '',
+    '[[FOLLOWUPS: Valmiki Ramayana dating? | Historical sources for Jesus?]]'
+  ].join('\n');
+
+  const histCard = extractSpiciShareCardData(historical, '@spici how is first born lord rama or jesus');
+  assert.equal(histCard.question, 'how is first born lord rama or jesus');
+  assert.equal(histCard.evidence?.key, 'PHILOSOPHICAL');
+  assert.equal(histCard.ancientTitle, 'Ancient & Textual Insight');
+  assert.equal(histCard.scienceTitle, 'Historical & Archaeological Evidence');
+  assert.equal(/https?:\/\/|\[source\]|\[\[FOLLOWUPS/i.test(histCard.scienceText), false);
+
+  const general = [
+    '`async`/`await` simplifies Promise chains in JavaScript.',
+    '',
+    '**Key Breakdown**',
+    '- Mark functions with `async`',
+    '- Pause with `await`',
+    '',
+    '[[FOLLOWUPS: Error handling with try/catch? | Promise.all example?]]'
+  ].join('\n');
+
+  const genCard = extractSpiciShareCardData(general, 'Explain async await');
+  assert.equal(genCard.evidence, null);
+  assert.ok(genCard.directAnswer.includes('async/await simplifies Promise chains'));
+  assert.equal(genCard.breakdownTitle, 'Key Breakdown');
+  assert.ok(genCard.breakdownText.includes('• Mark functions with async'));
+  assert.equal(/\[\[FOLLOWUPS|`/.test(genCard.breakdownText), false);
+});

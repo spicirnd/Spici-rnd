@@ -4607,6 +4607,126 @@
           .slice(0, 3);
       }
 
+      let spiciShareCardState = { botText: '', userQuestion: '', theme: 'dark' };
+
+      function renderActiveSpiciShareCard() {
+        const canvas = document.getElementById('spici-share-card-canvas');
+        if (!canvas || !window.SpiciShareCard) return;
+        const data = window.SpiciShareCard.extractSpiciShareCardData(
+          spiciShareCardState.botText,
+          spiciShareCardState.userQuestion
+        );
+        window.SpiciShareCard.renderSpiciShareCardToCanvas(canvas, data, { theme: spiciShareCardState.theme });
+        document.querySelectorAll('[data-share-card-theme]').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.shareCardTheme === spiciShareCardState.theme);
+        });
+      }
+
+      function openSpiciShareCardModal({ botText, userQuestion }) {
+        const modal = document.getElementById('spici-share-card-modal');
+        if (!modal || !window.SpiciShareCard) {
+          generateAndShareQuoteCard({
+            text: formatSpiciTextForExport(botText),
+            authorLabel: '@spici AI',
+            url: window.location.origin + '/'
+          });
+          return;
+        }
+        spiciShareCardState = { botText: String(botText || ''), userQuestion: String(userQuestion || ''), theme: spiciShareCardState.theme || 'dark' };
+        modal.classList.remove('hidden');
+        renderActiveSpiciShareCard();
+        if (window.lucide) window.lucide.createIcons({ nodes: [modal] });
+      }
+
+      function closeSpiciShareCardModal() {
+        const modal = document.getElementById('spici-share-card-modal');
+        if (modal) modal.classList.add('hidden');
+      }
+
+      function getSpiciShareCardBlob() {
+        const canvas = document.getElementById('spici-share-card-canvas');
+        return new Promise((resolve) => {
+          if (!canvas || typeof canvas.toBlob !== 'function') return resolve(null);
+          canvas.toBlob((blob) => resolve(blob || null), 'image/png');
+        });
+      }
+
+      function downloadSpiciShareCardPng(blob) {
+        if (!blob) return;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `spici-card-${Date.now()}.png`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+      }
+
+      if (typeof document !== 'undefined' && !window.__spiciShareCardEventsBound) {
+        window.__spiciShareCardEventsBound = true;
+        document.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Escape') {
+            const modal = document.getElementById('spici-share-card-modal');
+            if (modal && !modal.classList.contains('hidden')) closeSpiciShareCardModal();
+          }
+        });
+        document.addEventListener('click', async (ev) => {
+          const modal = document.getElementById('spici-share-card-modal');
+          if (!modal || modal.classList.contains('hidden')) return;
+          if (ev.target === modal || ev.target.closest('[data-close-share-card-modal]')) {
+            closeSpiciShareCardModal();
+            return;
+          }
+          const themeBtn = ev.target.closest('[data-share-card-theme]');
+          if (themeBtn) {
+            spiciShareCardState.theme = themeBtn.dataset.shareCardTheme === 'light' ? 'light' : 'dark';
+            renderActiveSpiciShareCard();
+            return;
+          }
+          if (ev.target.closest('#spici-share-card-download-btn')) {
+            const blob = await getSpiciShareCardBlob();
+            if (blob) { downloadSpiciShareCardPng(blob); showToast('Downloaded PNG card!'); }
+            return;
+          }
+          if (ev.target.closest('#spici-share-card-copy-text-btn')) {
+            copyTextSafe(formatSpiciTextForExport(spiciShareCardState.botText));
+            showToast('Response copied!');
+            return;
+          }
+          if (ev.target.closest('#spici-share-card-copy-img-btn')) {
+            const blob = await getSpiciShareCardBlob();
+            if (!blob) return;
+            try {
+              if (navigator.clipboard && typeof navigator.clipboard.write === 'function' && typeof ClipboardItem === 'function') {
+                await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+                showToast('Card copied!');
+                return;
+              }
+            } catch {}
+            downloadSpiciShareCardPng(blob);
+            showToast('Clipboard image blocked — downloaded PNG instead.');
+            return;
+          }
+          if (ev.target.closest('#spici-share-card-native-btn')) {
+            const blob = await getSpiciShareCardBlob();
+            if (!blob) return;
+            const file = new File([blob], `spici-card-${Date.now()}.png`, { type: 'image/png' });
+            const shareText = formatSpiciTextForExport(spiciShareCardState.botText).slice(0, 220);
+            try {
+              if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+                await navigator.share({ files: [file], title: 'Spici AI', text: shareText });
+                return;
+              }
+            } catch (err) {
+              if (err && err.name === 'AbortError') return;
+            }
+            downloadSpiciShareCardPng(blob);
+            showToast('Web Share unavailable — downloaded PNG instead.');
+          }
+        });
+      }
+
       function formatSpiciTextForExport(rawText) {
         let out = String(rawText || '');
         const match = out.match(/^\s*\[\[\s*EVIDENCE\s*:\s*(SUPPORTED|PARTIAL|PHILOSOPHICAL|UNSUPPORTED)\s*\]\]\s*/i);
@@ -5030,10 +5150,6 @@
       }
 
       function updateVoiceBubbleStatusUi(status, subtitleText = '') {
-        const subEl = document.getElementById('spici-voice-live-subtitle');
-        if (subEl) {
-          subEl.textContent = status === 'speaking' ? 'Speaking...' : 'Listening...';
-        }
         const orbEl = document.querySelector('#spici-voice-bubble .voice-orb-ring');
         if (orbEl) {
           orbEl.className = `voice-orb-ring voice-orb-compact ${status === 'speaking' ? 'speaking' : status === 'thinking' ? 'thinking' : 'listening'}`;
@@ -5045,7 +5161,7 @@
         }
       }
 
-      function appendVoiceTurnToDom(userMsg, botMsg) {
+      function appendVoiceTurnToDom(userMsg, botMsg, turnId = '') {
         const listEl = document.getElementById('bot-messages-list');
         if (!listEl) {
           renderBotView();
@@ -5054,11 +5170,24 @@
           if (newList) newList.scrollTop = newList.scrollHeight;
           return;
         }
+        if (turnId) {
+          const existing = listEl.querySelector(`[data-voice-turn-id="${turnId}"]`);
+          if (existing && botMsg && botMsg.text) {
+            const replyContainer = existing.querySelector('[data-voice-reply-body]');
+            if (replyContainer) {
+              replyContainer.innerHTML = formatAgentReplyHTML(botMsg.text);
+              if (window.lucide) window.lucide.createIcons({ nodes: [existing] });
+              listEl.scrollTop = listEl.scrollHeight;
+              return;
+            }
+          }
+        }
         const cfg = state.aiConfig || INITIAL_STATE.aiConfig;
         const displayAiName = (!cfg.botName || /spici\s*bot/i.test(cfg.botName)) ? 'Spici AI' : cfg.botName;
         const botIdx = state.botMessages.length - 1;
         const wrap = document.createElement('div');
         wrap.className = 'space-y-4';
+        if (turnId) wrap.setAttribute('data-voice-turn-id', turnId);
         wrap.innerHTML = `
           ${userMsg && userMsg.text ? `
             <div class="flex justify-end">
@@ -5077,7 +5206,7 @@
                   </div>
                   <button type="button" data-speak-msg="${botIdx}" class="text-slate-400 hover:text-slate-900 shrink-0 p-1 rounded-md hover:bg-slate-100" title="Listen / Read Aloud"><i data-lucide="volume-2" class="h-3.5 w-3.5"></i></button>
                 </div>
-                <div class="leading-relaxed space-y-1.5 text-[13.5px] ${state.spiciSettings?.appearance?.wrapCodeBlocks ? 'break-words' : 'overflow-x-auto'}">${formatAgentReplyHTML(botMsg.text)}</div>
+                <div data-voice-reply-body="1" class="leading-relaxed space-y-1.5 text-[13.5px] ${state.spiciSettings?.appearance?.wrapCodeBlocks ? 'break-words' : 'overflow-x-auto'}">${formatAgentReplyHTML(botMsg.text)}</div>
               </div>
             </div>
           ` : ''}
@@ -5182,7 +5311,13 @@
         renderBotView();
         if (window.lucide) window.lucide.createIcons();
 
+        if (!state.activeBotSessionId && !state.botTempMode) state.activeBotSessionId = 'bs-' + Date.now();
         window.SpiciLiveVoice.start({
+          sessionId: state.botTempMode ? null : state.activeBotSessionId,
+          history: (state.botMessages || [])
+            .filter((m) => m && m.text)
+            .slice(-16)
+            .map((m) => ({ role: m.role === 'user' ? 'user' : 'bot', text: m.text })),
           onStatus(status) {
             if (!spiciVoiceMode) return;
             voiceLiveStatus = status;
@@ -5191,7 +5326,7 @@
             isBotSpeaking = status === 'speaking';
             updateVoiceBubbleStatusUi(status);
           },
-          onTurnResult({ language, transcript, reply }) {
+          onTurnResult({ language, transcript, reply, turnId }) {
             if (!spiciVoiceMode) return;
             if (language) voiceModeSessionLang = language;
             const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -5219,7 +5354,7 @@
             if (!state.activeBotSessionId && !state.botTempMode) state.activeBotSessionId = 'bs-' + Date.now();
             if (userMsg && botMsg) saveBotMessageToSession(userMsg, botMsg);
             saveState();
-            appendVoiceTurnToDom(userMsg, botMsg);
+            appendVoiceTurnToDom(userMsg, botMsg, turnId || '');
             updateVoiceBubbleStatusUi(voiceLiveStatus, reply || transcript);
           },
           onError(errMsg) {
@@ -6333,7 +6468,6 @@
                   <span></span><span></span><span></span><span></span><span></span>
                 </div>
               </div>
-              <p id="spici-voice-live-subtitle" class="w-full text-center text-[11px] font-bold leading-snug text-slate-800">${voiceStage === 'speaking' ? 'Speaking...' : 'Listening...'}</p>
               <p id="spici-voice-live-transcript" class="w-full line-clamp-2 text-center text-[11px] leading-snug text-slate-600 ${voiceLiveTranscript ? '' : 'hidden'}">${esc(voiceLiveTranscript || '')}</p>
             </div>
           </div>
@@ -10173,14 +10307,19 @@
         }
         const shareMsgBtn = t.closest('[data-share-msg]');
         if (shareMsgBtn) {
-          const m = state.botMessages[Number(shareMsgBtn.dataset.shareMsg)];
+          const msgIdx = Number(shareMsgBtn.dataset.shareMsg);
+          const m = state.botMessages[msgIdx];
           activeBotMsgMenuIdx = null;
           if (m && m.text) {
-            generateAndShareQuoteCard({
-              text: formatSpiciTextForExport(m.text),
-              authorLabel: '@spici AI',
-              url: window.location.origin + '/'
-            });
+            let userQuestion = '';
+            for (let j = msgIdx - 1; j >= 0; j--) {
+              const prev = state.botMessages[j];
+              if (prev && prev.role === 'user' && prev.text) {
+                userQuestion = prev.text;
+                break;
+              }
+            }
+            openSpiciShareCardModal({ botText: m.text, userQuestion });
           }
           renderBotView(); if (window.lucide) window.lucide.createIcons();
           return;

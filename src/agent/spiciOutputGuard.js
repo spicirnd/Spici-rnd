@@ -140,7 +140,14 @@ function normalizeFollowupTags(rawText, { stripAll = false } = {}) {
   return cleaned ? `${cleaned}\n\n${tag}` : tag;
 }
 
-function inspectAndSanitizeSpiciOutput(rawText, { isVoice = false, expectedLang = '' } = {}) {
+function stripFollowUpResetOpener(text) {
+  let out = String(text || '').trim();
+  const openerRe = /^(?:(?:namaste|namaskaram|నమస్తే|నమస్కారం|नमस्ते|hello|hi|hey|హలో|హాయ్|नमस्कार)(?:\s*🙏)?[!.,:\s-]*|(?:how\s+(?:can|may)\s+i\s+help\s+you|what\s+can\s+i\s+help\s+you\s+with|how\s+can\s+i\s+assist\s+you|మీకు\s+(?:ఏదైనా|ఎలా)\s+సహాయపడగలను|నేను\s+మీకు\s+ఎలా\s+సహాయపడగలను|मैं\s+आपकी\s+(?:क्या|कैसे)\s+मदद\s+कर\s+सकता\s+हूं)[!.,?\s-]*)+/i;
+  const stripped = out.replace(openerRe, '').trim();
+  return stripped.length >= 6 ? stripped : out;
+}
+
+function inspectAndSanitizeSpiciOutput(rawText, { isVoice = false, expectedLang = '', allowCodeSwitch = false, isFollowUpTurn = false } = {}) {
   let text = String(rawText || '');
 
   // 1. Strip XML thinking/reasoning blocks (both closed and unclosed)
@@ -204,24 +211,31 @@ function inspectAndSanitizeSpiciOutput(rawText, { isVoice = false, expectedLang 
   text = normalizeEvidenceTags(text, { stripAll: isVoice });
   text = normalizeFollowupTags(text, { stripAll: isVoice });
 
+  // 5c. On follow-up turns, strip accidental repeated greetings or reset openers
+  if (isFollowUpTurn && text) {
+    text = stripFollowUpResetOpener(text);
+  }
+
   // 6. Voice-mode strict formatting cleanup
   if (isVoice && text) {
     text = text
+      .replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi, '')
+      .replace(/\[\[\s*FOLLOWUPS\s*:[^\]]*\]\]\s*/gi, '')
       .replace(/\[(?:source|cite|ref|reference|link|\d+)\]\([^)]+\)/gi, '')
       .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
       .replace(/https?:\/\/\S+/gi, '')
       .replace(/\bwww\.\S+/gi, '')
       .replace(/\bdoi:\s*\S+/gi, '')
       .replace(/\b10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/gi, '')
-      .replace(/(?:^|\n)\s*(?:#{1,6}\s*|\*\*)?(?:Direct Answer|Ancient Insight|Ancient & Textual Insight|Modern Science|Historical & Archaeological Evidence|Critical Validation|Key Breakdown|References)(?:\*\*)?\s*:?\s*/gi, ' ')
-      .replace(/[*_`~#>|]/g, '')
+      .replace(/(?:^|\n|\s)(?:#{1,6}\s*|\*\*)?(?:Direct Answer|Ancient Insight|Ancient & Textual Insight|Ancient Knowledge & Evidence|Modern Science|Historical & Archaeological Evidence|Modern Science & Historical Evidence|Critical Validation|Evidence Analysis & Comparison|Key Breakdown|References|ప్రాచీన జ్ఞానం(?:\s*&\s*ఆధారాలు)?|ఆధునిక విజ్ఞానం(?:\s*&\s*చారిత్రక ఆధారాలు)?|ఆధారాల విశ్లేషణ(?:\s*&\s*పోలిక)?|ఆధారాలు|प्राचीन ज्ञान(?:\s*और\s*प्रमाण)?|आधुनिक विज्ञान(?:\s*और\s*ऐतिहासिक प्रमाण)?|प्रमाण विश्लेषण(?:\s*और\s*तुलना)?|संदर्भ)(?:\*\*)?\s*:?\s*/gi, ' ')
+      .replace(/[*_`~#>|]+/g, '')
       .replace(/^\s*[-•●▪]\s+/gm, '')
       .replace(/^\s*\d+\.\s+/gm, '')
       .replace(/\p{Extended_Pictographic}/gu, '')
       .replace(/\s+/g, ' ')
       .trim();
 
-    text = limitSentences(text, 4);
+    text = limitSentences(text, 5);
   }
 
   // 7. Detect degenerate token/character/sentence repetition loops
@@ -244,9 +258,10 @@ function inspectAndSanitizeSpiciOutput(rawText, { isVoice = false, expectedLang 
 
   // 8. Detect CJK/Hangul/foreign script corruption & non-target language drift in Indian/English responses
   const langPrefix = String(expectedLang || '').toLowerCase();
+  const isCodeSwitchMode = Boolean(allowCodeSwitch || langPrefix === 'tenglish' || langPrefix === 'hinglish');
   let scriptCorrupted = false;
   let languageDrifted = false;
-  if (text) {
+  if (text && !isCodeSwitchMode) {
     const bodyWithoutRefs = text.split(/\n#{1,3}\s*(?:References|ఆధారాలు|संदर्भ)\b/i)[0] || text;
     const bodyNoUrls = bodyWithoutRefs.replace(/https?:\/\/\S+/gi, '').replace(/\[[A-Z]+-\d+\]/g, '');
     if (langPrefix.startsWith('te')) {
@@ -266,6 +281,9 @@ function inspectAndSanitizeSpiciOutput(rawText, { isVoice = false, expectedLang 
     } else if (langPrefix.startsWith('en')) {
       scriptCorrupted = /[\uAC00-\uD7AF\u3040-\u30FF\u4E00-\u9FFF\u0400-\u04FF\u0600-\u06FF\u0C00-\u0C7F\u0900-\u097F]/.test(text);
     }
+  } else if (text && isCodeSwitchMode) {
+    // Even in Tenglish/Hinglish code-switching, block CJK/Hangul/Cyrillic/Arabic corruption
+    scriptCorrupted = /[\uAC00-\uD7AF\u3040-\u30FF\u4E00-\u9FFF\u0400-\u04FF\u0600-\u06FF]/.test(text);
   }
 
   return {
@@ -333,6 +351,92 @@ function classifySpiciStage1Route(queryText = '', { isBanterComment = false, med
   return 'dual_analysis';
 }
 
+/**
+ * Splits streamed LLM tokens into natural spoken clauses/sentences for ultra-low-latency TTS.
+ * Emits immediately on sentence terminators (. ? ! ।) or after >=6 words on comma/semicolon pauses.
+ */
+function createVoiceClauseSplitter(onClause) {
+  let buf = '';
+  let emittedAny = false;
+
+  const cleanClause = (s) => String(s || '')
+    .replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi, '')
+    .replace(/\[\[\s*FOLLOWUPS\s*:[^\]]*\]\]\s*/gi, '')
+    .replace(/\[(?:source|cite|ref|reference|link|\d+)\]\([^)]+\)/gi, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/[*_`~#>|]+/g, '')
+    .replace(/\p{Extended_Pictographic}/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const tryEmit = () => {
+    while (buf.length > 0) {
+      // Strip complete internal tags and inline reference-only links before checking punctuation boundaries
+      buf = buf
+        .replace(/\[\[\s*(?:EVIDENCE|FOLLOWUPS)\s*:[^\]]*\]\]\s*/gi, '')
+        .replace(/\[(?:source|cite|ref|reference|link|\d+)\]\([^)]+\)/gi, '');
+      if (!buf.trim()) {
+        buf = '';
+        break;
+      }
+      // Hold incomplete [[EVIDENCE:...]] / [[FOLLOWUPS:...]] / [source](...) brackets before emitting
+      if (/\[\[[^\]]*$/.test(buf) || /\[[^\]]*\]\([^)]*$/.test(buf)) {
+        break;
+      }
+      // 1. Full sentence boundary (. ? ! । or newline) — never emit 1-2 word micro-fragments mid-turn
+      const strongMatch = buf.match(/^([\s\S]*?(?:[.!?।]+|\n+))(?:\s+|$)/);
+      if (strongMatch) {
+        const candidate = strongMatch[1];
+        const wordCount = cleanClause(candidate).split(/\s+/).filter(Boolean).length;
+        if (wordCount >= 3) {
+          buf = buf.slice(strongMatch[0].length);
+          const cleaned = cleanClause(candidate);
+          if (cleaned) {
+            emittedAny = true;
+            if (typeof onClause === 'function') onClause(cleaned);
+          }
+          continue;
+        }
+      }
+      // 2. Only split an unpunctuated long run-on sentence at ~14+ words
+      const words = cleanClause(buf).split(/\s+/).filter(Boolean);
+      if (words.length >= 14) {
+        const cutIdx = buf.lastIndexOf(' ');
+        if (cutIdx > 10) {
+          const head = buf.slice(0, cutIdx);
+          buf = buf.slice(cutIdx + 1);
+          const cleaned = cleanClause(head);
+          if (cleaned) {
+            emittedAny = true;
+            if (typeof onClause === 'function') onClause(cleaned);
+          }
+          continue;
+        }
+      }
+      break;
+    }
+  };
+
+  return {
+    push(delta) {
+      if (!delta) return;
+      buf += String(delta);
+      tryEmit();
+    },
+    flush() {
+      tryEmit();
+      const rem = cleanClause(buf);
+      buf = '';
+      if (rem) {
+        emittedAny = true;
+        if (typeof onClause === 'function') onClause(rem);
+      }
+      return rem;
+    }
+  };
+}
+
 module.exports = {
   cleanEnvKey,
   normalizeFreeLlmV1Base,
@@ -341,5 +445,6 @@ module.exports = {
   inspectAndSanitizeSpiciOutput,
   sanitizeSpiciOutput,
   stripForeignScriptNoise,
-  classifySpiciStage1Route
+  classifySpiciStage1Route,
+  createVoiceClauseSplitter
 };

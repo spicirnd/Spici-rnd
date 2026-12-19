@@ -1,5 +1,5 @@
 (function () {
-  const DEFAULT_SILENCE_MS = 1800;
+  const DEFAULT_SILENCE_MS = 900;
   const DEFAULT_RMS_THRESHOLD = 0.008;
   const MAX_RECORDING_MS = 45000;
 
@@ -7,6 +7,8 @@
   let sessionGen = 0;
   let sharedAudioCtx = null;
   let callbacks = {};
+  let voiceSessionId = '';
+  let conversationHistory = [];
   let currentRecorderHandle = null;
   let currentSpeechResolve = null;
   let currentSpeechTimer = null;
@@ -21,6 +23,57 @@
   let liveUserTranscript = '';
   let liveAssistantTranscript = '';
   let liveReconnectAttempts = 0;
+  let microAckTimer = null;
+  let microAckNodes = [];
+
+  function cancelMicroAckPulse() {
+    if (microAckTimer) {
+      clearTimeout(microAckTimer);
+      microAckTimer = null;
+    }
+    if (microAckNodes.length && sharedAudioCtx) {
+      const now = sharedAudioCtx.currentTime;
+      for (const { osc, gain } of microAckNodes) {
+        try {
+          gain.gain.cancelScheduledValues(now);
+          gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value), now);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.025);
+          osc.stop(now + 0.03);
+        } catch {}
+      }
+    }
+    microAckNodes = [];
+  }
+
+  function scheduleMicroAckPulse(delayMs = 370) {
+    cancelMicroAckPulse();
+    microAckTimer = setTimeout(() => {
+      microAckTimer = null;
+      if (!active || !sharedAudioCtx) return;
+      try {
+        if (sharedAudioCtx.state === 'suspended') sharedAudioCtx.resume().catch(() => {});
+        const now = sharedAudioCtx.currentTime;
+        const notes = [
+          { freq: 523.25, offset: 0, dur: 0.09 },
+          { freq: 659.25, offset: 0.08, dur: 0.12 }
+        ];
+        for (const n of notes) {
+          const osc = sharedAudioCtx.createOscillator();
+          const gain = sharedAudioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(n.freq, now + n.offset);
+          gain.gain.setValueAtTime(0.0001, now + n.offset);
+          gain.gain.exponentialRampToValueAtTime(0.022, now + n.offset + 0.018);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + n.offset + n.dur);
+          osc.connect(gain);
+          gain.connect(sharedAudioCtx.destination);
+          osc.start(now + n.offset);
+          osc.stop(now + n.offset + n.dur + 0.01);
+          microAckNodes.push({ osc, gain });
+        }
+      } catch {}
+    }, delayMs);
+  }
 
   function setStatus(status) {
     if (typeof callbacks.onStatus === 'function') callbacks.onStatus(status);
@@ -215,9 +268,12 @@
 
   function speakReply(text, lang) {
     const cleanText = String(text || '')
-      .replace(/https?:\/\/\S+/gi, '')
+      .replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi, '')
+      .replace(/\[\[\s*FOLLOWUPS\s*:[^\]]*\]\]\s*/gi, '')
+      .replace(/\[(?:source|cite|ref|reference|link|\d+)\]\([^)]+\)/gi, '')
       .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-      .replace(/[*#`_~>|]+/g, ' ')
+      .replace(/https?:\/\/\S+/gi, '')
+      .replace(/[*_`~#>|]+/g, '')
       .replace(/\p{Extended_Pictographic}/gu, '')
       .replace(/\s+/g, ' ')
       .trim();
@@ -258,6 +314,9 @@
           }
           playNextChunk();
         }, estMs);
+        audio.onplaying = () => {
+          cancelMicroAckPulse();
+        };
         audio.onended = () => {
           if (currentSpeechTimer) {
             clearTimeout(currentSpeechTimer);
@@ -320,6 +379,7 @@
 
   function queuePcm24k(b64) {
     if (!sharedAudioCtx || !active) return;
+    cancelMicroAckPulse();
     const f32 = base64ToPcmFloat32(b64);
     if (!f32.length) return;
     if (sharedAudioCtx.state === 'suspended') {
@@ -331,7 +391,7 @@
     src.buffer = buf;
     src.connect(sharedAudioCtx.destination);
     const now = sharedAudioCtx.currentTime;
-    const startAt = Math.max(now + 0.01, liveNextPlayTime);
+    const startAt = Math.max(now + 0.004, liveNextPlayTime);
     liveNextPlayTime = startAt + buf.duration;
     livePlaybackCooldownUntil = Date.now() + Math.ceil((liveNextPlayTime - now) * 1000) + 300;
     liveActiveSources.push(src);
@@ -373,30 +433,35 @@
   }
 
   async function startGeminiLiveSession(gen) {
-    const tokenRes = await fetch('/api/ai/live-token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({})
-    });
-    const tokenData = await tokenRes.json().catch(() => ({}));
-    if (!tokenRes.ok || !tokenData?.token) {
-      return false;
-    }
-    if (!active || gen !== sessionGen) return true;
-
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!sharedAudioCtx && AC) sharedAudioCtx = new AC();
-    if (sharedAudioCtx && sharedAudioCtx.state === 'suspended') {
-      await sharedAudioCtx.resume().catch(() => {});
-    }
+    const tokenCtrl = new AbortController();
+    const tokenTid = setTimeout(() => tokenCtrl.abort(), 3200);
+    const [tokenData, micStream] = await Promise.all([
+      fetch('/api/ai/live-token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+        signal: tokenCtrl.signal
+      }).then(async (r) => (r.ok ? r.json().catch(() => null) : null)).catch(() => null).finally(() => clearTimeout(tokenTid)),
+      navigator.mediaDevices && navigator.mediaDevices.getUserMedia
+        ? navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).catch(() => null)
+        : Promise.resolve(null),
+      sharedAudioCtx && sharedAudioCtx.state === 'suspended' ? sharedAudioCtx.resume().catch(() => {}) : Promise.resolve()
+    ]);
 
-    liveMicStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-    });
+    if (!tokenData || !tokenData.token) {
+      if (micStream) { try { micStream.getTracks().forEach((t) => t.stop()); } catch {} }
+      return false;
+    }
     if (!active || gen !== sessionGen) {
-      teardownGeminiLive();
+      if (micStream) { try { micStream.getTracks().forEach((t) => t.stop()); } catch {} }
       return true;
     }
+    if (!micStream) {
+      return false;
+    }
+    liveMicStream = micStream;
 
     const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(tokenData.token)}`;
     const ws = new WebSocket(wsUrl);
@@ -463,7 +528,7 @@
           setStatus('listening');
         }
         if (sc.inputTranscription && typeof sc.inputTranscription.text === 'string') {
-          liveUserTranscript = sc.inputTranscription.text.trim();
+          liveUserTranscript += sc.inputTranscription.text;
         }
         if (sc.outputTranscription && typeof sc.outputTranscription.text === 'string') {
           liveAssistantTranscript += sc.outputTranscription.text;
@@ -476,9 +541,17 @@
             }
           }
         }
-        if (sc.turnComplete && liveAssistantTranscript.trim()) {
+        if (sc.turnComplete && (liveAssistantTranscript.trim() || liveUserTranscript.trim())) {
+          const uTxt = liveUserTranscript.trim();
+          const aTxt = liveAssistantTranscript.trim();
           liveAssistantTranscript = '';
           liveUserTranscript = '';
+          if (uTxt) conversationHistory.push({ role: 'user', text: uTxt });
+          if (aTxt) conversationHistory.push({ role: 'bot', text: aTxt });
+          if (conversationHistory.length > 32) conversationHistory = conversationHistory.slice(-32);
+          if (typeof callbacks.onTurnResult === 'function' && aTxt) {
+            callbacks.onTurnResult({ language: 'en-IN', transcript: uTxt, reply: aTxt, sessionId: voiceSessionId });
+          }
         }
       }
     };
@@ -572,10 +645,15 @@
       }
 
       setStatus('thinking');
+      scheduleMicroAckPulse(370);
       try {
         const fd = new FormData();
         const ext = recorded.mimeType.includes('mp4') ? 'm4a' : recorded.mimeType.includes('aac') ? 'aac' : 'webm';
         fd.append('audio', recorded.blob, `voice.${ext}`);
+        if (voiceSessionId) fd.append('sessionId', voiceSessionId);
+        if (conversationHistory.length > 0) {
+          fd.append('history', JSON.stringify(conversationHistory.slice(-16)));
+        }
         const resp = await fetch('/api/ai/voice', {
           method: 'POST',
           credentials: 'same-origin',
@@ -610,12 +688,16 @@
         }
 
         consecutiveErrors = 0;
+        if (data.sessionId) voiceSessionId = String(data.sessionId);
         const language = String(data.language || data.lang || '').trim() || 'en-IN';
         const transcript = String(data.transcript || '').trim();
         const reply = String(data.reply || '').trim();
+        if (transcript) conversationHistory.push({ role: 'user', text: transcript });
+        if (reply) conversationHistory.push({ role: 'bot', text: reply });
+        if (conversationHistory.length > 32) conversationHistory = conversationHistory.slice(-32);
 
         if (typeof callbacks.onTurnResult === 'function') {
-          callbacks.onTurnResult({ language, transcript, reply });
+          callbacks.onTurnResult({ language, transcript, reply, sessionId: voiceSessionId });
         }
 
         if (!active || gen !== sessionGen) return;
@@ -644,6 +726,8 @@
     sessionGen += 1;
     const gen = sessionGen;
     callbacks = opts || {};
+    voiceSessionId = String(callbacks.sessionId || '').trim() || `vs-${Date.now()}`;
+    conversationHistory = Array.isArray(callbacks.history) ? callbacks.history.slice(-16) : [];
     active = true;
 
     // Synchronously unlock Web Audio on user gesture (before any await)
@@ -678,6 +762,7 @@
   }
 
   function interrupt() {
+    cancelMicroAckPulse();
     cancelSpeech();
     if (liveWs && liveWs.readyState === WebSocket.OPEN) {
       try {
@@ -691,6 +776,7 @@
     sessionGen += 1;
     const wasActive = active;
     active = false;
+    cancelMicroAckPulse();
     teardownGeminiLive();
     if (currentRecorderHandle) {
       currentRecorderHandle.stop();

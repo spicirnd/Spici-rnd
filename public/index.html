@@ -47,7 +47,7 @@
       }
     };
   </script>
-  <link rel="stylesheet" href="/spici.css?v=fix25" />
+  <link rel="stylesheet" href="/spici.css?v=fix26" />
 </head>
 <body id="app-body" data-page="home" class="canvas-bg min-h-screen text-slate-900 antialiased selection:bg-amber-200/40 selection:text-slate-900">
   <header id="site-main-header" class="hidden sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-xl">
@@ -871,6 +871,49 @@
     </div>
   </div>
 
+  <!-- Share as Visual Card Modal -->
+  <div id="spici-share-card-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-5 backdrop-blur-sm">
+    <div class="spici-share-modal-panel w-full max-w-lg rounded-3xl p-4 sm:p-5 space-y-3.5 shadow-2xl">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <h3 class="font-display text-base font-bold spici-share-modal-title">Share Spici Card</h3>
+          <span class="rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-500">1080×1350</span>
+        </div>
+        <button type="button" data-close-share-card-modal="true" class="rounded-lg p-1.5 spici-share-close-btn" aria-label="Close">
+          <i data-lucide="x" class="h-4 w-4"></i>
+        </button>
+      </div>
+
+      <div class="flex items-center justify-center gap-2">
+        <button type="button" data-share-card-theme="dark" class="spici-share-theme-btn active">Dark Card</button>
+        <button type="button" data-share-card-theme="light" class="spici-share-theme-btn">Light Card</button>
+      </div>
+
+      <div class="flex items-center justify-center rounded-2xl bg-black/25 p-2.5 overflow-hidden">
+        <canvas id="spici-share-card-canvas" width="1080" height="1350" class="max-h-[54vh] w-auto max-w-full rounded-xl shadow-xl"></canvas>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-0.5">
+        <button type="button" id="spici-share-card-native-btn" class="spici-share-action-btn spici-share-action-primary">
+          <i data-lucide="share-2" class="h-3.5 w-3.5"></i>
+          <span>Share Image</span>
+        </button>
+        <button type="button" id="spici-share-card-download-btn" class="spici-share-action-btn">
+          <i data-lucide="download" class="h-3.5 w-3.5"></i>
+          <span>Download PNG</span>
+        </button>
+        <button type="button" id="spici-share-card-copy-img-btn" class="spici-share-action-btn">
+          <i data-lucide="image" class="h-3.5 w-3.5"></i>
+          <span>Copy Image</span>
+        </button>
+        <button type="button" id="spici-share-card-copy-text-btn" class="spici-share-action-btn">
+          <i data-lucide="copy" class="h-3.5 w-3.5"></i>
+          <span>Copy Text</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Install App Modal -->
   <div id="install-app-modal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 p-0 sm:p-4 backdrop-blur-sm">
     <div class="surface w-full max-w-sm rounded-t-3xl sm:rounded-3xl p-5 space-y-4">
@@ -897,9 +940,10 @@
 
   <div id="toast-container" class="pointer-events-none fixed inset-x-0 z-[9999] flex flex-col items-center gap-2 px-4"></div>
 
-  <script src="/spici-live-voice.js?v=fix11"></script>
+  <script src="/spici-live-voice.js?v=fix13"></script>
   <script src="/js/spici-categories.js?v=1"></script>
-  <script src="/spici.js?v=fix30"></script>
-  <script src="/js/spici-voice.js?v=25" defer></script>
+  <script src="/js/spici-share-card.js?v=1"></script>
+  <script src="/spici.js?v=fix33"></script>
+  <script src="/js/spici-voice.js?v=27" defer></script>
 </body>
 </html>
