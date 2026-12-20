@@ -1645,7 +1645,11 @@
           if (window.innerWidth >= 768 || state.mode !== 'app' || state.appTab !== 'feed') return;
           if (!e.touches || e.touches.length !== 1) return;
           const target = e.target;
-          if (target && target.closest && target.closest('#feed-status-row, input, textarea, select')) return;
+          if (target && target.closest && target.closest('#feed-topic-pills-bar, [data-filter-topic], #feed-auth-quick-actions, .realm-pill, #feed-status-row, #mobile-app-bar, input, textarea, select')) return;
+          const pillsBar = document.getElementById('feed-topic-pills-bar');
+          if (pillsBar && e.touches[0].clientY <= pillsBar.getBoundingClientRect().bottom) return;
+          const mobileBar = document.getElementById('mobile-app-bar');
+          if (mobileBar && !mobileBar.classList.contains('hidden') && e.touches[0].clientY >= mobileBar.getBoundingClientRect().top) return;
           startX = e.touches[0].clientX;
           startY = e.touches[0].clientY;
           tracking = true;
@@ -1657,10 +1661,10 @@
           if (!e.changedTouches || e.changedTouches.length !== 1) return;
           const dx = e.changedTouches[0].clientX - startX;
           const dy = e.changedTouches[0].clientY - startY;
-          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-            if (dx < -55 && state.activeRealm !== 'Science') {
+          if (Math.abs(dx) > 65 && Math.abs(dy) < 48 && Math.abs(dx) > Math.abs(dy) * 1.75) {
+            if (dx < -65 && state.activeRealm !== 'Science') {
               enterRealm('Science');
-            } else if (dx > 55 && state.activeRealm !== 'Spirituality') {
+            } else if (dx > 65 && state.activeRealm !== 'Spirituality') {
               enterRealm('Spirituality');
             }
           }
@@ -1743,7 +1747,11 @@
           if (window.innerWidth >= 768 || state.mode !== 'app' || state.appTab !== 'feed') return;
           if (!e.touches || e.touches.length !== 1) return;
           const target = e.target;
-          if (target && target.closest && target.closest('#feed-status-row, input, textarea, select')) return;
+          if (target && target.closest && target.closest('#feed-topic-pills-bar, [data-filter-topic], #feed-auth-quick-actions, .realm-pill, #feed-status-row, #mobile-app-bar, input, textarea, select')) return;
+          const pillsBar = document.getElementById('feed-topic-pills-bar');
+          if (pillsBar && e.touches[0].clientY <= pillsBar.getBoundingClientRect().bottom) return;
+          const mobileBar = document.getElementById('mobile-app-bar');
+          if (mobileBar && !mobileBar.classList.contains('hidden') && e.touches[0].clientY >= mobileBar.getBoundingClientRect().top) return;
           startX = e.touches[0].clientX;
           startY = e.touches[0].clientY;
           tracking = true;
@@ -1755,10 +1763,10 @@
           if (!e.changedTouches || e.changedTouches.length !== 1) return;
           const dx = e.changedTouches[0].clientX - startX;
           const dy = e.changedTouches[0].clientY - startY;
-          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-            if (dx < -55 && state.activeRealm !== 'Science') {
+          if (Math.abs(dx) > 65 && Math.abs(dy) < 48 && Math.abs(dx) > Math.abs(dy) * 1.75) {
+            if (dx < -65 && state.activeRealm !== 'Science') {
               enterRealm('Science');
-            } else if (dx > 55 && state.activeRealm !== 'Spirituality') {
+            } else if (dx > 65 && state.activeRealm !== 'Spirituality') {
               enterRealm('Spirituality');
             }
           }
@@ -1850,7 +1858,11 @@
           if (window.innerWidth >= 768 || state.mode !== 'app' || state.appTab !== 'feed') return;
           if (!e.touches || e.touches.length !== 1) return;
           const target = e.target;
-          if (target && target.closest && target.closest('#feed-status-row, input, textarea, select')) return;
+          if (target && target.closest && target.closest('#feed-topic-pills-bar, [data-filter-topic], #feed-auth-quick-actions, .realm-pill, #feed-status-row, #mobile-app-bar, input, textarea, select')) return;
+          const pillsBar = document.getElementById('feed-topic-pills-bar');
+          if (pillsBar && e.touches[0].clientY <= pillsBar.getBoundingClientRect().bottom) return;
+          const mobileBar = document.getElementById('mobile-app-bar');
+          if (mobileBar && !mobileBar.classList.contains('hidden') && e.touches[0].clientY >= mobileBar.getBoundingClientRect().top) return;
           startX = e.touches[0].clientX;
           startY = e.touches[0].clientY;
           tracking = true;
@@ -1862,10 +1874,10 @@
           if (!e.changedTouches || e.changedTouches.length !== 1) return;
           const dx = e.changedTouches[0].clientX - startX;
           const dy = e.changedTouches[0].clientY - startY;
-          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-            if (dx < -55 && state.activeRealm !== 'Science') {
+          if (Math.abs(dx) > 65 && Math.abs(dy) < 48 && Math.abs(dx) > Math.abs(dy) * 1.75) {
+            if (dx < -65 && state.activeRealm !== 'Science') {
               enterRealm('Science');
-            } else if (dx > 55 && state.activeRealm !== 'Spirituality') {
+            } else if (dx > 65 && state.activeRealm !== 'Spirituality') {
               enterRealm('Spirituality');
             }
           }
@@ -2671,11 +2683,11 @@
                   <span>Reposted by @${esc(options.repostedByUsername)}</span>
                 </div>
               ` : ''}
-              <div class="flex flex-nowrap items-center justify-between gap-2 min-w-0">
-                <button type="button" data-open-member="${esc(author.id)}" class="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-left">
-                  <span class="truncate text-[15px] font-bold text-[#0F1419]">${esc(author.name)}</span>
+              <div class="flex items-start justify-between gap-2 min-w-0">
+                <button type="button" data-open-member="${esc(author.id)}" class="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-left">
+                  <span class="text-[14px] sm:text-[15px] font-bold leading-tight text-[#0F1419] break-words">${esc(author.name)}</span>
                   ${renderUserBadgeHTML(author, true)}
-                  <span class="truncate text-[14px] text-[#536471]">@${esc(author.username)} · ${esc(timelineLabel)}</span>
+                  <span class="text-[12.5px] sm:text-[13px] leading-tight text-[#536471] break-all">@${esc(author.username)} · ${esc(timelineLabel)}</span>
                 </button>
                 <div class="flex shrink-0 ml-auto items-center gap-1">
                   ${isOwn
@@ -3048,7 +3060,7 @@
         const feedTopics = getActiveFeedTopics();
         const activeTopic = feedTopics.includes(state.activeTopicFilter) ? state.activeTopicFilter : 'All';
         const topicPillsHTML = `
-          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar" style="padding: 6px 0; align-items: center;">
+          <div id="feed-topic-pills-bar" class="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar" style="padding: 6px 12px; align-items: center; overflow-x: auto; -webkit-overflow-scrolling: touch; touch-action: pan-x; scrollbar-width: none;">
             ${feedTopics.map((tp) => `
               <button type="button" data-filter-topic="${esc(tp)}" class="shrink-0 rounded-full px-3 py-1 text-[11px] font-bold transition ${activeTopic === tp ? 'bg-amber-400 text-slate-950' : 'border border-white/10 bg-[#0B1020] text-slate-300 hover:border-white/25 hover:text-white'}">${esc(tp)}</button>
             `).join('')}
@@ -3084,6 +3096,14 @@
           : (feedLoadingSkeleton
               ? skeletonHTML
               : `<p class="py-12 text-center text-sm text-[#536471] dark:text-slate-400">Today's space is open.</p>`));
+        const pillsBarEl = document.getElementById('feed-topic-pills-bar');
+        if (pillsBarEl) {
+          ['touchstart', 'touchmove', 'touchend'].forEach((evtName) => {
+            pillsBarEl.addEventListener(evtName, (ev) => {
+              ev.stopPropagation();
+            }, { passive: true });
+          });
+        }
         observeVisiblePostViews();
       }
 
@@ -6474,22 +6494,24 @@
         ` : '';
 
         const chatBodyHTML = isFresh ? `
-                <div class="mx-auto flex w-full max-w-[680px] min-h-0 flex-1 flex-col items-center justify-center px-4 py-4 sm:py-8 overflow-y-auto">
-                  ${state.botTempMode ? `
-                    <div class="mb-4 flex w-full items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900 px-4 py-3 text-white shadow-sm">
-                      <div class="flex items-center gap-2.5">
-                        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/15"><i data-lucide="venetian-mask" class="h-4 w-4"></i></span>
-                        <div>
-                          <p class="text-xs font-bold tracking-tight">Incognito Mode Active · Chats are temporary</p>
-                          <p class="text-[11px] text-slate-300">Messages in this session are temporary and won't be saved to your chat history.</p>
+                <div class="mx-auto flex w-full max-w-[680px] min-h-0 flex-1 flex-col px-4 py-4 sm:py-8 overflow-y-auto">
+                  <div class="my-auto flex w-full flex-col items-center">
+                    ${state.botTempMode ? `
+                      <div class="mb-4 flex w-full items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900 px-4 py-3 text-white shadow-sm">
+                        <div class="flex items-center gap-2.5">
+                          <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/15"><i data-lucide="venetian-mask" class="h-4 w-4"></i></span>
+                          <div>
+                            <p class="text-xs font-bold tracking-tight">Incognito Mode Active · Chats are temporary</p>
+                            <p class="text-[11px] text-slate-300">Messages in this session are temporary and won't be saved to your chat history.</p>
+                          </div>
                         </div>
+                        <button type="button" data-toggle-incognito="true" class="shrink-0 rounded-full border border-white/25 bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/20">Exit</button>
                       </div>
-                      <button type="button" data-toggle-incognito="true" class="shrink-0 rounded-full border border-white/25 bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/20">Exit</button>
-                    </div>
-                  ` : ''}
-                  ${activeProj ? `<span class="mb-3 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-[11px] font-semibold text-sky-700">Project: ${esc(activeProj.name)}</span>` : ''}
-                  <h2 class="mb-1.5 text-center text-3xl sm:text-4xl font-bold tracking-tight"><span class="dual-text">${state.botTempMode ? 'Incognito Chat' : 'Namaste'}</span></h2>
-                  <p class="text-center text-sm font-medium text-slate-500">${state.botTempMode ? 'Chats are temporary and stay private to this session.' : 'You name it, we have it.'}</p>
+                    ` : ''}
+                    ${activeProj ? `<span class="mb-3 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-[11px] font-semibold text-sky-700">Project: ${esc(activeProj.name)}</span>` : ''}
+                    <h2 class="mb-1.5 text-center text-3xl sm:text-4xl font-bold tracking-tight"><span class="dual-text">${state.botTempMode ? 'Incognito Chat' : 'Namaste'}</span></h2>
+                    <p class="text-center text-sm font-medium text-slate-500">${state.botTempMode ? 'Chats are temporary and stay private to this session.' : 'You name it, we have it.'}</p>
+                  </div>
                 </div>
         ` : `
                 <div id="bot-messages-list" class="max-w-3xl mx-auto w-full flex-1 space-y-4 overflow-y-auto px-4 py-4 min-h-0">
@@ -7333,7 +7355,11 @@
           if (window.innerWidth >= 768 || state.mode !== 'app' || state.appTab !== 'feed') return;
           if (!e.touches || e.touches.length !== 1) return;
           const target = e.target;
-          if (target && target.closest && target.closest('#feed-status-row, input, textarea, select')) return;
+          if (target && target.closest && target.closest('#feed-topic-pills-bar, [data-filter-topic], #feed-auth-quick-actions, .realm-pill, #feed-status-row, #mobile-app-bar, input, textarea, select')) return;
+          const pillsBar = document.getElementById('feed-topic-pills-bar');
+          if (pillsBar && e.touches[0].clientY <= pillsBar.getBoundingClientRect().bottom) return;
+          const mobileBar = document.getElementById('mobile-app-bar');
+          if (mobileBar && !mobileBar.classList.contains('hidden') && e.touches[0].clientY >= mobileBar.getBoundingClientRect().top) return;
           startX = e.touches[0].clientX;
           startY = e.touches[0].clientY;
           tracking = true;
@@ -7345,10 +7371,10 @@
           if (!e.changedTouches || e.changedTouches.length !== 1) return;
           const dx = e.changedTouches[0].clientX - startX;
           const dy = e.changedTouches[0].clientY - startY;
-          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-            if (dx < -55 && state.activeRealm !== 'Science') {
+          if (Math.abs(dx) > 65 && Math.abs(dy) < 48 && Math.abs(dx) > Math.abs(dy) * 1.75) {
+            if (dx < -65 && state.activeRealm !== 'Science') {
               enterRealm('Science');
-            } else if (dx > 55 && state.activeRealm !== 'Spirituality') {
+            } else if (dx > 65 && state.activeRealm !== 'Spirituality') {
               enterRealm('Spirituality');
             }
           }
@@ -7427,10 +7453,7 @@
         container.innerHTML = `
           <div style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 14px; color: #111827;" class="p-4 sm:p-5 space-y-4 shadow-sm">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-2.5">
-                <button type="button" id="notif-back-btn" style="min-height: 36px; display: inline-flex; align-items: center; gap: 6px; background: #ffffff; border: 1px solid #e5e7eb; color: #111827;" class="rounded-full px-3 text-xs font-semibold hover:bg-slate-50">← Back</button>
-                <h2 class="font-display text-base font-bold text-[#111827]">Notifications &amp; Daily Inquiry</h2>
-              </div>
+              <h2 class="font-display text-base font-bold text-[#111827]">Notifications &amp; Daily Inquiry</h2>
               <span style="color: #6b7280;" class="text-[11px] font-medium">${esc(getDateKeyOffset(0))}</span>
             </div>
             <div style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 14px; color: #111827;" class="p-4 flex flex-wrap items-center justify-between gap-3">
@@ -7447,21 +7470,6 @@
             ${activityHTML}
           </div>
         `;
-        const notifBackBtn = document.getElementById('notif-back-btn');
-        if (notifBackBtn) {
-          notifBackBtn.addEventListener('click', () => {
-            if (window.history.length > 1) {
-              history.back();
-            } else {
-              state.appTab = 'feed';
-              saveState();
-              if (window.history && window.history.replaceState) {
-                window.history.replaceState(null, '', '/');
-              }
-              renderAll();
-            }
-          });
-        }
       }
 
       function getRecentChatPartners(me) {
@@ -7769,7 +7777,11 @@
           if (window.innerWidth >= 768 || state.mode !== 'app' || state.appTab !== 'feed') return;
           if (!e.touches || e.touches.length !== 1) return;
           const target = e.target;
-          if (target && target.closest && target.closest('#feed-status-row, input, textarea, select')) return;
+          if (target && target.closest && target.closest('#feed-topic-pills-bar, [data-filter-topic], #feed-auth-quick-actions, .realm-pill, #feed-status-row, #mobile-app-bar, input, textarea, select')) return;
+          const pillsBar = document.getElementById('feed-topic-pills-bar');
+          if (pillsBar && e.touches[0].clientY <= pillsBar.getBoundingClientRect().bottom) return;
+          const mobileBar = document.getElementById('mobile-app-bar');
+          if (mobileBar && !mobileBar.classList.contains('hidden') && e.touches[0].clientY >= mobileBar.getBoundingClientRect().top) return;
           startX = e.touches[0].clientX;
           startY = e.touches[0].clientY;
           tracking = true;
@@ -7781,10 +7793,10 @@
           if (!e.changedTouches || e.changedTouches.length !== 1) return;
           const dx = e.changedTouches[0].clientX - startX;
           const dy = e.changedTouches[0].clientY - startY;
-          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-            if (dx < -55 && state.activeRealm !== 'Science') {
+          if (Math.abs(dx) > 65 && Math.abs(dy) < 48 && Math.abs(dx) > Math.abs(dy) * 1.75) {
+            if (dx < -65 && state.activeRealm !== 'Science') {
               enterRealm('Science');
-            } else if (dx > 55 && state.activeRealm !== 'Spirituality') {
+            } else if (dx > 65 && state.activeRealm !== 'Spirituality') {
               enterRealm('Spirituality');
             }
           }
@@ -11547,6 +11559,23 @@
 
       on('brand-home-btn', 'click', (e) => { e.preventDefault(); window.location.href = 'spici-merged.html'; });
       on('feed-spici-icon-btn', 'click', openInstallAppModal);
+      on('mobile-header-avatar', 'click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!getCurrentUser()) {
+          requireAuth('open Profile');
+          return;
+        }
+        state.botAppMenuOpen = false;
+        state.viewingProfileId = null;
+        state.mode = 'app';
+        state.appViewState = 'workspace';
+        state.appTab = 'dashboard';
+        state.dashboardTab = 'posts';
+        saveState();
+        pushNavHistory();
+        renderAll();
+      });
       on('mobile-header-install-btn', 'click', () => {
         if (deferredInstallPrompt) triggerInstallApp();
         else openInstallAppModal();
@@ -12469,7 +12498,11 @@
           if (window.innerWidth >= 768 || state.mode !== 'app' || state.appTab !== 'feed') return;
           if (!e.touches || e.touches.length !== 1) return;
           const target = e.target;
-          if (target && target.closest && target.closest('#feed-status-row, input, textarea, select')) return;
+          if (target && target.closest && target.closest('#feed-topic-pills-bar, [data-filter-topic], #feed-auth-quick-actions, .realm-pill, #feed-status-row, #mobile-app-bar, input, textarea, select')) return;
+          const pillsBar = document.getElementById('feed-topic-pills-bar');
+          if (pillsBar && e.touches[0].clientY <= pillsBar.getBoundingClientRect().bottom) return;
+          const mobileBar = document.getElementById('mobile-app-bar');
+          if (mobileBar && !mobileBar.classList.contains('hidden') && e.touches[0].clientY >= mobileBar.getBoundingClientRect().top) return;
           startX = e.touches[0].clientX;
           startY = e.touches[0].clientY;
           tracking = true;
@@ -12481,10 +12514,10 @@
           if (!e.changedTouches || e.changedTouches.length !== 1) return;
           const dx = e.changedTouches[0].clientX - startX;
           const dy = e.changedTouches[0].clientY - startY;
-          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-            if (dx < -55 && state.activeRealm !== 'Science') {
+          if (Math.abs(dx) > 65 && Math.abs(dy) < 48 && Math.abs(dx) > Math.abs(dy) * 1.75) {
+            if (dx < -65 && state.activeRealm !== 'Science') {
               enterRealm('Science');
-            } else if (dx > 55 && state.activeRealm !== 'Spirituality') {
+            } else if (dx > 65 && state.activeRealm !== 'Spirituality') {
               enterRealm('Spirituality');
             }
           }
@@ -13232,7 +13265,36 @@
         }
       });
       function syncAgentVisualViewport() {
-        // Handled cleanly by 100dvh flex layout without per-keystroke scroll/resize jumps.
+        const botView = document.getElementById('app-view-bot');
+        const isBotActive = state.mode === 'app' && state.appViewState === 'workspace' && state.appTab === 'bot';
+        const isMobile = window.innerWidth < 1024;
+        if (!botView || !isBotActive || !isMobile) {
+          document.body.classList.remove('spici-bot-keyboard-open');
+          if (botView) {
+            botView.style.removeProperty('top');
+            botView.style.removeProperty('height');
+            botView.style.removeProperty('bottom');
+          }
+          return;
+        }
+        const vv = window.visualViewport;
+        const activeEl = document.activeElement;
+        const inpFocused = Boolean(activeEl && activeEl.id === 'bot-prompt-input');
+        const viewportShrank = Boolean(vv && (window.innerHeight - vv.height > 120));
+        const isKeyboardOpen = inpFocused || viewportShrank;
+        document.body.classList.toggle('spici-bot-keyboard-open', isKeyboardOpen);
+        if (vv && isKeyboardOpen) {
+          botView.style.setProperty('top', `${Math.max(0, Math.round(vv.offsetTop))}px`, 'important');
+          botView.style.setProperty('height', `${Math.round(vv.height)}px`, 'important');
+          botView.style.setProperty('bottom', 'auto', 'important');
+          if (window.scrollY !== 0) {
+            window.scrollTo(0, 0);
+          }
+        } else {
+          botView.style.removeProperty('top');
+          botView.style.removeProperty('height');
+          botView.style.removeProperty('bottom');
+        }
       }
       if (typeof window !== 'undefined') {
         syncAgentVisualViewport();
@@ -13243,7 +13305,14 @@
         window.addEventListener('resize', syncAgentVisualViewport);
         document.addEventListener('focusin', (e) => {
           if (e.target && e.target.id === 'bot-prompt-input') {
+            syncAgentVisualViewport();
             setTimeout(syncAgentVisualViewport, 60);
+            setTimeout(syncAgentVisualViewport, 250);
+          }
+        });
+        document.addEventListener('focusout', (e) => {
+          if (e.target && e.target.id === 'bot-prompt-input') {
+            setTimeout(syncAgentVisualViewport, 80);
             setTimeout(syncAgentVisualViewport, 250);
           }
         });

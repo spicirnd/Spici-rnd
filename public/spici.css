@@ -1389,7 +1389,7 @@
       #open-notifications-btn {
         min-height: 44px;
       }
-      #feed-auth-quick-actions,
+      /* single-row mobile feed header */
       #app-view-feed .flex.items-center.justify-between {
         flex-wrap: wrap;
       }
@@ -1905,6 +1905,7 @@
         left: 0 !important;
         right: 0 !important;
         bottom: calc(52px + env(safe-area-inset-bottom, 0px)) !important;
+
         height: auto !important;
         min-height: 0 !important;
         max-height: none !important;
@@ -2196,7 +2197,7 @@
         padding-bottom: calc(76px + env(safe-area-inset-bottom)) !important;
       }
 
-      #feed-auth-quick-actions,
+      /* single-row mobile feed header */
       #feed-guest-quick-bar {
         position: sticky !important;
         top: 0 !important;
@@ -2286,7 +2287,7 @@
         transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
         will-change: transform;
       }
-      #feed-auth-quick-actions,
+      /* single-row mobile feed header */
       #mobile-create-fab {
         transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
         will-change: transform;
@@ -2444,7 +2445,7 @@
 
 /* Mobile Agent view: keep bottom nav pinned & composer directly above bottom nav */
 @media (max-width: 1023px) {
-  body:has(#app-view-bot:not(.hidden)) #mobile-app-bar {
+  body:has(#app-view-bot:not(.hidden)):not(.spici-bot-keyboard-open) #mobile-app-bar {
     transform: translateY(0) !important;
     opacity: 1 !important;
     pointer-events: auto !important;
@@ -2452,6 +2453,91 @@
   #app-view-bot:not(.hidden) {
     height: calc(100dvh - 52px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
     bottom: calc(52px + env(safe-area-inset-bottom, 0px)) !important;
+
+  }
+}
+
+@media (max-width: 1023px) {
+  body.spici-bot-keyboard-open #mobile-app-bar {
+    transform: translateY(100%) !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+  body.spici-bot-keyboard-open #app-view-bot:not(.hidden) {
+    bottom: 0 !important;
+    height: 100dvh !important;
+  }
+  #app-view-bot #bot-header-host {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    flex-shrink: 0;
+  }
+  #app-view-bot #bot-main-body {
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+/* Compact Twitter/X-style Post/Reflection Modal */
+#post-modal .spici-x-post-row {
+  padding: 6px 2px !important;
+  gap: 8px !important;
+  border-bottom: 0 !important;
+  background: transparent !important;
+}
+#post-modal .spici-x-post-row .spici-post-title {
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  line-height: 1.35 !important;
+  margin: 2px 0 4px 0 !important;
+}
+#post-modal .spici-x-post-row .spici-post-body {
+  font-size: 14.5px !important;
+  line-height: 1.45 !important;
+  font-weight: 400 !important;
+}
+#post-modal .spici-post-tags {
+  margin-top: 6px !important;
+  gap: 4px 8px !important;
+  font-size: 12.5px !important;
+}
+#post-modal .spici-post-answers {
+  padding: 8px 6px !important;
+  border-radius: 12px;
+}
+
+/* Mobile Home header avatar clickability, z-index & sticky bar */
+@media (max-width: 767px) {
+  #feed-auth-quick-actions {
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 40 !important;
+    flex-wrap: nowrap !important;
+    width: 100% !important;
+    height: 48px !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    background: #FFFFFF !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    border-bottom: 1px solid #EFF3F4 !important;
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+  }
+  #mobile-header-avatar {
+    position: relative !important;
+    z-index: 50 !important;
+    pointer-events: auto !important;
+    cursor: pointer !important;
+    touch-action: manipulation !important;
+  }
+  #mobile-header-avatar img,
+  #mobile-header-avatar span,
+  #mobile-header-avatar svg {
+    pointer-events: none !important;
   }
 }
 

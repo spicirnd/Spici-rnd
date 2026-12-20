@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
   <title>Spici — Spirituality &amp; Science | Beyond Human Limitation</title>
   <meta name="description" content="Spici (Est. 27/11/2026, India) by Vanam Shiva Kumar — uniting personal spiritual experiences and modern scientific trends to evolve human awareness beyond limitation." />
   <meta name="theme-color" content="#ffffff" />
@@ -355,8 +355,8 @@
           <div id="app-view-feed" class="app-view fade-in">
 
             <!-- Mobile Home Header (Compact 48px X-Style Header, mobile-only) -->
-            <div id="feed-auth-quick-actions" class="sticky top-0 z-30 flex h-12 items-center justify-between bg-white px-4 md:hidden">
-              <button type="button" id="mobile-header-avatar" data-app-tab="dashboard" class="spici-chip-sm flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full p-0 text-xs font-bold text-[#0F1419]" aria-label="Profile">
+            <div id="feed-auth-quick-actions" class="sticky top-0 z-40 flex h-12 flex-nowrap items-center justify-between bg-white px-4 md:hidden">
+              <button type="button" id="mobile-header-avatar" data-app-tab="dashboard" class="spici-chip-sm relative z-50 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full p-0 text-xs font-bold text-[#0F1419] pointer-events-auto" aria-label="Profile">
                 <i data-lucide="user" class="h-4 w-4"></i>
               </button>
               <button type="button" id="feed-spici-icon-btn" class="spici-chip-sm flex items-center justify-center bg-transparent border-0 p-0 shadow-none" title="Spici" aria-label="Spici">
@@ -741,11 +741,11 @@
   </div>
 
   <!-- Post Modal -->
-  <div id="post-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-    <div class="surface max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-3xl p-5">
-      <div class="mb-3 flex items-center justify-between">
-        <h3 class="font-display text-sm font-bold text-white">Reflection</h3>
-        <button type="button" data-close-modal="post-modal" class="text-slate-400 hover:text-white"><i data-lucide="x" class="h-5 w-5"></i></button>
+  <div id="post-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2.5 sm:p-4 backdrop-blur-sm">
+    <div class="surface max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-2xl p-3 sm:p-4">
+      <div class="mb-2 flex items-center justify-between border-b border-slate-200/70 pb-2 dark:border-white/10">
+        <h3 class="font-display text-sm font-bold text-slate-900 dark:text-white">Reflection</h3>
+        <button type="button" data-close-modal="post-modal" class="rounded-full p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white" aria-label="Close"><i data-lucide="x" class="h-4 w-4"></i></button>
       </div>
       <div id="post-modal-body"></div>
     </div>
