@@ -102,6 +102,40 @@ function limitSentences(text, maxSentences = 4) {
 const VALID_EVIDENCE_TAG_RE = /\[\[\s*EVIDENCE\s*:\s*(SUPPORTED|PARTIAL|PHILOSOPHICAL|UNSUPPORTED)\s*\]\]/i;
 const ANY_EVIDENCE_TAG_RE = /\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi;
 const ANY_FOLLOWUPS_TAG_RE = /\[\[\s*FOLLOWUPS\s*:([\s\S]*?)\]\]\s*/gi;
+const ANY_MCQ_FOLLOWUPS_TAG_RE = /\[\[\s*MCQ_FOLLOWUPS\s*:([\s\S]*?)\]\]\s*/gi;
+const ANY_MAP_PLACE_TAG_RE = /\[\[\s*MAP_PLACE\s*:([\s\S]*?)\]\]/gi;
+
+function normalizeMcqFollowupTags(rawText, { stripAll = false } = {}) {
+  const src = String(rawText || '');
+  if (!src) return '';
+  if (stripAll) {
+    return src.replace(ANY_MCQ_FOLLOWUPS_TAG_RE, '').replace(/\n{3,}/g, '\n\n').trim();
+  }
+  let parsedItems = [];
+  const matches = [...src.matchAll(ANY_MCQ_FOLLOWUPS_TAG_RE)];
+  for (const m of matches) {
+    try {
+      const arr = JSON.parse(String(m[1] || '').trim());
+      if (Array.isArray(arr)) {
+        const valid = arr
+          .filter((item) => item && typeof item.q === 'string' && Array.isArray(item.options) && item.options.length > 0)
+          .slice(0, 3)
+          .map((item) => ({
+            q: String(item.q).replace(/\s+/g, ' ').trim(),
+            options: item.options.map((o) => String(o).replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 4)
+          }));
+        if (valid.length) {
+          parsedItems = valid;
+          break;
+        }
+      }
+    } catch {}
+  }
+  const cleaned = src.replace(ANY_MCQ_FOLLOWUPS_TAG_RE, '').replace(/\n{3,}/g, '\n\n').trim();
+  if (!parsedItems.length) return cleaned;
+  const tag = `[[MCQ_FOLLOWUPS: ${JSON.stringify(parsedItems)}]]`;
+  return cleaned ? `${cleaned}\n\n${tag}` : tag;
+}
 
 function normalizeEvidenceTags(rawText, { stripAll = false } = {}) {
   const src = String(rawText || '');
@@ -207,8 +241,9 @@ function inspectAndSanitizeSpiciOutput(rawText, { isVoice = false, expectedLang 
     text = text.replace(/([^\n])\s+(#{2,3}\s+)/g, '$1\n\n$2');
   }
 
-  // 5b. Normalize or strip [[EVIDENCE:...]] & [[FOLLOWUPS:...]] tags (strip completely in voice mode)
+  // 5b. Normalize or strip [[EVIDENCE:...]], [[MCQ_FOLLOWUPS:...]] & [[FOLLOWUPS:...]] tags (strip completely in voice mode)
   text = normalizeEvidenceTags(text, { stripAll: isVoice });
+  text = normalizeMcqFollowupTags(text, { stripAll: isVoice });
   text = normalizeFollowupTags(text, { stripAll: isVoice });
 
   // 5c. On follow-up turns, strip accidental repeated greetings or reset openers
@@ -220,7 +255,9 @@ function inspectAndSanitizeSpiciOutput(rawText, { isVoice = false, expectedLang 
   if (isVoice && text) {
     text = text
       .replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi, '')
+      .replace(/\[\[\s*MCQ_FOLLOWUPS\s*:[\s\S]*?\]\]\s*/gi, '')
       .replace(/\[\[\s*FOLLOWUPS\s*:[\s\S]*?\]\]\s*/gi, '')
+      .replace(/\[\[\s*MAP_PLACE\s*:([^|\]]+)\|([^|\]]*)\|[^\]]+\]\]/gi, '$1 ($2)')
       .replace(/\[(?:source|cite|ref|reference|link|\d+)\]\([^)]+\)/gi, '')
       .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
       .replace(/https?:\/\/\S+/gi, '')

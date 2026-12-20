@@ -4505,7 +4505,7 @@
         } else {
           return null;
         }
-        const norm = label.toLowerCase().replace(/\s+/g, ' ');
+        const norm = label.toLowerCase().replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, '').replace(/\s+/g, ' ').trim();
         if (norm === 'direct answer') return { variant: 'plain', title: '' };
         if (norm === 'ancient insight' || norm === 'ancient & textual insight' || norm === 'ancient knowledge & evidence' || norm === 'ప్రాచీన జ్ఞానం' || norm === 'ప్రాచీన జ్ఞానం & ఆధారాలు' || norm === 'प्राचीन ज्ञान और प्रमाण') {
           return { variant: 'ancient', title: label };
@@ -4530,6 +4530,22 @@
             .replace(/\[(?:source|cite|ref|reference|link|\d+)?$/i, '');
         }
         const linkTokens = [];
+        src = src.replace(/!\[([^\]\n]*)\]\(((?:https?:\/\/|\/uploads\/)[^\s)]+)\)/gi, (_, alt, url) => {
+          const idx = linkTokens.length;
+          const cleanAlt = String(alt || '').trim();
+          linkTokens.push(
+            `<figure class="my-2 overflow-hidden rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.03]"><img src="${esc(url)}" alt="${esc(cleanAlt || 'Spici AI Media')}" loading="lazy" class="max-h-72 w-full object-cover" />${cleanAlt ? `<figcaption class="px-3 py-1.5 text-[11px] text-slate-500 dark:text-slate-400">${esc(cleanAlt)}</figcaption>` : ''}</figure>`
+          );
+          return `\u0000SPICICITE${idx}\u0000`;
+        });
+        src = src.replace(/\[\[\s*MAP_PLACE\s*:([^|\]]+)\|([^|\]]*)\|([^\]]+)\]\]/gi, (_, name, addr, url) => {
+          const idx = linkTokens.length;
+          const safeUrl = /^https?:\/\//i.test(String(url || '').trim()) ? String(url).trim() : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(String(name || '').trim())}`;
+          linkTokens.push(
+            `<a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer" class="my-1.5 flex items-center justify-between gap-2.5 rounded-2xl border border-sky-200 bg-sky-50/80 px-3 py-2 text-xs text-slate-900 transition hover:bg-sky-100/80 dark:border-sky-400/25 dark:bg-sky-950/30 dark:text-slate-100"><span class="flex min-w-0 items-center gap-2"><span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sky-600 text-white text-xs">📍</span><span class="min-w-0"><span class="block truncate font-bold">${esc(String(name || '').trim())}</span>${String(addr || '').trim() ? `<span class="block truncate text-[11px] text-slate-600 dark:text-slate-300">${esc(String(addr || '').trim())}</span>` : ''}</span></span><span class="shrink-0 rounded-full bg-white px-2.5 py-1 text-[10px] font-bold text-sky-700 shadow-xs dark:bg-slate-800 dark:text-sky-300">Maps →</span></a>`
+          );
+          return `\u0000SPICICITE${idx}\u0000`;
+        });
         src = src.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => {
           const idx = linkTokens.length;
           linkTokens.push(renderInlineCiteIconHTML(url, label));
@@ -4553,12 +4569,12 @@
 
       function renderSpiciBodyLinesHTML(rawLines, { compactList = false, isStreaming = false } = {}) {
         const out = [];
-        let inList = false;
+        let listTag = '';
         let inCode = false;
         let codeLines = [];
 
         const closeList = () => {
-          if (inList) { out.push('</ul>'); inList = false; }
+          if (listTag) { out.push(`</${listTag}>`); listTag = ''; }
         };
         const closeCode = () => {
           if (inCode) {
@@ -4580,14 +4596,21 @@
             codeLines.push(rawLine);
             continue;
           }
-          const bulletMatch = trimmed.match(/^(?:[-*•]|\d+\.)\s+(.+)$/);
-          if (bulletMatch) {
-            if (!inList) {
-              out.push(`<ul class="${compactList ? 'spici-ref-list' : 'list-disc pl-4 space-y-1 my-1'}">`);
-              inList = true;
+          const ulMatch = trimmed.match(/^[-*•]\s+(.+)$/);
+          const olMatch = !ulMatch ? trimmed.match(/^\d+\.\s+(.+)$/) : null;
+          if (ulMatch || olMatch) {
+            const nextTag = olMatch ? 'ol' : 'ul';
+            if (listTag && listTag !== nextTag) closeList();
+            if (!listTag) {
+              const cls = compactList
+                ? 'spici-ref-list'
+                : (nextTag === 'ol' ? 'list-decimal pl-5 space-y-1 my-1' : 'list-disc pl-4 space-y-1 my-1');
+              out.push(`<${nextTag} class="${cls}">`);
+              listTag = nextTag;
             }
-            const refPill = compactList ? renderReferencePillHTML(bulletMatch[1]) : null;
-            out.push(`<li>${refPill || formatInlineMarkdownSafe(bulletMatch[1], { isStreaming })}</li>`);
+            const itemText = (ulMatch || olMatch)[1];
+            const refPill = compactList ? renderReferencePillHTML(itemText) : null;
+            out.push(`<li>${refPill || formatInlineMarkdownSafe(itemText, { isStreaming })}</li>`);
           } else {
             closeList();
             if (/^#{1,3}\s+(.+)$/.test(trimmed)) {
@@ -4619,6 +4642,25 @@
           .map((q) => q.replace(/\s+/g, ' ').trim())
           .filter(Boolean)
           .slice(0, 3);
+      }
+
+      function extractSpiciMcqFollowups(rawText) {
+        const src = String(rawText || '');
+        const match = src.match(/\[\[\s*MCQ_FOLLOWUPS\s*:([\s\S]*?)\]\]/i);
+        if (!match) return [];
+        try {
+          const arr = JSON.parse(String(match[1] || '').trim());
+          if (!Array.isArray(arr)) return [];
+          return arr
+            .filter((item) => item && typeof item.q === 'string' && Array.isArray(item.options) && item.options.length > 0)
+            .slice(0, 3)
+            .map((item) => ({
+              q: String(item.q).replace(/\s+/g, ' ').trim(),
+              options: item.options.map((o) => String(o).replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 4)
+            }));
+        } catch {
+          return [];
+        }
       }
 
       let spiciShareCardState = { botText: '', userQuestion: '', theme: 'dark' };
@@ -4746,7 +4788,9 @@
         const match = out.match(/^\s*\[\[\s*EVIDENCE\s*:\s*(SUPPORTED|PARTIAL|PHILOSOPHICAL|UNSUPPORTED)\s*\]\]\s*/i);
         out = out
           .replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi, '')
+          .replace(/\[\[\s*MCQ_FOLLOWUPS\s*:[\s\S]*?\]\]\s*/gi, '')
           .replace(/\[\[\s*FOLLOWUPS\s*:[\s\S]*?\]\]\s*/gi, '')
+          .replace(/\[\[\s*MAP_PLACE\s*:([^|\]]+)\|([^|\]]*)\|[^\]]+\]\]/gi, '$1 ($2)')
           .trim();
         if (match) {
           const meta = SPICI_EVIDENCE_META[String(match[1] || '').toUpperCase()];
@@ -4775,11 +4819,12 @@
         }
         raw = raw
           .replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi, '')
+          .replace(/\[\[\s*MCQ_FOLLOWUPS\s*:[\s\S]*?\]\]\s*/gi, '')
           .replace(/\[\[\s*FOLLOWUPS\s*:[\s\S]*?\]\]\s*/gi, '');
 
         if (isStreaming) {
-          // Hide an incomplete trailing [[FOLLOWUPS:...]] (or trailing '[[') until ']]' arrives
-          raw = raw.replace(/\s*(?:\[\[?\s*|\[\[\s*(?:F|FO|FOL|FOLL|FOLLO|FOLLOW|FOLLOWU|FOLLOWUP|FOLLOWUPS(?:\s*:[\s\S]*)?)?)$/i, '');
+          // Hide an incomplete trailing [[FOLLOWUPS:...]] / [[MCQ_FOLLOWUPS:...]] (or trailing '[[') until ']]' arrives
+          raw = raw.replace(/\s*(?:\[\[?\s*|\[\[\s*(?:F|FO|FOL|FOLL|FOLLO|FOLLOW|FOLLOWU|FOLLOWUP|FOLLOWUPS|M|MC|MCQ|MCQ_F|MCQ_FOLLOWUPS(?:\s*:[\s\S]*)?)?)$/i, '');
         }
 
         const lines = raw.split('\n');
@@ -6646,6 +6691,26 @@
                               ` : ''}
                             </div>
                             ${idx === msgs.length - 1 ? (() => {
+                              const mcqFollowups = extractSpiciMcqFollowups(m.text);
+                              if (mcqFollowups.length) {
+                                return `
+                                  <div class="mt-2.5 space-y-2">
+                                    ${mcqFollowups.map((item) => `
+                                      <div class="rounded-2xl border border-slate-200 bg-slate-50/90 p-2.5 dark:border-white/10 dark:bg-white/[0.03] space-y-1.5">
+                                        <p class="text-[11.5px] font-bold text-slate-800 dark:text-slate-100">${esc(item.q)}</p>
+                                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                          ${item.options.map((opt) => `
+                                            <button type="button" data-followup-chip="${esc(`${item.q} — ${opt}`)}" class="flex items-center justify-between gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-left text-[11px] font-medium text-slate-700 transition hover:border-sky-400 hover:bg-sky-50 hover:text-sky-900 dark:border-white/10 dark:bg-slate-900/60 dark:text-slate-200 dark:hover:border-sky-400/50">
+                                              <span class="truncate">${esc(opt)}</span>
+                                              <i data-lucide="arrow-up-right" class="h-3 w-3 shrink-0 opacity-60"></i>
+                                            </button>
+                                          `).join('')}
+                                        </div>
+                                      </div>
+                                    `).join('')}
+                                  </div>
+                                `;
+                              }
                               const followups = extractSpiciFollowups(m.text);
                               return followups.length ? `
                                 <div class="spici-followup-chips">

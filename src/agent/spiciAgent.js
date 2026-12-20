@@ -582,6 +582,10 @@ function formatStepLabel(toolName, args) {
       return `Community Search: "${shortQ}"`;
     case 'web_wikipedia_research':
       return `Live Research: "${shortQ}"`;
+    case 'live_web_search':
+      return `Live Search: "${shortQ}"`;
+    case 'google_maps_places':
+      return `Google Maps: "${shortQ}"`;
     case 'get_my_workspace':
       return 'Reading Your Workspace';
     case 'workspace_list_files':
@@ -956,7 +960,207 @@ function createAgentTools({ user, contextOut, activeBot = null, sessionId = '', 
     }
   );
 
-  const tools = [searchKnowledgeVault, searchSpiciCommunity, webWikipediaResearch, calculateMath, createDocument, generateImageTool];
+  const liveWebSearchTool = tool(
+    async ({ query, category = 'general' }) => {
+      const cleanQ = String(query || '').trim();
+      if (!cleanQ) return JSON.stringify({ results: [], note: 'Empty search query.' });
+      const results = [];
+      const tavilyKey = String(process.env.TAVILY_API_KEY || '').trim();
+      const serperKey = String(process.env.SERPER_API_KEY || '').trim();
+
+      // 1. Tavily Live Search (if configured)
+      if (tavilyKey) {
+        try {
+          const resp = await fetch('https://api.tavily.com/search', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              api_key: tavilyKey,
+              query: cleanQ,
+              search_depth: 'basic',
+              topic: category === 'news' || category === 'sports' ? 'news' : 'general',
+              max_results: 5
+            }),
+            signal: AbortSignal.timeout(7000)
+          });
+          if (resp.ok) {
+            const data = await resp.json();
+            for (const r of (data.results || []).slice(0, 5)) {
+              results.push({ title: r.title, snippet: String(r.content || '').slice(0, 320), url: r.url, source: 'Tavily Live' });
+            }
+          }
+        } catch {}
+      }
+
+      // 2. Serper Google Search (if configured and results still empty)
+      if (!results.length && serperKey) {
+        try {
+          const endpoint = category === 'news' || category === 'sports'
+            ? 'https://google.serper.dev/news'
+            : 'https://google.serper.dev/search';
+          const resp = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-API-KEY': serperKey },
+            body: JSON.stringify({ q: cleanQ, num: 5 }),
+            signal: AbortSignal.timeout(7000)
+          });
+          if (resp.ok) {
+            const data = await resp.json();
+            const items = data.news || data.organic || [];
+            for (const r of items.slice(0, 5)) {
+              results.push({ title: r.title, snippet: String(r.snippet || '').slice(0, 320), url: r.link, publishedAt: r.date || '', source: 'Google Live' });
+            }
+          }
+        } catch {}
+      }
+
+      // 3. Zero-key Real-Time Fallback: Google News RSS + DuckDuckGo Instant Answer
+      if (!results.length) {
+        try {
+          const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(cleanQ)}&hl=en-IN&gl=IN&ceid=IN:en`;
+          const rssResp = await fetch(rssUrl, { signal: AbortSignal.timeout(6500) });
+          if (rssResp.ok) {
+            const xml = await rssResp.text();
+            const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].slice(0, 5);
+            for (const it of items) {
+              const block = it[1] || '';
+              const title = (block.match(/<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/i)?.[1] || '').trim();
+              const link = (block.match(/<link>([\s\S]*?)<\/link>/i)?.[1] || '').trim();
+              const pubDate = (block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i)?.[1] || '').trim();
+              const sourceName = (block.match(/<source[^>]*>([\s\S]*?)<\/source>/i)?.[1] || 'Google News').trim();
+              if (title && link) {
+                results.push({ title, snippet: `${sourceName}${pubDate ? ` • ${pubDate}` : ''}`, url: link, publishedAt: pubDate, source: sourceName });
+              }
+            }
+          }
+        } catch {}
+      }
+      if (!results.length) {
+        try {
+          const ddgUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(cleanQ)}&format=json&no_html=1&skip_disambig=1`;
+          const ddgResp = await fetch(ddgUrl, { signal: AbortSignal.timeout(5500) });
+          if (ddgResp.ok) {
+            const ddg = await ddgResp.json();
+            if (ddg.AbstractText && ddg.AbstractURL) {
+              results.push({ title: ddg.Heading || cleanQ, snippet: String(ddg.AbstractText).slice(0, 320), url: ddg.AbstractURL, source: ddg.AbstractSource || 'DuckDuckGo' });
+            }
+            for (const rel of (ddg.RelatedTopics || []).slice(0, 4)) {
+              if (rel && rel.Text && rel.FirstURL) {
+                results.push({ title: rel.Text.split(' - ')[0].slice(0, 80), snippet: rel.Text.slice(0, 260), url: rel.FirstURL, source: 'DuckDuckGo' });
+              }
+            }
+          }
+        } catch {}
+      }
+
+      if (results.length) {
+        contextOut.actionsTaken.push({ type: 'live_web_search', label: `Live Search: ${cleanQ}` });
+        for (const r of results.slice(0, 3)) {
+          if (r.url) {
+            contextOut.sources.push(`${r.source}: ${r.title}`);
+            contextOut.citations.push({ title: r.title, sourceType: r.source || 'Live Web', url: r.url, snippet: r.snippet || '' });
+          }
+        }
+      }
+      return JSON.stringify({ query: cleanQ, fetchedAt: new Date().toISOString(), results });
+    },
+    {
+      name: 'live_web_search',
+      description: 'Fetch real-time web data, current news, live sports scores, recent events, or dynamic updates whenever the user asks about current/live information.',
+      schema: z.object({
+        query: z.string().describe('Concise live search query (e.g., "IPL 2026 live score", "latest AI news today")'),
+        category: z.enum(['general', 'news', 'sports']).optional().describe('Query category')
+      })
+    }
+  );
+
+  const googleMapsPlacesTool = tool(
+    async ({ query, locationHint = '' }) => {
+      const cleanQ = [String(query || '').trim(), String(locationHint || '').trim()].filter(Boolean).join(' ');
+      if (!cleanQ) return JSON.stringify({ places: [], note: 'Empty location query.' });
+      const places = [];
+      const mapsKey = String(process.env.GOOGLE_MAPS_API_KEY || '').trim();
+
+      if (mapsKey) {
+        try {
+          const url = `https://maps.googleapis.com/maps/api/place/textsearch/json?query=${encodeURIComponent(cleanQ)}&key=${encodeURIComponent(mapsKey)}`;
+          const resp = await fetch(url, { signal: AbortSignal.timeout(6500) });
+          if (resp.ok) {
+            const data = await resp.json();
+            for (const p of (data.results || []).slice(0, 4)) {
+              const lat = p.geometry?.location?.lat;
+              const lng = p.geometry?.location?.lng;
+              const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${p.name} ${p.formatted_address || ''}`.trim())}${p.place_id ? `&query_place_id=${encodeURIComponent(p.place_id)}` : ''}`;
+              places.push({
+                name: p.name,
+                address: p.formatted_address || '',
+                rating: p.rating || null,
+                lat,
+                lng,
+                mapsUrl,
+                placeTag: `[[MAP_PLACE: ${p.name} | ${p.formatted_address || locationHint || 'View on Map'} | ${mapsUrl}]]`
+              });
+            }
+          }
+        } catch {}
+      }
+
+      if (!places.length) {
+        try {
+          const nomUrl = `https://nominatim.openstreetmap.org/search?format=json&limit=4&q=${encodeURIComponent(cleanQ)}`;
+          const nomResp = await fetch(nomUrl, {
+            headers: { 'User-Agent': 'SpiciRnD/1.0 (https://spici.in)' },
+            signal: AbortSignal.timeout(6500)
+          });
+          if (nomResp.ok) {
+            const items = await nomResp.json();
+            for (const p of (Array.isArray(items) ? items : []).slice(0, 4)) {
+              const name = String(p.display_name || cleanQ).split(',')[0].trim();
+              const address = String(p.display_name || '').trim();
+              const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${p.lat},${p.lon}`)}`;
+              places.push({
+                name,
+                address,
+                rating: null,
+                lat: Number(p.lat),
+                lng: Number(p.lon),
+                mapsUrl,
+                placeTag: `[[MAP_PLACE: ${name} | ${address} | ${mapsUrl}]]`
+              });
+            }
+          }
+        } catch {}
+      }
+
+      if (!places.length) {
+        const fallbackUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cleanQ)}`;
+        places.push({
+          name: cleanQ,
+          address: locationHint || 'Google Maps Search',
+          rating: null,
+          mapsUrl: fallbackUrl,
+          placeTag: `[[MAP_PLACE: ${cleanQ} | ${locationHint || 'Open in Google Maps'} | ${fallbackUrl}]]`
+        });
+      }
+
+      contextOut.actionsTaken.push({ type: 'google_maps_places', label: `Google Maps: ${cleanQ}` });
+      for (const p of places.slice(0, 2)) {
+        contextOut.sources.push(`Google Maps: ${p.name}`);
+        contextOut.citations.push({ title: `${p.name} (Google Maps)`, sourceType: 'Google Maps', url: p.mapsUrl, snippet: p.address });
+      }
+      return JSON.stringify({ query: cleanQ, places });
+    },
+    {
+      name: 'google_maps_places',
+      description: 'Search places, temples, landmarks, institutes, cafes, or geographic locations and return clickable Google Maps links and structured [[MAP_PLACE: ...]] cards.',
+      schema: z.object({
+        query: z.string().describe('Place or location name (e.g., "Tirumala Venkateswara Temple", "meditation centers near Rishikesh")'),
+        locationHint: z.string().optional().describe('Optional city/region hint')
+      })
+    }
+  );
+
+  const tools = [searchKnowledgeVault, searchSpiciCommunity, webWikipediaResearch, liveWebSearchTool, googleMapsPlacesTool, calculateMath, createDocument, generateImageTool];
 
   if (userId) {
     const getMyWorkspace = tool(
@@ -1348,6 +1552,10 @@ STRICT RULES:
 - Never output thinking steps, internal reasoning, or empty filler ("Great question!", "Sure!", "Certainly!").
 - Strict Grounding & No Fabrication: Never fabricate verse numbers, shloka citations, DOIs, arXiv IDs, or URLs. Only cite genuine well-known texts or verified retrieved sources; omit References completely if none apply.
 - Inline Source Citations: Whenever a verified URL is present in retrieved/search/vault context, attach an inline markdown citation like [source](https://...) directly at the end of the specific sentence or claim it supports. If a classical text has no URL (e.g., *Ramayana, Bala Kanda*), keep it as plain text in **References** without a fake link.
+- ChatGPT-Style Structured Formatting & Emojis (Text Mode): Organize multi-point explanations using crisp bullet points (- ...) and numbered lists (1. ...). Start key subheadings and key takeaway sentences with a contextually relevant emoji (e.g., 🌿, 🔬, ⚖️, 💡, 📍, ⚡, 📚) across English, Telugu (తెలుగు), and Hindi (हिन्दी). Keep the main section headings (**Ancient Insight**, **Modern Science**, **Critical Validation**, **References**, **Key Breakdown**, etc.) exact.
+- Inline Media & Visuals: When you generate an image with generate_image or have a verified image URL from retrieved context, embed it inline using standard Markdown image syntax ![descriptive alt](url). Never invent image URLs.
+- Real-Time Data & Live Events: For dynamic queries (live sports scores, current news, recent events, today's updates), ALWAYS call live_web_search instead of guessing from static knowledge.
+- Google Maps & Locations: Whenever suggesting physical places, temples, landmarks, institutions, or cities/venues, call google_maps_places and output the structured [[MAP_PLACE: Place Name | Address or Region | https://www.google.com/maps/search/?api=1&query=...]] tag (or clickable Markdown map link) so the UI renders an interactive location card.
 - Never output a "Direct Answer" or "**Direct Answer**" heading label anywhere. Start directly with clean opening prose (preceded by "Namaste 🙏" only on the first turn / when appropriate).
 - Relevance Rule: Never force unrelated science (like genetics or biology) onto a historical timeline question, and never force ancient-text disclaimers onto unrelated queries (only address whether ancient texts proved modern technology if the user actually asks about that).
 - Voice Mode: 2-4 natural spoken sentences, plain text only, zero markdown, zero URLs/DOIs.
@@ -1374,13 +1582,17 @@ function buildAdaptiveModePromptBlock(adaptiveMode = 'GENERAL', { voiceMode = fa
   const followupsCoreRule = [
     '- FOLLOW-UP CHIPS TAG (MANDATORY — VERY LAST LINE): On the very last line of your response, append exactly ONE machine-readable tag with 2 to 3 crisp, high-value follow-up questions separated by `|`:',
     '  [[FOLLOWUPS: Question 1 | Question 2 | Question 3]]',
-    '  * Keep each question short (max 6-10 words), directly relevant to your answer, and in the exact same language/style as the user (English, Telugu, or Tenglish).',
-    '  * Suggest diverse angles: e.g., checking the exact original scripture/verse, exploring scientific counter-arguments or studies, or a practical/simpler explanation.'
+    '  * Keep each question short (max 6-10 words), directly relevant to your answer, and in the exact same language/style as the user (English, Telugu, Hindi, Tenglish, or Hinglish).',
+    '  * Suggest diverse angles: e.g., checking the exact original scripture/verse, exploring scientific counter-arguments or studies, or a practical/simpler explanation.',
+    '- INTERACTIVE MULTIPLE-CHOICE RECOMMENDATIONS (RECOMMENDED): Immediately before [[FOLLOWUPS:...]], you may append ONE structured JSON tag with 3 follow-up questions and 4 single-tap options (A, B, C, D) each in the user\'s exact language:',
+    '  [[MCQ_FOLLOWUPS: [{"q":"Question 1?","options":["A) ...","B) ...","C) ...","D) ..."]},{"q":"Question 2?","options":["A) ...","B) ...","C) ...","D) ..."]},{"q":"Question 3?","options":["A) ...","B) ...","C) ...","D) ..."]}]]]'
   ].join('\n');
   const followupsGeneralRule = [
     '- FOLLOW-UP CHIPS TAG (MANDATORY — VERY LAST LINE): On the very last line of your response, append exactly ONE machine-readable tag with 2 to 3 crisp, high-value follow-up questions separated by `|`:',
     '  [[FOLLOWUPS: Question 1 | Question 2 | Question 3]]',
-    '  * Keep each question short (max 6-10 words), directly relevant to your answer, and in the exact same language/style as the user.'
+    '  * Keep each question short (max 6-10 words), directly relevant to your answer, and in the exact same language/style as the user.',
+    '- INTERACTIVE MULTIPLE-CHOICE RECOMMENDATIONS (RECOMMENDED): Immediately before [[FOLLOWUPS:...]], you may append ONE structured JSON tag with 3 follow-up questions and 4 single-tap options (A, B, C, D) each in the user\'s exact language:',
+    '  [[MCQ_FOLLOWUPS: [{"q":"Question 1?","options":["A) ...","B) ...","C) ...","D) ..."]},{"q":"Question 2?","options":["A) ...","B) ...","C) ...","D) ..."]},{"q":"Question 3?","options":["A) ...","B) ...","C) ...","D) ..."]}]]]'
   ].join('\n');
 
   if (adaptiveMode === 'CASUAL') {
@@ -1519,6 +1731,7 @@ function postProcessCommentReply(text = '', { isBanter = false } = {}) {
   let out = String(text || '')
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
     .replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]/gi, '')
+    .replace(/\[\[\s*MCQ_FOLLOWUPS\s*:[\s\S]*?\]\]/gi, '')
     .replace(/\[\[\s*FOLLOWUPS\s*:[\s\S]*?\]\]/gi, '')
     .trim();
   if (!out) return '';
