@@ -3696,6 +3696,7 @@
 
       function renderDashboard() {
         const box = document.getElementById('dashboard-content');
+        if (!box) return;
         const me = getCurrentUser();
         const viewed = state.viewingProfileId ? getUserById(state.viewingProfileId) : null;
         if (state.viewingProfileId && !viewed) state.viewingProfileId = null;
@@ -3881,19 +3882,6 @@
                                 </span>
                               ` : ''}
                             </div>
-                            ${idx === msgs.length - 1 ? (() => {
-                              const followups = extractSpiciFollowups(m.text);
-                              return followups.length ? `
-                                <div class="spici-followup-chips">
-                                  ${followups.map((q) => `
-                                    <button type="button" data-followup-chip="${esc(q)}" class="spici-followup-chip">
-                                      <span>${esc(q)}</span>
-                                      <i data-lucide="arrow-up-right" class="h-3 w-3 shrink-0 opacity-70"></i>
-                                    </button>
-                                  `).join('')}
-                                </div>
-                              ` : '';
-                            })() : ''}
                           ` : ''}
                           <button type="button" data-open-profile-post="${esc(p.id)}" data-profile-uid="${esc(profileUser.id)}" data-profile-list="posts" class="flex flex-1 flex-col justify-between w-full text-left">
                             ${p.image

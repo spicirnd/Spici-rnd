@@ -2545,6 +2545,12 @@
   #mobile-header-avatar svg {
     pointer-events: none !important;
   }
+  #app-view-dashboard:not(.hidden) {
+    display: block !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    min-height: 100dvh;
+  }
 }
 
 /* Spici AI dark-mode contrast fixes */
