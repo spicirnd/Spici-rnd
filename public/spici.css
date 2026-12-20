@@ -1,4 +1,4 @@
-    :root {
+﻿    :root {
       --font-main: 'Inter', 'Noto Sans Devanagari', 'Noto Sans Telugu', sans-serif;
       --bg: #0B0D12;
       --surface: #13161F;
@@ -52,7 +52,7 @@
     * { box-sizing: border-box; }
     html {
       width: 100%;
-      min-height: 100vh;
+      min-height: 100dvh;
       min-height: 100dvh;
       scroll-behavior: smooth;
       overflow-x: hidden;
@@ -60,7 +60,7 @@
     }
     body {
       width: 100%;
-      min-height: 100vh;
+      min-height: 100dvh;
       min-height: 100dvh;
       font-family: var(--font-main);
       font-size: 16px;
@@ -1878,7 +1878,7 @@
     /* Root App Shell Viewport Filling */
     #app-shell {
       width: 100%;
-      min-height: 100vh;
+      min-height: 100dvh;
       min-height: 100dvh;
       box-sizing: border-box;
       overflow-x: hidden;
@@ -1981,7 +1981,7 @@
       .spici-fluid-shell {
         max-width: 100% !important;
         width: 100% !important;
-        height: 100vh;
+        height: 100dvh;
         height: 100dvh;
         overflow: hidden;
       }
@@ -2033,13 +2033,13 @@
       #app-view-messages,
       #app-view-messages .messages-shell {
         width: 100%;
-        height: 100vh;
+        height: 100dvh;
         height: 100dvh;
         min-height: 100dvh;
       }
       #app-view-bot .grok-shell {
         width: 100%;
-        height: 100vh;
+        height: 100dvh;
         height: 100dvh;
         min-height: 100dvh;
       }
@@ -2469,3 +2469,70 @@ html.dark #app-view-bot .text-slate-600,
 html.dark #app-view-bot .text-slate-500 { color: #94a3b8 !important; }
 html.dark .grok-sidebar button, html.dark .grok-sidebar span, html.dark .grok-sidebar a { color: #e2e8f0; }
 html.dark #bot-new-chat-btn, html.dark #bot-top-new-chat-btn { background-color: #1e293b !important; border-color: rgba(255,255,255,0.16) !important; color: #f8fafc !important; }
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+@media (max-width: 768px) {
+  html, body {
+    height: auto !important;
+    min-height: 100dvh;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  #app-view-messages,
+  #messages-view-content {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    overflow-x: hidden !important;
+    padding-bottom: 80px;
+  }
+
+  #messages-view-content > * {
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  #app-view-search {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow-y: visible !important;
+    overflow-x: hidden !important;
+    padding-bottom: 96px !important;
+    touch-action: pan-y !important;
+  }
+
+  #search-results-container,
+  #search-users-container,
+  .spici-search-grid {
+    height: auto !important;
+    max-height: none !important;
+    overflow-y: visible !important;
+    touch-action: pan-y !important;
+  }
+
+  #search-hashtags-strip {
+    touch-action: pan-x pan-y !important;
+  }
+
+  .grok-sidebar,
+  nav,
+  [role="navigation"] {
+    max-height: 100dvh;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+  }
+}
