@@ -2529,10 +2529,16 @@
   }
   #mobile-header-avatar {
     position: relative !important;
-    z-index: 50 !important;
+    z-index: 20 !important;
     pointer-events: auto !important;
     cursor: pointer !important;
     touch-action: manipulation !important;
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
+    flex: 0 0 40px !important;
+    padding: 4px !important;
   }
   #mobile-header-avatar img,
   #mobile-header-avatar span,

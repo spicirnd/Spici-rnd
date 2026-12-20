@@ -1181,7 +1181,10 @@
             if (matchedPost) {
               saveState();
               if (fromRealtime) {
-                if (state.appTab !== 'bot') renderWithFocusPreserved();
+                const ae = document.activeElement;
+                const aeTag = ae && ae.tagName ? ae.tagName.toUpperCase() : '';
+                const isEditing = aeTag === 'INPUT' || aeTag === 'TEXTAREA' || aeTag === 'SELECT' || Boolean(ae && ae.isContentEditable);
+                if (state.appTab !== 'bot' && !isEditing) renderWithFocusPreserved();
               } else {
                 renderAll();
               }
@@ -1257,7 +1260,10 @@
           }
           saveState();
           if (fromRealtime) {
-            if (state.appTab !== 'bot') renderWithFocusPreserved();
+            const ae = document.activeElement;
+            const aeTag = ae && ae.tagName ? ae.tagName.toUpperCase() : '';
+            const isEditing = aeTag === 'INPUT' || aeTag === 'TEXTAREA' || aeTag === 'SELECT' || Boolean(ae && ae.isContentEditable);
+            if (state.appTab !== 'bot' && !isEditing) renderWithFocusPreserved();
           } else {
             renderAll();
           }
@@ -11575,6 +11581,7 @@
         saveState();
         pushNavHistory();
         renderAll();
+        window.scrollTo(0, 0);
       });
       on('mobile-header-install-btn', 'click', () => {
         if (deferredInstallPrompt) triggerInstallApp();
@@ -13283,17 +13290,16 @@
         const viewportShrank = Boolean(vv && (window.innerHeight - vv.height > 120));
         const isKeyboardOpen = inpFocused || viewportShrank;
         document.body.classList.toggle('spici-bot-keyboard-open', isKeyboardOpen);
-        if (vv && isKeyboardOpen) {
-          botView.style.setProperty('top', `${Math.max(0, Math.round(vv.offsetTop))}px`, 'important');
-          botView.style.setProperty('height', `${Math.round(vv.height)}px`, 'important');
-          botView.style.setProperty('bottom', 'auto', 'important');
-          if (window.scrollY !== 0) {
-            window.scrollTo(0, 0);
-          }
+        if (vv && viewportShrank) {
+          const nextTop = `${Math.max(0, Math.round(vv.offsetTop))}px`;
+          const nextHeight = `${Math.round(vv.height)}px`;
+          if (botView.style.top !== nextTop) botView.style.setProperty('top', nextTop, 'important');
+          if (botView.style.height !== nextHeight) botView.style.setProperty('height', nextHeight, 'important');
+          if (botView.style.bottom !== 'auto') botView.style.setProperty('bottom', 'auto', 'important');
         } else {
-          botView.style.removeProperty('top');
-          botView.style.removeProperty('height');
-          botView.style.removeProperty('bottom');
+          if (botView.style.top) botView.style.removeProperty('top');
+          if (botView.style.height) botView.style.removeProperty('height');
+          if (botView.style.bottom) botView.style.removeProperty('bottom');
         }
       }
       if (typeof window !== 'undefined') {
@@ -13306,14 +13312,15 @@
         document.addEventListener('focusin', (e) => {
           if (e.target && e.target.id === 'bot-prompt-input') {
             syncAgentVisualViewport();
-            setTimeout(syncAgentVisualViewport, 60);
-            setTimeout(syncAgentVisualViewport, 250);
           }
         });
         document.addEventListener('focusout', (e) => {
           if (e.target && e.target.id === 'bot-prompt-input') {
-            setTimeout(syncAgentVisualViewport, 80);
-            setTimeout(syncAgentVisualViewport, 250);
+            setTimeout(() => {
+              if (!document.activeElement || document.activeElement.id !== 'bot-prompt-input') {
+                syncAgentVisualViewport();
+              }
+            }, 120);
           }
         });
       }
@@ -13323,9 +13330,14 @@
 
       const pollUpdates = () => {
         if (document.visibilityState !== 'visible' || isBotStreaming) return;
+        const ae = document.activeElement;
+        const aeTag = ae && ae.tagName ? ae.tagName.toUpperCase() : '';
+        if (aeTag === 'INPUT' || aeTag === 'TEXTAREA' || aeTag === 'SELECT' || (ae && ae.isContentEditable)) {
+          return;
+        }
         if (state.appTab === 'bot') {
           const inp = document.getElementById('bot-prompt-input');
-          if ((document.activeElement && document.activeElement.id === 'bot-prompt-input') || (inp && inp.value.trim().length > 0)) {
+          if (inp && inp.value.trim().length > 0) {
             return;
           }
         }
