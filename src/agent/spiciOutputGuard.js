@@ -105,17 +105,70 @@ const ANY_FOLLOWUPS_TAG_RE = /\[\[\s*FOLLOWUPS\s*:([\s\S]*?)\]\]\s*/gi;
 const ANY_MCQ_FOLLOWUPS_TAG_RE = /\[\[\s*MCQ_FOLLOWUPS\s*:([\s\S]*?)\]\]\s*/gi;
 const ANY_MAP_PLACE_TAG_RE = /\[\[\s*MAP_PLACE\s*:([\s\S]*?)\]\]/gi;
 
+/**
+ * Extracts and removes all `[[TAG_NAME: ...]]` blocks using balanced bracket counting
+ * so nested JSON arrays (`]` inside JSON + `]]` closing tag -> `]]]`) never leave a stray `]`.
+ */
+function extractBalancedTagBlocks(rawText, tagName) {
+  const src = String(rawText || '');
+  const prefixRe = new RegExp(`\\[\\[\\s*${tagName}\\s*:`, 'gi');
+  const payloads = [];
+  let cleaned = '';
+  let cursor = 0;
+  let match;
+  while ((match = prefixRe.exec(src)) !== null) {
+    cleaned += src.slice(cursor, match.index);
+    let i = match.index + 2; // after opening [[
+    let depth = 2;
+    let inStr = false;
+    let escaped = false;
+    while (i < src.length && depth > 0) {
+      const ch = src[i];
+      if (inStr) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === '\\') {
+          escaped = true;
+        } else if (ch === '"') {
+          inStr = false;
+        }
+      } else {
+        if (ch === '"') {
+          inStr = true;
+        } else if (ch === '[') {
+          depth++;
+        } else if (ch === ']') {
+          depth--;
+        }
+      }
+      i++;
+    }
+    if (depth === 0) {
+      const inner = src.slice(match.index + match[0].length, i - 2).trim();
+      payloads.push(inner);
+      while (i < src.length && /[ \t\r\n]/.test(src[i]) && src[i] === ' ') i++;
+      cursor = i;
+      prefixRe.lastIndex = i;
+    } else {
+      cleaned += src.slice(match.index, match.index + match[0].length);
+      cursor = match.index + match[0].length;
+    }
+  }
+  cleaned += src.slice(cursor);
+  return { payloads, cleaned: cleaned.replace(/\n{3,}/g, '\n\n').trim() };
+}
+
 function normalizeMcqFollowupTags(rawText, { stripAll = false } = {}) {
   const src = String(rawText || '');
   if (!src) return '';
+  const { payloads, cleaned } = extractBalancedTagBlocks(src, 'MCQ_FOLLOWUPS');
   if (stripAll) {
-    return src.replace(ANY_MCQ_FOLLOWUPS_TAG_RE, '').replace(/\n{3,}/g, '\n\n').trim();
+    return cleaned;
   }
   let parsedItems = [];
-  const matches = [...src.matchAll(ANY_MCQ_FOLLOWUPS_TAG_RE)];
-  for (const m of matches) {
+  for (const rawJson of payloads) {
     try {
-      const arr = JSON.parse(String(m[1] || '').trim());
+      const arr = JSON.parse(rawJson);
       if (Array.isArray(arr)) {
         const valid = arr
           .filter((item) => item && typeof item.q === 'string' && Array.isArray(item.options) && item.options.length > 0)
@@ -131,10 +184,17 @@ function normalizeMcqFollowupTags(rawText, { stripAll = false } = {}) {
       }
     } catch {}
   }
-  const cleaned = src.replace(ANY_MCQ_FOLLOWUPS_TAG_RE, '').replace(/\n{3,}/g, '\n\n').trim();
   if (!parsedItems.length) return cleaned;
   const tag = `[[MCQ_FOLLOWUPS: ${JSON.stringify(parsedItems)}]]`;
   return cleaned ? `${cleaned}\n\n${tag}` : tag;
+}
+
+function stripRichUiTagsForVoice(rawText) {
+  let out = String(rawText || '');
+  for (const tag of ['MCQ_FOLLOWUPS', 'PLANNER_WIDGET', 'MEDIA_LIST', 'MAP_CAROUSEL']) {
+    out = extractBalancedTagBlocks(out, tag).cleaned;
+  }
+  return out;
 }
 
 function normalizeEvidenceTags(rawText, { stripAll = false } = {}) {
@@ -213,9 +273,10 @@ function inspectAndSanitizeSpiciOutput(rawText, { isVoice = false, expectedLang 
     }
   }
 
-  // 3. Strip any accidental "Direct Answer" heading labels and empty filler lines
+  // 3. Strip any accidental "Direct Answer" heading labels, raw tool tags, and empty filler lines
   text = text
     .replace(/(?:^|\n)\s*(?:#{1,6}\s*)?(?:\*\*)?Direct Answer(?:\*\*)?\s*:?\s*/gi, '\n')
+    .replace(/\[\[\s*(?:google_maps_places|live_web_search)\s*:[\s\S]*?\]\]/gi, '')
     .replace(/[^\n.]*No matching ancient verses[^\n.]*\.?/gi, '')
     .replace(/[^\n.]*No live scientific papers[^\n.]*\.?/gi, '')
     .replace(/[^\n.]*No specific references[^\n.]*\.?/gi, '')
@@ -253,9 +314,8 @@ function inspectAndSanitizeSpiciOutput(rawText, { isVoice = false, expectedLang 
 
   // 6. Voice-mode strict formatting cleanup
   if (isVoice && text) {
-    text = text
+    text = stripRichUiTagsForVoice(text)
       .replace(/\[\[\s*EVIDENCE\s*:[^\]]*\]\]\s*/gi, '')
-      .replace(/\[\[\s*MCQ_FOLLOWUPS\s*:[\s\S]*?\]\]\s*/gi, '')
       .replace(/\[\[\s*FOLLOWUPS\s*:[\s\S]*?\]\]\s*/gi, '')
       .replace(/\[\[\s*MAP_PLACE\s*:([^|\]]+)\|([^|\]]*)\|[^\]]+\]\]/gi, '$1 ($2)')
       .replace(/\[(?:source|cite|ref|reference|link|\d+)\]\([^)]+\)/gi, '')
