@@ -1,5 +1,7 @@
 const express = require('express');
 const router = express.Router();
+const db = require('../db/db');
+const plansCfg = require('../config/plans');
 const spiciAgent = require('../agent/spiciAgent');
 const {
   getFreeLlmConfig,
@@ -152,6 +154,17 @@ router.post('/chat', async (req, res) => {
           .slice(-16)
       : [];
     const isFollowUpTurn = mappedHistory.length > 0;
+    let entitlements = null;
+    if (req.session && req.session.userUuid) {
+      const user = await db.findByUuid(req.session.userUuid);
+      if (user && user.is_active) {
+        const activeAddOns = typeof db.getActiveUserAddOns === 'function'
+          ? await db.getActiveUserAddOns(user.uuid)
+          : [];
+        entitlements = plansCfg.getEffectiveEntitlements(user, activeAddOns);
+      }
+    }
+    const agentBadge = entitlements ? entitlements.agentBadge : null;
 
     const wantsStream = req.query.stream === '1' || Boolean(req.headers.accept && req.headers.accept.includes('text/event-stream'));
     if (wantsStream) {
@@ -176,6 +189,7 @@ router.post('/chat', async (req, res) => {
       });
       const agentRes = await spiciAgent.runSpiciAgent({
         user: null,
+        entitlements,
         sessionId: activeSessionId,
         message: userText,
         history: mappedHistory,
@@ -192,6 +206,7 @@ router.post('/chat', async (req, res) => {
         reply,
         spokenSummary: reply,
         detectedLang,
+        agentBadge,
         sessionId: activeSessionId,
         sources: agentRes.sources || [],
         steps: agentRes.steps || []
@@ -201,6 +216,7 @@ router.post('/chat', async (req, res) => {
 
     const agentRes = await spiciAgent.runSpiciAgent({
       user: null,
+      entitlements,
       sessionId: activeSessionId,
       message: userText,
       history: mappedHistory,
@@ -220,6 +236,7 @@ router.post('/chat', async (req, res) => {
       reply,
       spokenSummary: reply,
       detectedLang,
+      agentBadge,
       sessionId: activeSessionId,
       sources: agentRes.sources || [],
       steps: agentRes.steps || []

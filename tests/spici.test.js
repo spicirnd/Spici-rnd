@@ -500,12 +500,12 @@ test('7. Billing flow: BharatPe order, 12-digit UTR uniqueness, admin approval, 
 
   const plansRes = await api('/api/billing/plans');
   assert.equal(plansRes.status, 200);
-  assert.equal(plansRes.json.plans.length, 5);
+  assert.equal(plansRes.json.plans.length, 4);
   assert.ok(plansRes.json.merchant.upiId);
 
   const ord1 = await api('/api/billing/orders', { method: 'POST', cookie: cookieA, body: { planId: 'starter' } });
   assert.equal(ord1.status, 201);
-  assert.equal(ord1.json.order.amount_inr, 49);
+  assert.equal(ord1.json.order.amount_inr, 99);
   assert.match(ord1.json.upiIntentUrl, /^upi:\/\/pay\?/);
 
   const badUtr = await api('/api/billing/submit-utr', {
@@ -548,7 +548,7 @@ test('7. Billing flow: BharatPe order, 12-digit UTR uniqueness, admin approval, 
   assert.equal(verifyRes.json.order.status, 'verified');
 
   const billingMe = await api('/api/billing/me', { cookie: cookieA });
-  assert.equal(billingMe.json.subscription.planId, 'starter');
+  assert.equal(billingMe.json.subscription.planId, 'plus');
 
   // Timing-safe HMAC-SHA256 webhook signature verification helper check
   const secret = 'webhook_test_secret';

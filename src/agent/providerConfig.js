@@ -60,7 +60,51 @@ function estimateTokens(text = '') {
   return s ? Math.max(1, Math.ceil(s.length / 4)) : 0;
 }
 
-async function fetchWithTimeoutRetry(url, options = {}, timeoutMs = 15000, retries = MAX_RETRIES) {
+function parseRetryAfterMs(resp, fallbackMs = 500) {
+  try {
+    const raw = resp && resp.headers && typeof resp.headers.get === 'function'
+      ? resp.headers.get('retry-after')
+      : null;
+    if (!raw) return fallbackMs;
+    const sec = Number(raw);
+    if (Number.isFinite(sec) && sec >= 0) {
+      return Math.min(30000, Math.max(100, Math.round(sec * 1000)));
+    }
+    const dt = Date.parse(raw);
+    if (Number.isFinite(dt)) {
+      return Math.min(30000, Math.max(100, dt - Date.now()));
+    }
+  } catch {}
+  return fallbackMs;
+}
+
+function detectRateLimitType(headers, bodyText = '') {
+  const txt = String(bodyText || '').toLowerCase();
+  if (/tokens?\s*per\s*min|\btpm\b/i.test(txt)) return 'TPM';
+  if (/requests?\s*per\s*day|\brpd\b/i.test(txt)) return 'RPD';
+  if (/requests?\s*per\s*min|\brpm\b/i.test(txt)) return 'RPM';
+  try {
+    if (headers && typeof headers.get === 'function') {
+      if (headers.get('x-ratelimit-remaining-tokens') === '0') return 'TPM';
+      if (headers.get('x-ratelimit-remaining-requests') === '0') return 'RPM';
+    }
+  } catch {}
+  return 'RATE_LIMIT';
+}
+
+function logRateLimitDiagnostic({ provider = 'unknown', lane = 'default', model = 'unknown', limitType = 'RATE_LIMIT', retryAfterMs = 0 }) {
+  console.warn('[LLM:RateLimit]', JSON.stringify({
+    provider: String(provider),
+    lane: String(lane),
+    model: String(model),
+    limitType: String(limitType),
+    retryAfterMs: Number(retryAfterMs || 0)
+  }));
+}
+
+async function fetchWithTimeoutRetry(url, options = {}, timeoutMs = 15000, retries = MAX_RETRIES, routeOpts = {}) {
+  const backoffBaseMs = Math.max(100, Number(routeOpts.backoffBaseMs || 400));
+  const respectRetryAfter = routeOpts.respectRetryAfter !== false;
   let lastErr = null;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
@@ -68,15 +112,29 @@ async function fetchWithTimeoutRetry(url, options = {}, timeoutMs = 15000, retri
         ...options,
         signal: AbortSignal.timeout(timeoutMs)
       });
-      if ((resp.status === 429 || resp.status >= 500) && attempt < retries) {
-        await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+      if (resp.status === 429) {
+        const expDelay = backoffBaseMs * Math.pow(2, attempt);
+        const waitMs = respectRetryAfter ? parseRetryAfterMs(resp, expDelay) : expDelay;
+        logRateLimitDiagnostic({
+          provider: routeOpts.provider || 'unknown',
+          lane: routeOpts.lane || 'default',
+          model: routeOpts.model || 'unknown',
+          limitType: detectRateLimitType(resp.headers),
+          retryAfterMs: waitMs
+        });
+        if (attempt < retries) {
+          await new Promise((r) => setTimeout(r, waitMs));
+          continue;
+        }
+      } else if (resp.status >= 500 && attempt < retries) {
+        await new Promise((r) => setTimeout(r, backoffBaseMs * Math.pow(2, attempt)));
         continue;
       }
       return resp;
     } catch (err) {
       lastErr = err;
       if (attempt < retries) {
-        await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+        await new Promise((r) => setTimeout(r, backoffBaseMs * Math.pow(2, attempt)));
       }
     }
   }
@@ -139,6 +197,9 @@ module.exports = {
   cleanEnvKey,
   getProviderConfig,
   estimateTokens,
+  parseRetryAfterMs,
+  detectRateLimitType,
+  logRateLimitDiagnostic,
   fetchWithTimeoutRetry,
   trackUsage
 };

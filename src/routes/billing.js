@@ -17,6 +17,11 @@ async function requireAuth(req, res, next) {
       return res.status(401).json({ success: false, error: 'Session expired. Please sign in again.' });
     }
     req.currentUser = user;
+    req.freshUser = user;
+    req.activeAddOns = typeof db.getActiveUserAddOns === 'function'
+      ? await db.getActiveUserAddOns(user.uuid)
+      : [];
+    req.entitlements = plansCfg.getEffectiveEntitlements(user, req.activeAddOns);
     return next();
   } catch (err) {
     console.error('Billing auth error:', err.message);
@@ -28,9 +33,7 @@ async function requireAuth(req, res, next) {
 router.get('/plans', (req, res) => {
   return res.json({
     success: true,
-    plans: plansCfg.listPublicPlans(),
-    merchant: plansCfg.getMerchantConfig(),
-    refundPolicy: plansCfg.REFUND_POLICY
+    ...plansCfg.getPublicPlansPayload()
   });
 });
 
@@ -38,13 +41,17 @@ router.get('/plans', (req, res) => {
 router.get('/me', requireAuth, async (req, res) => {
   try {
     const uid = req.currentUser.uuid;
-    const [subscription, usage, orders] = await Promise.all([
+    const [subscription, usage, orders, bucketUsage] = await Promise.all([
       db.getOrCreateUserSubscription(uid),
       db.getUsageCounter(uid),
-      db.getBillingOrdersForUser(uid)
+      db.getBillingOrdersForUser(uid),
+      typeof db.getBucketUsage === 'function' ? db.getBucketUsage(uid) : Promise.resolve(null)
     ]);
     return res.json({
       success: true,
+      entitlements: req.entitlements,
+      activeAddOns: req.activeAddOns,
+      bucketUsage,
       subscription,
       usage,
       orders,
@@ -59,27 +66,81 @@ router.get('/me', requireAuth, async (req, res) => {
 
 // ── POST /api/billing/orders ────────────────────────────────────────────────
 const createOrderSchema = z.object({
-  planId: z.string().trim().min(1).max(32),
+  planId: z.string().trim().min(1).max(32).optional(),
+  packId: z.string().trim().min(1).max(32).optional(),
+  seats: z.number().int().min(1).max(500).optional().default(1),
   billingCycle: z.enum(['monthly', 'annual']).optional().default('monthly')
 });
 
 router.post('/orders', requireAuth, async (req, res) => {
   try {
     const parsed = createOrderSchema.safeParse(req.body || {});
-    if (!parsed.success) {
-      return res.status(400).json({ success: false, error: 'Valid planId is required.' });
+    if (!parsed.success || (!parsed.data.planId && !parsed.data.packId)) {
+      return res.status(400).json({ success: false, error: 'Valid planId or packId is required.' });
     }
-    const plan = plansCfg.getPlanById(parsed.data.planId);
-    if (!plan || plan.id !== parsed.data.planId.toLowerCase()) {
+
+    const { planId, packId, seats, billingCycle } = parsed.data;
+    if (packId) {
+      const pack = plansCfg.config.addOnPacks[packId];
+      if (!pack) {
+        return res.status(400).json({ success: false, error: 'Selected booster pack not found.' });
+      }
+      const currentPlan = req.entitlements?.plan || 'free';
+      if (!req.entitlements?.isUnlimited && !pack.eligiblePlans.includes(currentPlan)) {
+        return res.status(403).json({
+          success: false,
+          error: 'PLAN_UPGRADE_REQUIRED',
+          message: 'Booster packs require an active Plus, Pro, or Business plan.'
+        });
+      }
+      const orderId = `SPICI${Date.now()}${Math.floor(100 + Math.random() * 900)}`;
+      const upiIntentUrl = plansCfg.buildUpiIntentUrl({
+        amountInr: pack.priceInr,
+        orderId,
+        note: `Spici ${pack.name}`
+      });
+      const order = await db.createBillingOrder({
+        id: orderId,
+        userId: req.currentUser.uuid,
+        planId: currentPlan,
+        packId: pack.id,
+        seats: 1,
+        billingCycle: 'monthly',
+        amountInr: pack.priceInr,
+        durationDays: pack.validDays || 90,
+        upiIntentUrl
+      });
+      return res.status(201).json({
+        success: true,
+        order,
+        pack,
+        merchant: plansCfg.getMerchantConfig(),
+        upiIntentUrl
+      });
+    }
+
+    const normalizedPlanId = plansCfg.normalizePlanId(planId);
+    const plan = plansCfg.getPlanById(normalizedPlanId);
+    if (!plan || plan.id !== normalizedPlanId) {
       return res.status(400).json({ success: false, error: 'Selected plan not found.' });
     }
-    if (plan.priceInr <= 0) {
+    if (Number(plan.priceInr || 0) <= 0) {
       return res.status(400).json({ success: false, error: 'Free plan does not require payment.' });
     }
 
+    const effectiveSeats = plan.id === 'business' ? Math.max(plan.minSeats || 3, Number(seats || 3)) : 1;
+    const amountInr = plansCfg.getExpectedPaymentAmountInr({
+      planId: plan.id,
+      seats: effectiveSeats,
+      billingCycle
+    });
+    const durationDays = billingCycle === 'annual' && plan.annualPricePerSeatInr
+      ? (plansCfg.config.billing?.annualCycleDays || 365)
+      : (plansCfg.config.billing?.cycleDays || 30);
+
     const orderId = `SPICI${Date.now()}${Math.floor(100 + Math.random() * 900)}`;
     const upiIntentUrl = plansCfg.buildUpiIntentUrl({
-      amountInr: plan.priceInr,
+      amountInr,
       orderId,
       note: `Spici ${plan.name} Plan`
     });
@@ -87,8 +148,11 @@ router.post('/orders', requireAuth, async (req, res) => {
       id: orderId,
       userId: req.currentUser.uuid,
       planId: plan.id,
-      amountInr: plan.priceInr,
-      durationDays: plan.durationDays,
+      packId: null,
+      seats: effectiveSeats,
+      billingCycle,
+      amountInr,
+      durationDays,
       upiIntentUrl
     });
 

@@ -7,6 +7,7 @@ const db = require('../db/db');
 const realtime = require('../services/realtime');
 const mailer = require('../services/mailer');
 const security = require('../config/security');
+const plansCfg = require('../config/plans');
 
 const router = express.Router();
 
@@ -423,6 +424,9 @@ router.post('/register/verify-otp', rateLimitAuth('verify_otp', 15, 15 * 60 * 10
     });
 
     await db.deletePendingOtp(rawEmail);
+    if (typeof db.seedOwnerPlan === 'function') {
+      await db.seedOwnerPlan();
+    }
 
     const user = await db.findByUuid(uuid);
     await db.updateLastLogin(user.id);
@@ -797,9 +801,14 @@ router.get('/me', async (req, res) => {
       req.session.userUuid = null;
       return res.json({ success: false, user: null });
     }
+    const activeAddOns = typeof db.getActiveUserAddOns === 'function'
+      ? await db.getActiveUserAddOns(user.uuid)
+      : [];
+    const entitlements = plansCfg.getEffectiveEntitlements(user, activeAddOns);
     return res.json({
       success: true,
       user: db.formatUserForClient(user, true),
+      entitlements,
       deviceToken: createDeviceToken(user)
     });
   } catch (err) {

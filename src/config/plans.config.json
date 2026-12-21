@@ -1,0 +1,297 @@
+{
+  "version": "2026-12-21",
+  "currency": "INR",
+  "billing": {
+    "mode": "prepaid_upi",
+    "provider": "bharatpe_qr_utr",
+    "cycleDays": 30,
+    "annualCycleDays": 365,
+    "autoRenew": false,
+    "useLaunchPricing": true
+  },
+  "ownerOverride": {
+    "emails": ["spicirnd@gmail.com"],
+    "plan": "business",
+    "role": "owner",
+    "isUnlimited": true,
+    "isVerifiedOrg": true,
+    "expiresAt": null,
+    "badgeLabel": "Verified Org · Unlimited",
+    "agentBadgeLabel": "Verified Org · Unlimited",
+    "routingLane": "owner_unlimited"
+  },
+  "planOrder": ["free", "plus", "pro", "business"],
+  "plans": {
+    "free": {
+      "id": "free",
+      "name": "Free",
+      "priceInr": 0,
+      "launchPriceInr": null,
+      "annualPricePerSeatInr": null,
+      "highlightTag": "",
+      "description": "Explore Spirituality & Science every day",
+      "routingLane": "fastest",
+      "fallbackLaneAfterCap": "fastest",
+      "allowFallbackChatAfterCap": true,
+      "feedArchiveDays": 1,
+      "memoryRetentionDays": 0,
+      "minSeats": 1,
+      "features": [
+        "standardChats",
+        "liveFeedToday",
+        "spiciCommentReplies",
+        "basicVoiceMode",
+        "dualAnalysisPreview"
+      ],
+      "limits": {
+        "chatsPer5Hours": 10,
+        "chatsPerDay": 25,
+        "dualAnalysisPerDay": 2,
+        "voiceMinutesPerDay": 5,
+        "imagesPerMonth": 0,
+        "spiciCommentRepliesPerDay": 5,
+        "maxContextTokens": 4096,
+        "teamSeats": 1
+      },
+      "badge": {
+        "show": false,
+        "label": ""
+      }
+    },
+    "plus": {
+      "id": "plus",
+      "name": "Plus",
+      "priceInr": 149,
+      "launchPriceInr": 99,
+      "annualPricePerSeatInr": null,
+      "highlightTag": "POPULAR",
+      "description": "More access to Spici AI, Dual-Analysis & Multilingual Voice",
+      "routingLane": "balanced",
+      "fallbackLaneAfterCap": "fastest",
+      "allowFallbackChatAfterCap": true,
+      "feedArchiveDays": 30,
+      "memoryRetentionDays": 30,
+      "minSeats": 1,
+      "features": [
+        "dualAnalysisFull",
+        "multilingualVoiceMode",
+        "imageGeneration",
+        "feedArchive30Days",
+        "feedBookmarks",
+        "savedPreferences",
+        "plusTag"
+      ],
+      "limits": {
+        "chatsPer5Hours": 50,
+        "chatsPerDay": 150,
+        "dualAnalysisPerDay": 25,
+        "voiceMinutesPerDay": 15,
+        "imagesPerMonth": 15,
+        "spiciCommentRepliesPerDay": 20,
+        "maxContextTokens": 12288,
+        "teamSeats": 1
+      },
+      "badge": {
+        "show": true,
+        "label": "Plus"
+      }
+    },
+    "pro": {
+      "id": "pro",
+      "name": "Pro",
+      "priceInr": 299,
+      "launchPriceInr": null,
+      "annualPricePerSeatInr": null,
+      "highlightTag": "",
+      "description": "Maximum intelligence, full archive, PDF export & priority access",
+      "routingLane": "smartest_priority",
+      "fallbackLaneAfterCap": "balanced",
+      "allowFallbackChatAfterCap": true,
+      "feedArchiveDays": null,
+      "memoryRetentionDays": 365,
+      "minSeats": 1,
+      "features": [
+        "dualAnalysisExportPdf",
+        "feedArchiveFull",
+        "savedReports",
+        "deepMemory",
+        "projectThreads",
+        "citationReplies",
+        "priorityQueue",
+        "earlyAccess",
+        "proBadge"
+      ],
+      "limits": {
+        "chatsPer5Hours": 120,
+        "chatsPerDay": 400,
+        "dualAnalysisPerDay": 80,
+        "voiceMinutesPerDay": 45,
+        "imagesPerMonth": 60,
+        "spiciCommentRepliesPerDay": 50,
+        "maxContextTokens": 32768,
+        "teamSeats": 1
+      },
+      "badge": {
+        "show": true,
+        "label": "Pro"
+      }
+    },
+    "business": {
+      "id": "business",
+      "name": "Business",
+      "priceInr": 499,
+      "launchPriceInr": null,
+      "annualPricePerSeatInr": 399,
+      "highlightTag": "",
+      "description": "For teams, colleges & research groups (min 3 seats)",
+      "routingLane": "business_reserved",
+      "fallbackLaneAfterCap": "smartest_priority",
+      "allowFallbackChatAfterCap": true,
+      "feedArchiveDays": null,
+      "memoryRetentionDays": null,
+      "minSeats": 3,
+      "features": [
+        "pinnedQaAndOrgWall",
+        "sharedTeamContext",
+        "verifiedOrgBadge",
+        "orgTaggedReplies",
+        "prioritySupport",
+        "customOnboarding",
+        "centralSeatBilling"
+      ],
+      "limits": {
+        "chatsPer5Hours": 300,
+        "chatsPerDay": 1000,
+        "dualAnalysisPerDay": 250,
+        "voiceMinutesPerDay": 60,
+        "imagesPerMonth": 120,
+        "spiciCommentRepliesPerDay": 150,
+        "maxContextTokens": 65536,
+        "teamSeats": 3
+      },
+      "badge": {
+        "show": true,
+        "verifiedOrg": true,
+        "label": "Verified Org"
+      }
+    }
+  },
+  "routingLanes": {
+    "fastest": {
+      "priority": 1,
+      "maxRetries": 2,
+      "backoffBaseMs": 500,
+      "respectRetryAfter": true,
+      "zeroDataRetentionRequired": false,
+      "candidates": [
+        { "provider": "freellmapi", "model": "gemini-3.5-flash-lite", "tier": "lite" },
+        { "provider": "freellmapi", "model": "gemini-2.5-flash-lite", "tier": "lite" },
+        { "provider": "freellmapi", "model": "gemma-3-27b-it", "tier": "lite" },
+        { "provider": "groq", "model": "openai/gpt-oss-20b" },
+        { "provider": "groq", "model": "llama-3.1-8b-instant" },
+        { "provider": "openrouter", "model": "openrouter/auto:free" },
+        { "provider": "ollama", "model": "llama3.2:3b", "isLocalPrivate": true }
+      ]
+    },
+    "balanced": {
+      "priority": 2,
+      "maxRetries": 3,
+      "backoffBaseMs": 400,
+      "respectRetryAfter": true,
+      "zeroDataRetentionRequired": false,
+      "candidates": [
+        { "provider": "freellmapi", "model": "gemini-2.5-flash", "tier": "flash" },
+        { "provider": "freellmapi", "model": "gemini-3.8-flash", "tier": "flash" },
+        { "provider": "freellmapi", "model": "gemini-3.5-flash-lite", "tier": "flash" },
+        { "provider": "groq", "model": "qwen/qwen3.8-27b" },
+        { "provider": "groq", "model": "openai/gpt-oss-20b" },
+        { "provider": "groq", "model": "llama-3.3-70b-versatile" },
+        { "provider": "openrouter", "model": "openrouter/auto" },
+        { "provider": "openrouter", "model": "google/gemini-2.0-flash-001" },
+        { "provider": "ollama", "model": "qwen2.5:7b", "isLocalPrivate": true }
+      ]
+    },
+    "smartest_priority": {
+      "priority": 3,
+      "maxRetries": 4,
+      "backoffBaseMs": 300,
+      "respectRetryAfter": true,
+      "zeroDataRetentionRequired": false,
+      "candidates": [
+        { "provider": "freellmapi", "model": "gemini-3.8-flash", "tier": "pro" },
+        { "provider": "freellmapi", "model": "gemini-2.5-pro", "tier": "pro" },
+        { "provider": "freellmapi", "model": "gemini-2.5-flash", "tier": "pro" },
+        { "provider": "groq", "model": "openai/gpt-oss-120b" },
+        { "provider": "groq", "model": "qwen/qwen3.8-27b" },
+        { "provider": "groq", "model": "llama-3.3-70b-versatile" },
+        { "provider": "openai", "model": "gpt-4o-mini", "enabledByEnv": "ENABLE_PAID_RESERVE" },
+        { "provider": "openrouter", "model": "openrouter/auto" },
+        { "provider": "ollama", "model": "qwen2.5:14b", "isLocalPrivate": true }
+      ]
+    },
+    "business_reserved": {
+      "priority": 4,
+      "maxRetries": 4,
+      "backoffBaseMs": 250,
+      "respectRetryAfter": true,
+      "zeroDataRetentionRequired": true,
+      "candidates": [
+        { "provider": "openai", "model": "gpt-4o-mini", "enabledByEnv": "ENABLE_BUSINESS_ZDR_API", "zdr": true },
+        { "provider": "gemini_paid", "model": "gemini-2.5-pro", "enabledByEnv": "ENABLE_GEMINI_PAID_TIER", "zdr": true },
+        { "provider": "ollama", "model": "qwen2.5:14b", "isLocalPrivate": true, "zdr": true },
+        { "provider": "ollama", "model": "llama3.1:8b", "isLocalPrivate": true, "zdr": true },
+        { "provider": "groq", "model": "openai/gpt-oss-120b", "allowOnlyWhenOrgConsents": true }
+      ]
+    },
+    "owner_unlimited": {
+      "priority": 5,
+      "maxRetries": 5,
+      "backoffBaseMs": 200,
+      "respectRetryAfter": true,
+      "zeroDataRetentionRequired": false,
+      "candidates": [
+        { "provider": "freellmapi", "model": "gemini-3.8-flash", "tier": "pro" },
+        { "provider": "freellmapi", "model": "gemini-2.5-pro", "tier": "pro" },
+        { "provider": "openai", "model": "gpt-4o-mini", "enabledByEnv": "ENABLE_PAID_RESERVE" },
+        { "provider": "groq", "model": "openai/gpt-oss-120b" },
+        { "provider": "groq", "model": "llama-3.3-70b-versatile" },
+        { "provider": "openrouter", "model": "openrouter/auto" },
+        { "provider": "ollama", "model": "qwen2.5:14b", "isLocalPrivate": true }
+      ]
+    }
+  },
+  "mediaRouting": {
+    "voiceStt": {
+      "free": ["en"],
+      "plus": ["en", "te", "hi", "ta", "kn", "ml"],
+      "pro": ["en", "te", "hi", "ta", "kn", "ml", "mr", "bn"],
+      "business": ["en", "te", "hi", "ta", "kn", "ml", "mr", "bn"]
+    },
+    "imageGeneration": {
+      "allowFreeTier": false,
+      "providers": ["gemini_paid", "self_hosted"]
+    }
+  },
+  "addOnPacks": {
+    "images_50": {
+      "id": "images_50",
+      "name": "+50 AI Image Credits",
+      "description": "50 extra AI image generations valid for 90 days",
+      "priceInr": 49,
+      "images": 50,
+      "voiceMinutes": 0,
+      "validDays": 90,
+      "eligiblePlans": ["plus", "pro", "business"]
+    },
+    "voice_60": {
+      "id": "voice_60",
+      "name": "+60 Multilingual Voice Minutes",
+      "description": "60 extra Multilingual Voice minutes valid for 90 days",
+      "priceInr": 99,
+      "images": 0,
+      "voiceMinutes": 60,
+      "validDays": 90,
+      "eligiblePlans": ["plus", "pro", "business"]
+    }
+  }
+}

@@ -24,6 +24,7 @@ const skillsMod = require('./skills');
 const connectors = require('./connectors');
 const approvals = require('./approvals');
 const providerConfig = require('./providerConfig');
+const plansCfg = require('../config/plans');
 const intentRouter = require('./intentRouter');
 const evidenceEngine = require('./evidenceEngine');
 const documentStore = require('./documentStore');
@@ -1865,10 +1866,11 @@ async function invokeModelWithFallback({ modelOrder, apiKey, tools, lcMessages, 
   throw lastErr || new Error('All Gemini models failed.');
 }
 
-async function invokeOpenAICompatFallback({ queryText, history = [], systemPrompt = '', maxTokens = 550, mode = 'full_agent', isBanter = false, onToken = null, voiceMode = false }) {
+async function invokeOpenAICompatFallback({ queryText, history = [], systemPrompt = '', maxTokens = 550, mode = 'full_agent', isBanter = false, onToken = null, voiceMode = false, routePlan = null }) {
   const groqKey = cleanEnvKey(process.env.GROQ_API_KEY);
   const openrouterKey = cleanEnvKey(process.env.OPENROUTER_API_KEY);
   const openaiKey = cleanEnvKey(process.env.OPENAI_API_KEY);
+  const ollamaBase = cleanEnvKey(process.env.OLLAMA_BASE_URL);
 
   const groqModels = [
     cleanEnvKey(process.env.GROQ_MODEL),
@@ -1877,26 +1879,52 @@ async function invokeOpenAICompatFallback({ queryText, history = [], systemPromp
     'openai/gpt-oss-20b'
   ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
 
-  const candidates = [
-    ...(groqKey ? groqModels.map((model) => ({
-      name: 'Groq',
-      url: 'https://api.groq.com/openai/v1/chat/completions',
-      key: groqKey,
-      model
-    })) : []),
-    ...(openrouterKey ? [{
-      name: 'OpenRouter',
-      url: 'https://openrouter.ai/api/v1/chat/completions',
-      key: openrouterKey,
-      model: cleanEnvKey(process.env.OPENROUTER_MODEL) || 'google/gemini-2.0-flash-001'
-    }] : []),
-    ...(openaiKey ? [{
-      name: 'OpenAI',
-      url: 'https://api.openai.com/v1/chat/completions',
-      key: openaiKey,
-      model: cleanEnvKey(process.env.OPENAI_MODEL) || 'gpt-4o-mini'
-    }] : [])
-  ];
+  if (routePlan && routePlan.zdrBlocked) {
+    console.warn('[LLM:ZDR]', routePlan.zdrMessage);
+    return {
+      text: '',
+      provider: '',
+      errorReason: 'business_zdr_unavailable',
+      errorMessage: routePlan.zdrMessage
+    };
+  }
+
+  let candidates = [];
+  if (routePlan && Array.isArray(routePlan.candidates) && routePlan.candidates.length) {
+    for (const c of routePlan.candidates) {
+      if (c.provider === 'groq' && groqKey) {
+        candidates.push({ name: 'Groq', url: 'https://api.groq.com/openai/v1/chat/completions', key: groqKey, model: c.model });
+      } else if (c.provider === 'openrouter' && openrouterKey) {
+        candidates.push({ name: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions', key: openrouterKey, model: c.model });
+      } else if (c.provider === 'openai' && openaiKey) {
+        candidates.push({ name: 'OpenAI', url: 'https://api.openai.com/v1/chat/completions', key: openaiKey, model: c.model });
+      } else if (c.provider === 'ollama' && ollamaBase) {
+        candidates.push({ name: 'Ollama', url: `${ollamaBase.replace(/\/+$/, '')}/v1/chat/completions`, key: 'ollama', model: c.model });
+      }
+    }
+  }
+  if (!candidates.length && !(routePlan && routePlan.zeroDataRetentionRequired)) {
+    candidates = [
+      ...(groqKey ? groqModels.map((model) => ({
+        name: 'Groq',
+        url: 'https://api.groq.com/openai/v1/chat/completions',
+        key: groqKey,
+        model
+      })) : []),
+      ...(openrouterKey ? [{
+        name: 'OpenRouter',
+        url: 'https://openrouter.ai/api/v1/chat/completions',
+        key: openrouterKey,
+        model: cleanEnvKey(process.env.OPENROUTER_MODEL) || 'google/gemini-2.0-flash-001'
+      }] : []),
+      ...(openaiKey ? [{
+        name: 'OpenAI',
+        url: 'https://api.openai.com/v1/chat/completions',
+        key: openaiKey,
+        model: cleanEnvKey(process.env.OPENAI_MODEL) || 'gpt-4o-mini'
+      }] : [])
+    ];
+  }
 
   if (!candidates.length) return null;
 
@@ -1919,16 +1947,27 @@ async function invokeOpenAICompatFallback({ queryText, history = [], systemPromp
       const wantsStream = Boolean(typeof onToken === 'function' && mode !== 'comment_reply');
       const reqBody = { model: prov.model, messages, temperature: effectiveTemp, max_tokens: effectiveMaxTokens };
       if (wantsStream) reqBody.stream = true;
-      let resp = await fetch(prov.url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${prov.key}`,
-          'User-Agent': 'SpiciRnD/1.0'
+      let resp = await providerConfig.fetchWithTimeoutRetry(
+        prov.url,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${prov.key}`,
+            'User-Agent': 'SpiciRnD/1.0'
+          },
+          body: JSON.stringify(reqBody)
         },
-        body: JSON.stringify(reqBody),
-        signal: AbortSignal.timeout(18000)
-      });
+        18000,
+        routePlan ? Math.min(2, Number(routePlan.maxRetries || 1)) : 1,
+        {
+          backoffBaseMs: routePlan ? routePlan.backoffBaseMs : 400,
+          respectRetryAfter: routePlan ? routePlan.respectRetryAfter : true,
+          lane: routePlan ? routePlan.lane : 'default',
+          provider: prov.name,
+          model: prov.model
+        }
+      );
       if (!resp.ok && (resp.status === 400 || resp.status === 413)) {
         const errBodyShort = await resp.text().catch(() => '');
         console.warn(`[SpiciAgent] Compat "${prov.name}" (${prov.model}) HTTP ${resp.status}, retrying compact prompt:`, errBodyShort.slice(0, 180));
@@ -2376,6 +2415,9 @@ async function persistTurnToSession({
 
 async function runSpiciAgent({
   user = null,
+  entitlements = null,
+  useFallbackLane = false,
+  orgConsentsNonZdr = false,
   sessionId = null,
   message = '',
   history = [],
@@ -2399,6 +2441,8 @@ async function runSpiciAgent({
   onToken = null
 }) {
   const resolvedMode = mode === 'comment_reply' ? 'comment_reply' : 'full_agent';
+  const effectiveEntitlements = entitlements || plansCfg.getEffectiveEntitlements(user);
+  const activeRoutePlan = plansCfg.selectRoute(effectiveEntitlements, { useFallbackLane, orgConsentsNonZdr });
   const isCommentReply = resolvedMode === 'comment_reply';
   const rawQueryText = String(message || '').trim();
   const isBanterComment = isCommentReply && isCasualBanterComment(commentText || rawQueryText);
@@ -3480,7 +3524,8 @@ async function runSpiciAgent({
         systemPrompt: synthPrompt,
         maxTokens: 160,
         mode: 'comment_reply',
-        isBanter: isBanterComment
+        isBanter: isBanterComment,
+        routePlan: activeRoutePlan
       });
       if (compatHit && compatHit.text) {
         content = compatHit.text;

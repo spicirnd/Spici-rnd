@@ -55,6 +55,11 @@ async function requireAuth(req, res, next) {
     return res.status(401).json({ success: false, error: 'Session expired. Please sign in again.' });
   }
   req.currentUser = user;
+  req.freshUser = user;
+  req.activeAddOns = typeof db.getActiveUserAddOns === 'function'
+    ? await db.getActiveUserAddOns(user.uuid)
+    : [];
+  req.entitlements = plansCfg.getEffectiveEntitlements(user, req.activeAddOns);
   return next();
 }
 
@@ -104,9 +109,43 @@ function requireAdmin(req, res, next) {
 }
 
 async function enforcePlanQuota(req, res, kind, amount = 1) {
-  if (!req.currentUser || !req.currentUser.uuid || typeof db.checkAndConsumeQuota !== 'function') {
+  if (!req.currentUser || !req.currentUser.uuid) {
     return true;
   }
+  const capabilityMap = {
+    text: 'chat',
+    chat: 'chat',
+    voice: 'voice',
+    dual_analysis: 'dual_analysis',
+    spici_reply: 'spici_reply',
+    image: 'image'
+  };
+  const capability = capabilityMap[kind];
+  if (capability && req.entitlements && typeof db.getBucketUsage === 'function') {
+    const usage = await db.getBucketUsage(req.currentUser.uuid);
+    const q = plansCfg.checkQuota(req.entitlements, capability, usage);
+    req.quotaResult = q;
+    if (!q.allowed) {
+      res.status(429).json({
+        success: false,
+        quotaExceeded: true,
+        kind,
+        reason: q.reason,
+        planId: req.entitlements.plan,
+        used: q.used,
+        limit: q.limit,
+        error: `Usage limit reached (${q.used}/${q.limit}) on the ${req.entitlements.planName} plan. Upgrade to continue.`
+      });
+      return false;
+    }
+    if (q.consumeAddon && typeof db.consumeUserAddOn === 'function') {
+      await db.consumeUserAddOn(req.currentUser.uuid, q.consumeAddon, amount);
+    } else if (typeof db.incrementUsageBucket === 'function') {
+      await db.incrementUsageBucket(req.currentUser.uuid, capability, amount);
+    }
+    return true;
+  }
+  if (typeof db.checkAndConsumeQuota !== 'function') return true;
   const q = await db.checkAndConsumeQuota(req.currentUser.uuid, kind, amount);
   if (!q.allowed) {
     res.status(429).json({
@@ -123,11 +162,30 @@ async function enforcePlanQuota(req, res, kind, amount = 1) {
   return true;
 }
 
+function applyFeedArchiveGate(snapshot, entitlements) {
+  if (!snapshot || !Array.isArray(snapshot.posts) || !entitlements) return snapshot;
+  const days = entitlements.feedArchiveDays;
+  if (days === null || days === undefined) return snapshot;
+  const cutoffMs = Date.now() - Number(days) * 24 * 60 * 60 * 1000;
+  snapshot.posts = snapshot.posts.filter((p) => !p.createdTs || Number(p.createdTs) >= cutoffMs);
+  return snapshot;
+}
+
 async function sendSnapshot(res, userUuid, extra = {}, status = 200) {
+  const snapshot = await db.getFullStateSnapshot(userUuid || null);
+  let ent = null;
+  if (userUuid) {
+    const user = await db.findByUuid(userUuid);
+    const addOns = typeof db.getActiveUserAddOns === 'function' ? await db.getActiveUserAddOns(userUuid) : [];
+    ent = plansCfg.getEffectiveEntitlements(user, addOns);
+  } else {
+    ent = plansCfg.getEffectiveEntitlements(null, []);
+  }
+  applyFeedArchiveGate(snapshot, ent);
   return res.status(status).json({
     success: true,
     ...extra,
-    state: await db.getFullStateSnapshot(userUuid || null)
+    state: snapshot
   });
 }
 
@@ -140,7 +198,8 @@ router.get('/events', (req, res) => {
   if (typeof res.flushHeaders === 'function') res.flushHeaders();
 
   res.write(`data: ${JSON.stringify({ type: 'connected', count: realtime.getClientCount(), ts: Date.now() })}\n\n`);
-  realtime.addClient(res);
+  const sseUserId = (req.session && req.session.userUuid) || null;
+  realtime.addClient(res, sseUserId);
 
   const keepAlive = setInterval(() => {
     try {
@@ -929,6 +988,11 @@ router.get('/state', async (req, res) => {
       return next;
     };
     const snapshot = await db.getFullStateSnapshot(user ? user.uuid : null);
+    const activeAddOns = user && typeof db.getActiveUserAddOns === 'function'
+      ? await db.getActiveUserAddOns(user.uuid)
+      : [];
+    const entitlements = plansCfg.getEffectiveEntitlements(user, activeAddOns);
+    applyFeedArchiveGate(snapshot, entitlements);
     if (snapshot && Array.isArray(snapshot.users)) {
       snapshot.users = snapshot.users.map(sanitizeAvatar);
     }
@@ -936,6 +1000,7 @@ router.get('/state', async (req, res) => {
     return res.json({
       success: true,
       currentUser: clientUser,
+      entitlements,
       state: snapshot
     });
   } catch (err) {
@@ -1380,6 +1445,8 @@ router.post('/posts', requireAuth, rateLimitApi('posts_create', 20, 15 * 60 * 10
       createdAt: 'Today • Just now'
     });
     if (!req.body.skipAiAutoReply && spiciBot.hasSpiciMention(text)) {
+      const canReply = await enforcePlanQuota(req, res, 'spici_reply', 1);
+      if (!canReply) return;
       const aiText = await spiciAgent.runQuickSpiciMention({
         text,
         category,
@@ -1536,6 +1603,8 @@ router.post('/agent/chat', requireAuth, async (req, res) => {
     }
     const result = await spiciAgent.runSpiciAgent({
       user: req.currentUser,
+      entitlements: req.entitlements,
+      useFallbackLane: Boolean(req.quotaResult && req.quotaResult.useFallbackLane),
       sessionId: req.body.sessionId || null,
       message,
       history: Array.isArray(req.body.history) ? req.body.history : [],
@@ -1564,6 +1633,7 @@ router.post('/agent/chat', requireAuth, async (req, res) => {
     const payload = {
       success: true,
       ...result,
+      agentBadge: req.entitlements ? req.entitlements.agentBadge : null,
       sessions,
       memory,
       vault,
@@ -1617,6 +1687,8 @@ router.post('/agent/chat/stream', requireAuth, async (req, res) => {
     }
     const result = await spiciAgent.runSpiciAgent({
       user: req.currentUser,
+      entitlements: req.entitlements,
+      useFallbackLane: Boolean(req.quotaResult && req.quotaResult.useFallbackLane),
       sessionId: req.body.sessionId || null,
       message,
       history: Array.isArray(req.body.history) ? req.body.history : [],
@@ -1647,6 +1719,7 @@ router.post('/agent/chat/stream', requireAuth, async (req, res) => {
     const payload = {
       success: true,
       ...result,
+      agentBadge: req.entitlements ? req.entitlements.agentBadge : null,
       sessions,
       memory,
       vault,
@@ -2972,7 +3045,8 @@ router.get('/admin/overview', requireAdmin, async (req, res) => {
 
 const verifyPaymentSchema = z.object({
   action: z.enum(['approve', 'reject']),
-  reason: z.string().trim().max(240).optional()
+  reason: z.string().trim().max(240).optional(),
+  adminOverrideAmount: z.boolean().optional().default(false)
 });
 
 router.post('/admin/payments/:orderId/verify', requireAdmin, async (req, res) => {
@@ -2985,15 +3059,26 @@ router.post('/admin/payments/:orderId/verify', requireAdmin, async (req, res) =>
       orderId: req.params.orderId,
       action: parsed.data.action,
       reason: parsed.data.reason || '',
-      adminEmail: req.currentUser.email || req.currentUser.username
+      adminEmail: req.currentUser.email || req.currentUser.username,
+      adminOverrideAmount: Boolean(parsed.data.adminOverrideAmount)
     });
     if (result.error) {
       return res.status(result.statusCode || 400).json({ success: false, error: result.error });
+    }
+    const freshEntitlements = result.user
+      ? plansCfg.getEffectiveEntitlements(result.user, result.activeAddOns || [])
+      : null;
+    if (freshEntitlements && result.order?.user_id) {
+      realtime.sendToUser(result.order.user_id, 'plan_updated', {
+        entitlements: freshEntitlements,
+        order: result.order
+      });
     }
     realtime.broadcast('sync', { event: 'billing_verified', orderId: req.params.orderId, status: result.order.status });
     return res.json({
       success: true,
       order: result.order,
+      entitlements: freshEntitlements,
       idempotent: Boolean(result.idempotent)
     });
   } catch (err) {

@@ -321,10 +321,10 @@ test('4. Real-SQLite multi-user lifecycle: admin authz, post ownership, /uploads
   const order = await db.createBillingOrder({
     id: 'ORD-TEST-001',
     userId: normalUser.user.id,
-    planId: 'starter',
-    amountInr: 49,
+    planId: 'plus',
+    amountInr: 99,
     durationDays: 30,
-    upiIntentUrl: 'upi://pay?am=49.00'
+    upiIntentUrl: 'upi://pay?am=99.00'
   });
   assert.equal(order.status, 'pending');
   await db.submitBillingUtr({

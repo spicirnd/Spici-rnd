@@ -21,7 +21,9 @@ try {
 const bcrypt = require('bcryptjs');
 const fs = require('fs');
 const path = require('path');
-const { getPlanById, isAdminUser } = require('../config/plans');
+const plansCfg = require('../config/plans');
+const { getPlanById, isAdminUser } = plansCfg;
+const { seedOwnerPlan } = require('./seedOwnerPlan');
 
 const DB_PATH = process.env.DATABASE_PATH
   ? path.resolve(process.env.DATABASE_PATH)
@@ -560,13 +562,43 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications (user_id, created_ts DESC);
   CREATE INDEX IF NOT EXISTS idx_dms_dm_key ON dms (dm_key);
   CREATE INDEX IF NOT EXISTS idx_agent_sessions_user_updated ON agent_sessions (user_id, updated_ts DESC);
+
+  CREATE TABLE IF NOT EXISTS usage_buckets (
+    user_id        TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
+    bucket_type    TEXT NOT NULL,
+    bucket_key     TEXT NOT NULL,
+    chats          INTEGER DEFAULT 0,
+    dual_analysis  INTEGER DEFAULT 0,
+    voice_minutes  INTEGER DEFAULT 0,
+    spici_replies  INTEGER DEFAULT 0,
+    images         INTEGER DEFAULT 0,
+    updated_at     INTEGER NOT NULL,
+    PRIMARY KEY (user_id, bucket_type, bucket_key)
+  );
+  CREATE INDEX IF NOT EXISTS idx_usage_buckets_lookup ON usage_buckets (user_id, bucket_type, bucket_key);
+
+  CREATE TABLE IF NOT EXISTS user_addons (
+    id                      TEXT PRIMARY KEY,
+    user_id                 TEXT NOT NULL REFERENCES users(uuid) ON DELETE CASCADE,
+    pack_id                 TEXT NOT NULL,
+    remaining_images        INTEGER DEFAULT 0,
+    remaining_voice_minutes INTEGER DEFAULT 0,
+    expires_at              TEXT DEFAULT NULL,
+    payment_id              TEXT DEFAULT NULL,
+    created_at              TEXT DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_user_addons_user_exp ON user_addons (user_id, expires_at);
 `);
 
 // Safely migrate older `users` or `login_history` tables if created by earlier run
 function ensureColumn(table, column, definition) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
   if (!cols.includes(column)) {
-    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    try {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    } catch (err) {
+      if (!/duplicate column/i.test(err.message)) throw err;
+    }
   }
 }
 
@@ -608,6 +640,36 @@ ensureColumn('login_history', 'action', "TEXT DEFAULT 'login'");
 ensureColumn('users', 'email_verified', 'INTEGER DEFAULT 1');
 ensureColumn('users', 'email_verified_at', 'TEXT DEFAULT NULL');
 ensureColumn('users', 'deleted_at', 'TEXT DEFAULT NULL');
+ensureColumn('users', 'plan', "TEXT DEFAULT 'free'");
+ensureColumn('users', 'plan_status', "TEXT DEFAULT 'active'");
+ensureColumn('users', 'plan_started_at', 'TEXT DEFAULT NULL');
+ensureColumn('users', 'plan_expires_at', 'TEXT DEFAULT NULL');
+ensureColumn('users', 'is_unlimited', 'INTEGER DEFAULT 0');
+ensureColumn('users', 'is_verified_org', 'INTEGER DEFAULT 0');
+ensureColumn('users', 'agent_badge_label', 'TEXT DEFAULT NULL');
+ensureColumn('users', 'team_seats', 'INTEGER DEFAULT 1');
+ensureColumn('billing_orders', 'pack_id', 'TEXT DEFAULT NULL');
+ensureColumn('billing_orders', 'seats', 'INTEGER DEFAULT 1');
+ensureColumn('billing_orders', 'billing_cycle', "TEXT DEFAULT 'monthly'");
+
+// Idempotent backfill of legacy user_subscriptions (including starter -> plus)
+try {
+  db.exec(`
+    UPDATE users
+    SET plan = CASE
+          WHEN LOWER((SELECT s.plan_id FROM user_subscriptions s WHERE s.user_id = users.uuid)) IN ('starter', 'annual_intro') THEN 'plus'
+          WHEN LOWER((SELECT s.plan_id FROM user_subscriptions s WHERE s.user_id = users.uuid)) = 'business_pilot' THEN 'business'
+          WHEN LOWER((SELECT s.plan_id FROM user_subscriptions s WHERE s.user_id = users.uuid)) IN ('plus', 'pro', 'business') THEN LOWER((SELECT s.plan_id FROM user_subscriptions s WHERE s.user_id = users.uuid))
+          ELSE plan
+        END,
+        is_verified_org = CASE
+          WHEN LOWER((SELECT s.plan_id FROM user_subscriptions s WHERE s.user_id = users.uuid)) IN ('business', 'business_pilot') THEN 1
+          ELSE is_verified_org
+        END
+    WHERE COALESCE(plan, 'free') = 'free'
+      AND EXISTS (SELECT 1 FROM user_subscriptions s WHERE s.user_id = users.uuid AND LOWER(COALESCE(s.plan_id, 'free')) != 'free');
+  `);
+} catch {}
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 const REMOVED_VISUAL_KEYS = new Set(['visual:lotus', 'visual:mandala', 'visual:observatory']);
@@ -706,6 +768,12 @@ function formatUserForClient(row, includePrivate = false) {
       : (row.avatar_url || ''),
     verified: Boolean(row.verified),
     role: row.role || 'member',
+    plan: row.plan || 'free',
+    planStatus: row.plan_status || 'active',
+    isUnlimited: Boolean(row.is_unlimited),
+    isVerifiedOrg: Boolean(row.is_verified_org),
+    agentBadgeLabel: row.agent_badge_label || null,
+    teamSeats: Number(row.team_seats || 1),
     streak: Number(row.streak || 1),
     streakCount: Number(row.streak_count ?? row.streak ?? 0),
     inviteCount: Number(row.invite_count || 0),
@@ -2309,11 +2377,86 @@ const sqliteApi = {
     }
   },
 
-  createBillingOrder({ id, userId, planId, amountInr, durationDays, upiIntentUrl }) {
+  createBillingOrder({ id, userId, planId, packId = null, seats = 1, billingCycle = 'monthly', amountInr, durationDays, upiIntentUrl }) {
     const now = Date.now();
-    db.prepare(`INSERT INTO billing_orders (id, user_id, plan_id, amount_inr, duration_days, status, upi_intent_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)`)
-      .run(id, userId, planId, Number(amountInr), Number(durationDays), upiIntentUrl || '', now, now);
+    db.prepare(`INSERT INTO billing_orders (id, user_id, plan_id, pack_id, seats, billing_cycle, amount_inr, duration_days, status, upi_intent_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`)
+      .run(id, userId, planId, packId || null, Math.max(1, Number(seats || 1)), billingCycle || 'monthly', Number(amountInr), Number(durationDays), upiIntentUrl || '', now, now);
     return db.prepare('SELECT * FROM billing_orders WHERE id = ? LIMIT 1').get(id);
+  },
+
+  seedOwnerPlan() {
+    return seedOwnerPlan({ sqliteDb: db });
+  },
+
+  getActiveUserAddOns(userId) {
+    const nowIso = new Date().toISOString();
+    return db.prepare(
+      `SELECT * FROM user_addons
+       WHERE user_id = ?
+         AND (expires_at IS NULL OR expires_at > ?)
+         AND (remaining_images > 0 OR remaining_voice_minutes > 0)
+       ORDER BY COALESCE(expires_at, '9999-12-31T23:59:59.999Z') ASC`
+    ).all(userId, nowIso);
+  },
+
+  getBucketUsage(userId) {
+    const now = new Date();
+    const hour5h = Math.floor(now.getUTCHours() / 5) * 5;
+    const key5h = `${now.toISOString().slice(0, 10)}T${String(hour5h).padStart(2, '0')}`;
+    const keyDay = now.toISOString().slice(0, 10);
+    const keyMonth = now.toISOString().slice(0, 7);
+
+    const row5h = db.prepare("SELECT chats FROM usage_buckets WHERE user_id = ? AND bucket_type = '5h' AND bucket_key = ? LIMIT 1").get(userId, key5h);
+    const rowDay = db.prepare("SELECT chats, dual_analysis, voice_minutes, spici_replies FROM usage_buckets WHERE user_id = ? AND bucket_type = 'day' AND bucket_key = ? LIMIT 1").get(userId, keyDay);
+    const rowMonth = db.prepare("SELECT images FROM usage_buckets WHERE user_id = ? AND bucket_type = 'month' AND bucket_key = ? LIMIT 1").get(userId, keyMonth);
+
+    return {
+      keys: { key5h, keyDay, keyMonth },
+      chats5h: Number(row5h?.chats || 0),
+      chatsDay: Number(rowDay?.chats || 0),
+      dualAnalysisDay: Number(rowDay?.dual_analysis || 0),
+      voiceMinutesDay: Number(rowDay?.voice_minutes || 0),
+      spiciRepliesDay: Number(rowDay?.spici_replies || 0),
+      imagesMonth: Number(rowMonth?.images || 0)
+    };
+  },
+
+  incrementUsageBucket(userId, capability, amount = 1) {
+    const now = new Date();
+    const nowMs = now.getTime();
+    const amt = Math.max(1, Number(amount || 1));
+    const hour5h = Math.floor(now.getUTCHours() / 5) * 5;
+    const key5h = `${now.toISOString().slice(0, 10)}T${String(hour5h).padStart(2, '0')}`;
+    const keyDay = now.toISOString().slice(0, 10);
+    const keyMonth = now.toISOString().slice(0, 7);
+
+    if (capability === 'chat') {
+      db.prepare(`INSERT INTO usage_buckets (user_id, bucket_type, bucket_key, chats, updated_at) VALUES (?, '5h', ?, ?, ?) ON CONFLICT(user_id, bucket_type, bucket_key) DO UPDATE SET chats = chats + excluded.chats, updated_at = excluded.updated_at`).run(userId, key5h, amt, nowMs);
+      db.prepare(`INSERT INTO usage_buckets (user_id, bucket_type, bucket_key, chats, updated_at) VALUES (?, 'day', ?, ?, ?) ON CONFLICT(user_id, bucket_type, bucket_key) DO UPDATE SET chats = chats + excluded.chats, updated_at = excluded.updated_at`).run(userId, keyDay, amt, nowMs);
+    } else if (capability === 'dual_analysis') {
+      db.prepare(`INSERT INTO usage_buckets (user_id, bucket_type, bucket_key, dual_analysis, updated_at) VALUES (?, 'day', ?, ?, ?) ON CONFLICT(user_id, bucket_type, bucket_key) DO UPDATE SET dual_analysis = dual_analysis + excluded.dual_analysis, updated_at = excluded.updated_at`).run(userId, keyDay, amt, nowMs);
+    } else if (capability === 'voice') {
+      db.prepare(`INSERT INTO usage_buckets (user_id, bucket_type, bucket_key, voice_minutes, updated_at) VALUES (?, 'day', ?, ?, ?) ON CONFLICT(user_id, bucket_type, bucket_key) DO UPDATE SET voice_minutes = voice_minutes + excluded.voice_minutes, updated_at = excluded.updated_at`).run(userId, keyDay, amt, nowMs);
+    } else if (capability === 'spici_reply') {
+      db.prepare(`INSERT INTO usage_buckets (user_id, bucket_type, bucket_key, spici_replies, updated_at) VALUES (?, 'day', ?, ?, ?) ON CONFLICT(user_id, bucket_type, bucket_key) DO UPDATE SET spici_replies = spici_replies + excluded.spici_replies, updated_at = excluded.updated_at`).run(userId, keyDay, amt, nowMs);
+    } else if (capability === 'image') {
+      db.prepare(`INSERT INTO usage_buckets (user_id, bucket_type, bucket_key, images, updated_at) VALUES (?, 'month', ?, ?, ?) ON CONFLICT(user_id, bucket_type, bucket_key) DO UPDATE SET images = images + excluded.images, updated_at = excluded.updated_at`).run(userId, keyMonth, amt, nowMs);
+    }
+    return this.getBucketUsage(userId);
+  },
+
+  consumeUserAddOn(userId, kind, amount = 1) {
+    const amt = Math.max(1, Number(amount || 1));
+    const col = kind === 'image' ? 'remaining_images' : 'remaining_voice_minutes';
+    const nowIso = new Date().toISOString();
+    const row = db.prepare(
+      `SELECT * FROM user_addons
+       WHERE user_id = ? AND ${col} >= ? AND (expires_at IS NULL OR expires_at > ?)
+       ORDER BY COALESCE(expires_at, '9999-12-31T23:59:59.999Z') ASC LIMIT 1`
+    ).get(userId, amt, nowIso);
+    if (!row) return false;
+    db.prepare(`UPDATE user_addons SET ${col} = ${col} - ? WHERE id = ?`).run(amt, row.id);
+    return true;
   },
 
   getBillingOrdersForUser(userId) {
@@ -2344,30 +2487,98 @@ const sqliteApi = {
     return this.getOrCreateUserSubscription(userId);
   },
 
-  verifyBillingOrderAdmin({ orderId, action, reason = '', adminEmail = '' }) {
+  verifyBillingOrderAdmin({ orderId, action, reason = '', adminEmail = '', adminOverrideAmount = false }) {
     const tx = db.transaction(() => {
       const order = db.prepare('SELECT * FROM billing_orders WHERE id = ? LIMIT 1').get(orderId);
       if (!order) return { error: 'Order not found.', statusCode: 404 };
-      if (order.status === 'verified' && action === 'approve') return { order, idempotent: true };
-      if (order.status === 'rejected' && action === 'reject') return { order, idempotent: true };
-      if (order.status === 'verified') return { error: 'Order is already verified and cannot be rejected.', statusCode: 409 };
+      if (order.status !== 'pending' && order.status !== 'utr_submitted') {
+        return { error: `Order is already ${order.status} and cannot be processed again.`, statusCode: 409 };
+      }
       const now = Date.now();
+      const nowIso = new Date(now).toISOString();
       if (action === 'approve') {
-        if (!order.utr) return { error: 'Cannot approve an order without a submitted UTR.', statusCode: 400 };
-        db.prepare(`UPDATE billing_orders SET status = 'verified', verified_by = ?, verified_at = ?, rejection_reason = '', updated_at = ? WHERE id = ?`).run(adminEmail, now, now, orderId);
-        const expiresAt = now + Number(order.duration_days || 30) * 24 * 60 * 60 * 1000;
-        db.prepare(`
-          INSERT INTO user_subscriptions (user_id, plan_id, status, cancel_at_period_end, started_at, expires_at, updated_at)
-          VALUES (?, ?, 'active', 0, ?, ?, ?)
-          ON CONFLICT(user_id) DO UPDATE SET
-            plan_id = excluded.plan_id, status = 'active', cancel_at_period_end = 0,
-            started_at = excluded.started_at, expires_at = excluded.expires_at, updated_at = excluded.updated_at
-        `).run(order.user_id, order.plan_id, now, expiresAt, now);
+        if (!order.utr && !adminOverrideAmount) {
+          return { error: 'Cannot approve an order without a submitted UTR.', statusCode: 400 };
+        }
+        const expectedInr = plansCfg.getExpectedPaymentAmountInr({
+          planId: order.plan_id,
+          packId: order.pack_id || null,
+          seats: Number(order.seats || 1),
+          billingCycle: order.billing_cycle || 'monthly'
+        });
+        if (!adminOverrideAmount && expectedInr > 0 && Number(order.amount_inr) < expectedInr) {
+          return { error: `Payment amount ₹${order.amount_inr} is below expected ₹${expectedInr}.`, statusCode: 400 };
+        }
+        if (adminOverrideAmount && Number(order.amount_inr) !== expectedInr) {
+          console.warn(`[BillingAudit] Admin ${adminEmail} approved order ${orderId} with amount override (paid ₹${order.amount_inr}, expected ₹${expectedInr})`);
+        }
+        db.prepare(`UPDATE billing_orders SET status = 'verified', verified_by = ?, verified_at = ?, rejection_reason = '', updated_at = ? WHERE id = ?`)
+          .run(adminEmail, now, now, orderId);
+
+        const userRow = db.prepare('SELECT * FROM users WHERE uuid = ? LIMIT 1').get(order.user_id);
+
+        if (order.pack_id) {
+          const pack = plansCfg.config.addOnPacks[order.pack_id];
+          if (pack) {
+            const expIso = new Date(now + Number(pack.validDays || 90) * 86400000).toISOString();
+            db.prepare(
+              `INSERT INTO user_addons (id, user_id, pack_id, remaining_images, remaining_voice_minutes, expires_at, payment_id, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+            ).run(`addon-${now}-${Math.floor(Math.random() * 10000)}`, order.user_id, pack.id, Number(pack.images || 0), Number(pack.voiceMinutes || 0), expIso, order.id, nowIso);
+          }
+        } else {
+          const isOwner = plansCfg.isOwnerUser(userRow);
+          const cycleDays = Number(order.duration_days || (order.billing_cycle === 'annual' ? 365 : 30));
+          const existingExpMs = userRow?.plan_expires_at ? Date.parse(userRow.plan_expires_at) : 0;
+          const baseMs = Math.max(now, Number.isFinite(existingExpMs) ? existingExpMs : 0);
+          const expiresAtMs = isOwner ? null : baseMs + cycleDays * 86400000;
+          const expiresAtIso = isOwner ? null : new Date(expiresAtMs).toISOString();
+          const targetPlan = isOwner ? 'business' : plansCfg.normalizePlanId(order.plan_id);
+          const isVerifiedOrg = isOwner || targetPlan === 'business' || Boolean(userRow?.is_verified_org) ? 1 : 0;
+          const teamSeats = targetPlan === 'business' ? Math.max(3, Number(order.seats || userRow?.team_seats || 3)) : Number(userRow?.team_seats || 1);
+          const badgeLabel = isOwner
+            ? (plansCfg.config.ownerOverride?.agentBadgeLabel || 'Verified Org · Unlimited')
+            : (userRow?.agent_badge_label || null);
+
+          db.prepare(
+            `UPDATE users
+             SET plan = ?,
+                 plan_status = 'active',
+                 plan_started_at = COALESCE(plan_started_at, ?),
+                 plan_expires_at = ?,
+                 is_unlimited = ?,
+                 is_verified_org = ?,
+                 agent_badge_label = ?,
+                 team_seats = ?,
+                 updated_at = ?
+             WHERE uuid = ?`
+          ).run(targetPlan, nowIso, expiresAtIso, isOwner ? 1 : 0, isVerifiedOrg, badgeLabel, teamSeats, nowIso, order.user_id);
+
+          db.prepare(`
+            INSERT INTO user_subscriptions (user_id, plan_id, status, cancel_at_period_end, started_at, expires_at, updated_at)
+            VALUES (?, ?, 'active', 0, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+              plan_id = excluded.plan_id, status = 'active', cancel_at_period_end = 0,
+              started_at = excluded.started_at, expires_at = excluded.expires_at, updated_at = excluded.updated_at
+          `).run(order.user_id, targetPlan, now, expiresAtMs, now);
+
+          const cur = new Date(now);
+          const hour5h = Math.floor(cur.getUTCHours() / 5) * 5;
+          const key5h = `${cur.toISOString().slice(0, 10)}T${String(hour5h).padStart(2, '0')}`;
+          const keyDay = cur.toISOString().slice(0, 10);
+          db.prepare(
+            `UPDATE usage_buckets SET chats = 0, dual_analysis = 0, spici_replies = 0, updated_at = ?
+             WHERE user_id = ? AND ((bucket_type = '5h' AND bucket_key = ?) OR (bucket_type = 'day' AND bucket_key = ?))`
+          ).run(now, order.user_id, key5h, keyDay);
+        }
       } else {
         db.prepare(`UPDATE billing_orders SET status = 'rejected', rejection_reason = ?, verified_by = ?, verified_at = ?, updated_at = ? WHERE id = ?`)
           .run(String(reason || 'UTR could not be verified').slice(0, 240), adminEmail, now, now, orderId);
       }
-      return { order: db.prepare('SELECT * FROM billing_orders WHERE id = ? LIMIT 1').get(orderId) };
+      const updatedOrder = db.prepare('SELECT * FROM billing_orders WHERE id = ? LIMIT 1').get(orderId);
+      const updatedUser = db.prepare('SELECT * FROM users WHERE uuid = ? LIMIT 1').get(order.user_id);
+      const activeAddOns = this.getActiveUserAddOns(order.user_id);
+      return { order: updatedOrder, user: updatedUser, activeAddOns };
     });
     return tx();
   },
@@ -2430,7 +2641,7 @@ const SYNC_HELPERS = new Set(['getDateKeyOffset', 'formatUserForClient']);
 const exported = {
   isCloud: false,
   pool: null,
-  init: async () => { cleanupDemoUsersSqlite(); },
+  init: async () => { cleanupDemoUsersSqlite(); await seedOwnerPlan({ sqliteDb: db }); },
   db
 };
 for (const [k, v] of Object.entries(sqliteApi)) {

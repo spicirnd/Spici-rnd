@@ -424,10 +424,13 @@
     agentLogs: [],
     personalIntel: null,
     billingPlans: [],
+    billingAddOnPacks: [],
+    billingCycle: 'monthly',
     billingMerchant: null,
     billingRefundPolicy: null,
     billingMe: null,
     billingCheckoutOrder: null,
+    entitlements: null,
     spiciSettings: {
       account: { dob: '', appLanguage: 'en-IN', plan: 'Free' },
       appearance: { theme: 'light', accentColor: 'blue', reduceMotion: false, showSuggestions: true, starterPrompts: true, followUps: true, wrapCodeBlocks: true },
@@ -1192,6 +1195,12 @@
   async function syncFromBackend({ initialHash = '', fromRealtime = false } = {}) {
     try {
       let data = await spiciApi('/api/state');
+      if (data && data.entitlements) {
+        state.entitlements = data.entitlements;
+        if (state.spiciSettings && state.spiciSettings.account) {
+          state.spiciSettings.account.plan = data.entitlements.planName || 'Free';
+        }
+      }
       if (!data.currentUser) {
         const devAuth = loadDeviceAuth();
         if (devAuth && devAuth.deviceToken) {
@@ -1228,6 +1237,12 @@
           .then((meData) => {
             if (meData && meData.user) {
               saveDeviceAuth(meData.user, meData.deviceToken);
+            }
+            if (meData && meData.entitlements) {
+              state.entitlements = meData.entitlements;
+              if (state.spiciSettings && state.spiciSettings.account) {
+                state.spiciSettings.account.plan = meData.entitlements.planName || 'Free';
+              }
             }
           })
           .catch((authErr) => {
@@ -1561,6 +1576,39 @@
 
   const VERIFIED_BADGE_SVG = '<svg class="inline-block shrink-0 align-middle" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-label="Verified" role="img"><title>Verified</title><defs><clipPath id="spici-vb-l"><rect x="0" y="0" width="12" height="24"/></clipPath><clipPath id="spici-vb-r"><rect x="12" y="0" width="12" height="24"/></clipPath></defs><path d="M12 1.8 C13.5 1.8 14.5 3.1 15.8 3.6 C17.1 4.1 18.7 3.7 19.7 4.7 C20.7 5.7 20.3 7.3 20.8 8.6 C21.3 9.9 22.6 10.9 22.6 12 C22.6 13.1 21.3 14.1 20.8 15.4 C20.3 16.7 20.7 18.3 19.7 19.3 C18.7 20.3 17.1 19.9 15.8 20.4 C14.5 20.9 13.5 22.2 12 22.2 C10.5 22.2 9.5 20.9 8.2 20.4 C6.9 19.9 5.3 20.3 4.3 19.3 C3.3 18.3 3.7 16.7 3.2 15.4 C2.7 14.1 1.4 13.1 1.4 12 C1.4 10.9 2.7 9.9 3.2 8.6 C3.7 7.3 3.3 5.7 4.3 4.7 C5.3 3.7 6.9 4.1 8.2 3.6 C9.5 3.1 10.5 1.8 12 1.8 Z" fill="#57C7F8" clip-path="url(#spici-vb-l)"/><path d="M12 1.8 C13.5 1.8 14.5 3.1 15.8 3.6 C17.1 4.1 18.7 3.7 19.7 4.7 C20.7 5.7 20.3 7.3 20.8 8.6 C21.3 9.9 22.6 10.9 22.6 12 C22.6 13.1 21.3 14.1 20.8 15.4 C20.3 16.7 20.7 18.3 19.7 19.3 C18.7 20.3 17.1 19.9 15.8 20.4 C14.5 20.9 13.5 22.2 12 22.2 C10.5 22.2 9.5 20.9 8.2 20.4 C6.9 19.9 5.3 20.3 4.3 19.3 C3.3 18.3 3.7 16.7 3.2 15.4 C2.7 14.1 1.4 13.1 1.4 12 C1.4 10.9 2.7 9.9 3.2 8.6 C3.7 7.3 3.3 5.7 4.3 4.7 C5.3 3.7 6.9 4.1 8.2 3.6 C9.5 3.1 10.5 1.8 12 1.8 Z" fill="#3E92FF" clip-path="url(#spici-vb-r)"/><path d="M8.5 12.4l2.3 2.3 4.8-5.1" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
+  function renderPlanBadgeHTML(userOrEnt, context = 'feed') {
+    if (!userOrEnt) return '';
+    const isUnlimited = Boolean(userOrEnt.isUnlimited || userOrEnt.is_unlimited);
+    const isVerifiedOrg = Boolean(isUnlimited || userOrEnt.isVerifiedOrg || userOrEnt.is_verified_org || userOrEnt.plan === 'business');
+    const plan = String(userOrEnt.plan || 'free').toLowerCase();
+    const customLabel = String(userOrEnt.agentBadgeLabel || userOrEnt.agent_badge_label || (userOrEnt.badge && userOrEnt.badge.label) || '').trim();
+    if (context === 'agent') {
+      if (isUnlimited) {
+        return `<span class="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 shrink-0">${esc(customLabel || 'Verified Org · Unlimited')}</span>`;
+      }
+      if (isVerifiedOrg) {
+        return `<span class="inline-flex items-center gap-1 rounded-full border border-sky-300 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-800 shrink-0">${esc(customLabel || 'Verified Org')}</span>`;
+      }
+      if (plan === 'pro') {
+        return `<span class="inline-flex items-center rounded-full border border-violet-300 bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-800 shrink-0">${esc(customLabel || 'Pro')}</span>`;
+      }
+      if (plan === 'plus') {
+        return `<span class="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 shrink-0">${esc(customLabel || 'Plus')}</span>`;
+      }
+      return '';
+    }
+    if (isVerifiedOrg) {
+      return '<span class="inline-flex items-center gap-1 rounded-full border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-300 shrink-0" title="Verified Organization">Verified Organization</span>';
+    }
+    if (plan === 'pro') {
+      return '<span class="inline-flex items-center rounded-full border border-violet-400/40 bg-violet-500/15 px-1.5 py-0.5 text-[9px] font-bold text-violet-300 shrink-0">Pro</span>';
+    }
+    if (plan === 'plus') {
+      return '<span class="inline-flex items-center rounded-full border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-bold text-amber-300 shrink-0">Plus</span>';
+    }
+    return '';
+  }
+
   function renderUserBadgeHTML(u, compact = false) {
     if (!u) return '';
     const isFirstFounder = u.userNumber === 1 || u.role === 'founder';
@@ -1570,7 +1618,8 @@
         : '<span class="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-300 px-2 py-0.5 text-[10px] font-bold text-amber-800 shrink-0">👑 #1 First User</span>')
       : '';
     const verifiedTick = u.verified ? VERIFIED_BADGE_SVG : '';
-    return [founderBadge, verifiedTick].filter(Boolean).join(' ');
+    const planBadge = renderPlanBadgeHTML(u, 'feed');
+    return [founderBadge, verifiedTick, planBadge].filter(Boolean).join(' ');
   }
 
   let activeToastTimer = null;
@@ -6736,18 +6785,65 @@
     // 3. Upgrade Plan & BharatPe Zero-Fee UPI Checkout Modal
     if (state.botUpgradeOpen) {
       const plans = Array.isArray(state.billingPlans) ? state.billingPlans : [];
+      const addOnPacks = Array.isArray(state.billingAddOnPacks) ? state.billingAddOnPacks : [];
       const merchant = state.billingMerchant || (state.billingMe && state.billingMe.merchant) || {};
-      const currentPlanId = (state.billingMe && state.billingMe.subscription && state.billingMe.subscription.planId) || 'free';
+      const ent = state.entitlements || (state.billingMe && state.billingMe.entitlements) || null;
+      const currentPlanId = (ent && ent.plan) || (state.billingMe && state.billingMe.subscription && state.billingMe.subscription.planId) || 'free';
+      const isUnlimitedOwner = Boolean(ent && ent.isUnlimited);
+      const cycle = state.billingCycle === 'annual' ? 'annual' : 'monthly';
       const co = state.billingCheckoutOrder;
+
+      const planBulletsMap = {
+        free: [
+          '10 chats / 5 hrs & 25 chats / day (continues on light chat after cap)',
+          '2 Dual-Analysis previews / day',
+          'Today-Only Live Feed & Q&A',
+          '5 @spici comment replies / day',
+          '5 mins / day Basic English Voice Mode'
+        ],
+        plus: [
+          '50 chats / 5 hrs & 150 chats / day + light fallback chat',
+          '25 Full Dual-Analysis runs / day',
+          '15 mins / day Multilingual Voice (EN, TE, HI, TA, KN, ML)',
+          '15 AI image credits / month',
+          '30-day Feed Archive, Bookmarks & Plus tag'
+        ],
+        pro: [
+          '120 chats / 5 hrs & 400 chats / day (smartest-first routing)',
+          '80 Dual-Analysis / day + PDF Report Export',
+          '45 mins / day Voice (8 Indian languages) & 60 images / mo',
+          'Full Feed Archive, Deep Memory (365d) & Project Threads',
+          'Priority Queue, Citation Replies & Pro badge'
+        ],
+        business: [
+          '300 chats / 5 hrs & 1,000 chats / day per seat (min 3 seats)',
+          '250 Dual-Analysis / day & 60 mins / day Voice',
+          '120 AI images / month & 150 @spici replies / day',
+          'Pinned Q&A, Org Wall, Shared Context & Central Seat Billing',
+          'Verified Organization badge on Feed & Q&A'
+        ]
+      };
+
       html += `
             <div id="spici-upgrade-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 sm:p-4 backdrop-blur-xs">
-              <div class="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 shadow-2xl space-y-4 fade-in">
-                <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div class="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 shadow-2xl space-y-5 fade-in">
+                <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
                   <div>
-                    <h3 class="text-lg font-bold text-slate-900">${co ? 'BharatPe Zero-Fee UPI Checkout' : 'Upgrade your plan'}</h3>
-                    ${co ? '<p class="text-xs text-slate-500">Scan QR or open UPI app, then submit your 12-digit UTR for verification.</p>' : ''}
+                    <div class="flex items-center gap-2">
+                      <h3 class="text-lg font-bold text-slate-900">${co ? 'BharatPe Zero-Fee UPI Checkout' : 'Upgrade your Spici AI plan'}</h3>
+                      ${renderPlanBadgeHTML(ent || getCurrentUser(), 'agent')}
+                    </div>
+                    <p class="text-xs text-slate-500 mt-0.5">${co ? 'Scan QR or open UPI app, then submit your 12-digit UTR for verification.' : 'Prepaid BharatPe UPI · ₹0 gateway fees · No surprise auto-debits'}</p>
                   </div>
-                  <button type="button" id="bot-close-upgrade-modal-btn" class="rounded-full p-1.5 text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="h-4 w-4"></i></button>
+                  <div class="flex items-center gap-2">
+                    ${!co ? `
+                      <div class="inline-flex rounded-full border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-bold">
+                        <button type="button" id="bot-billing-cycle-monthly" class="rounded-full px-3 py-1 transition ${cycle === 'monthly' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}">Monthly</button>
+                        <button type="button" id="bot-billing-cycle-annual" class="rounded-full px-3 py-1 transition ${cycle === 'annual' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}">Annual (Business 20% off)</button>
+                      </div>
+                    ` : ''}
+                    <button type="button" id="bot-close-upgrade-modal-btn" class="rounded-full p-1.5 text-slate-400 hover:bg-slate-100"><i data-lucide="x" class="h-4 w-4"></i></button>
+                  </div>
                 </div>
                 ${co ? `
                   <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
@@ -6781,42 +6877,90 @@
                     </form>
                   </div>
                 ` : `
-                  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                  ${isUnlimitedOwner ? `
+                    <div class="rounded-2xl border-2 border-emerald-500 bg-emerald-50/70 p-4 flex flex-wrap items-center justify-between gap-3">
+                      <div class="space-y-1">
+                        <div class="flex items-center gap-2">
+                          <p class="text-base font-extrabold text-slate-900">Business · Unlimited</p>
+                          <span class="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-bold text-white">Verified Org · Unlimited</span>
+                        </div>
+                        <p class="text-xs font-medium text-emerald-900">Owner Access · No Expiration · All features &amp; priority lanes unlocked</p>
+                      </div>
+                      <button type="button" disabled class="rounded-full bg-emerald-700/90 px-4 py-2 text-xs font-bold text-white cursor-not-allowed">Active — Unlimited Access</button>
+                    </div>
+                  ` : ''}
+                  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                     ${plans.length ? plans.map((pl) => {
         const isCurrent = pl.id === currentPlanId;
         const isPlus = pl.id === 'plus';
+        const isBusiness = pl.id === 'business';
+        const showPrice = isBusiness && cycle === 'annual' && pl.annualPricePerSeatInr
+          ? `₹${pl.annualPricePerSeatInr} / user / mo`
+          : (pl.launchPriceInr && pl.launchPriceInr < pl.priceInr
+            ? `₹${pl.launchPriceInr} / mo`
+            : pl.billingLabel);
+        const regularStrike = pl.launchPriceInr && pl.launchPriceInr < pl.priceInr
+          ? `<span class="ml-1.5 text-xs font-medium text-slate-400 line-through">₹${pl.priceInr}</span>`
+          : (isBusiness && cycle === 'annual' && pl.annualPricePerSeatInr ? `<span class="ml-1.5 text-xs font-medium text-slate-400 line-through">₹${pl.priceInr}</span>` : '');
         const ctaLabel = pl.id === 'free'
           ? (isCurrent ? 'Your current plan' : 'Free tier')
           : pl.id === 'plus'
             ? (isCurrent ? 'Current Plan · Renew' : 'Upgrade to Plus')
             : pl.id === 'pro'
               ? (isCurrent ? 'Current Plan · Renew' : 'Upgrade to Pro')
-              : (isCurrent ? 'Current Plan · Renew' : 'Get Business');
-        const bullets = Array.isArray(pl.benefits) && pl.benefits.length
-          ? pl.benefits
-          : [`${pl.quotas?.dailyMessages || 0} AI messages / day`, `${pl.quotas?.monthlyVoiceMins || 0} voice mins / mo`];
+              : (isCurrent ? 'Current Plan · Renew' : 'Get Business (Min 3 Seats)');
+        const bullets = planBulletsMap[pl.id] || pl.benefits || [];
         return `
-                        <div class="rounded-2xl border ${isPlus ? 'border-slate-900 ring-1 ring-slate-900/10' : isCurrent ? 'border-emerald-500 bg-emerald-50/30' : 'border-slate-200'} bg-white p-5 flex flex-col justify-between space-y-4 shadow-sm">
+                        <div class="rounded-2xl border ${isPlus ? 'border-slate-900 ring-1 ring-slate-900/10' : isCurrent ? 'border-emerald-500 bg-emerald-50/30' : 'border-slate-200'} bg-white p-4 flex flex-col justify-between space-y-4 shadow-sm">
                           <div class="space-y-2">
                             <div class="flex items-center justify-between gap-2">
-                              <p class="text-lg font-bold text-slate-900">${esc(pl.name)}</p>
-                              ${pl.badge ? `<span class="rounded-full bg-slate-900 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-white">${esc(pl.badge)}</span>` : ''}
+                              <p class="text-base font-bold text-slate-900">${esc(pl.name)}</p>
+                              ${(pl.highlightTag || pl.badge?.label) && pl.id === 'plus' ? `<span class="rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-bold tracking-wide text-white">${esc(pl.highlightTag || 'POPULAR')}</span>` : ''}
                             </div>
-                            <p class="text-xl font-extrabold text-slate-900">${esc(pl.billingLabel)}</p>
-                            <p class="text-xs text-slate-600">${esc(pl.description)}</p>
-                            <ul class="pt-2 space-y-1.5 text-xs text-slate-700">
-                              ${bullets.map((b) => `<li class="flex items-start gap-2"><span class="text-emerald-600 font-bold">✓</span><span>${esc(b)}</span></li>`).join('')}
+                            <p class="text-lg font-extrabold text-slate-900">${esc(showPrice)}${regularStrike}</p>
+                            <p class="text-[11px] text-slate-600">${esc(pl.description)}</p>
+                            <ul class="pt-1 space-y-1.5 text-[11px] text-slate-700">
+                              ${bullets.map((b) => `<li class="flex items-start gap-1.5"><span class="text-emerald-600 font-bold">✓</span><span>${esc(b)}</span></li>`).join('')}
                             </ul>
                           </div>
                           ${pl.priceInr > 0
-            ? `<button type="button" data-select-plan-id="${esc(pl.id)}" class="w-full rounded-full ${isPlus ? 'bg-slate-900 text-white hover:bg-slate-800' : 'border border-slate-300 bg-white text-slate-900 hover:bg-slate-50'} py-2.5 text-xs font-bold transition">${ctaLabel}</button>`
-            : `<button type="button" disabled class="w-full rounded-full border border-slate-200 bg-slate-100 py-2.5 text-xs font-semibold text-slate-400 cursor-not-allowed">${ctaLabel}</button>`
+            ? `<button type="button" data-select-plan-id="${esc(pl.id)}" class="w-full rounded-full ${isPlus ? 'bg-slate-900 text-white hover:bg-slate-800' : 'border border-slate-300 bg-white text-slate-900 hover:bg-slate-50'} py-2 text-xs font-bold transition">${ctaLabel}</button>`
+            : `<button type="button" disabled class="w-full rounded-full border border-slate-200 bg-slate-100 py-2 text-xs font-semibold text-slate-400 cursor-not-allowed">${ctaLabel}</button>`
           }
                         </div>
                       `;
       }).join('') : '<p class="col-span-full py-6 text-center text-slate-500">Loading plans...</p>'}
                   </div>
-                  <p class="text-center text-[11px] text-slate-400 pt-1">*Subject to fair usage limits.</p>
+
+                  ${addOnPacks.length ? `
+                    <div class="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-2.5">
+                      <div class="flex items-center justify-between">
+                        <p class="text-xs font-bold text-slate-900">Prepaid UPI Booster Packs (Valid 90 days · Plus / Pro / Business)</p>
+                      </div>
+                      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        ${addOnPacks.map((pk) => `
+                          <div class="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3">
+                            <div>
+                              <p class="font-bold text-slate-900">${esc(pk.name)}</p>
+                              <p class="text-[11px] text-slate-500">${esc(pk.description || '')}</p>
+                            </div>
+                            <button type="button" data-select-pack-id="${esc(pk.id)}" class="shrink-0 rounded-full bg-slate-900 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-sky-600">₹${esc(pk.priceInr)} · Add</button>
+                          </div>
+                        `).join('')}
+                      </div>
+                    </div>
+                  ` : ''}
+
+                  <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-2 text-[11px] text-slate-600">
+                    <p class="font-bold text-slate-800">Fair-Use &amp; Routing Policy</p>
+                    <p>Every tier includes transparent burst &amp; daily allowances. Once reached, everyday chat continues smoothly on our light fallback lane rather than locking you out.</p>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                      <div><strong class="text-slate-800">What happens at daily cap?</strong><br/>Everyday chat automatically switches to the light fallback lane until the window resets.</div>
+                      <div><strong class="text-slate-800">How does smartest-first routing work?</strong><br/>Pro &amp; Business prioritize top reasoning models first and failover cleanly on 429 rate limits.</div>
+                      <div><strong class="text-slate-800">Business privacy &amp; ZDR:</strong><br/>Business traffic routes only through enabled ZDR/paid endpoints or private local models unless your org consents otherwise.</div>
+                      <div><strong class="text-slate-800">Cumulative inheritance:</strong><br/>Every paid tier automatically inherits 100% of all lower-tier features and archives.</div>
+                    </div>
+                  </div>
                 `}
               </div>
             </div>
@@ -7355,6 +7499,7 @@
                 <div class="pointer-events-none absolute left-1/2 -translate-x-1/2 flex items-center gap-2 select-none">
                   <span class="h-7 w-7 shrink-0 overflow-hidden rounded-lg border border-slate-200 shadow-xs">${SPICI_BOT_LOGO_SVG}</span>
                   <span class="text-sm sm:text-base font-extrabold tracking-tight text-slate-900">Spici <span class="text-sky-600">AI</span></span>
+                  ${renderPlanBadgeHTML(state.entitlements || getCurrentUser(), 'agent')}
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0 z-10">
                   <button type="button" id="bot-temp-toggle-btn" class="${!isFresh || (botPromptDraft || '').trim().length > 0 || pendingBotMedia ? 'hidden' : 'inline-flex'} h-8 w-8 items-center justify-center rounded-full border transition ${state.botTempMode ? 'border-slate-900 bg-slate-900 text-white shadow-sm' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'}" title="Incognito" aria-label="Incognito">
@@ -10194,13 +10339,15 @@
       ]).then(([pData, mData]) => {
         if (pData && Array.isArray(pData.plans)) {
           state.billingPlans = pData.plans;
+          state.billingAddOnPacks = Array.isArray(pData.addOnPacks) ? pData.addOnPacks : [];
           state.billingMerchant = pData.merchant || null;
           state.billingRefundPolicy = pData.refundPolicy || null;
         }
         if (mData && mData.success) {
           state.billingMe = mData;
+          if (mData.entitlements) state.entitlements = mData.entitlements;
           if (mData.subscription && state.spiciSettings && state.spiciSettings.account) {
-            state.spiciSettings.account.plan = mData.subscription.planName || 'Free';
+            state.spiciSettings.account.plan = (mData.entitlements && mData.entitlements.planName) || mData.subscription.planName || 'Free';
           }
         }
         saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
@@ -10219,11 +10366,28 @@
       }
       return;
     }
+    if (t.closest('#bot-billing-cycle-monthly')) { state.billingCycle = 'monthly'; saveState(); renderBotView(); return; }
+    if (t.closest('#bot-billing-cycle-annual')) { state.billingCycle = 'annual'; saveState(); renderBotView(); return; }
+    const selectPackBtn = t.closest('[data-select-pack-id]');
+    if (selectPackBtn) {
+      if (!getCurrentUser()) { showToast('Please sign in to purchase a booster pack.', 'error'); return; }
+      const packId = selectPackBtn.dataset.selectPackId;
+      spiciApi('/api/billing/orders', { method: 'POST', body: { packId } }).then((d) => {
+        if (d && d.order) {
+          state.billingCheckoutOrder = d.order;
+          if (d.merchant) state.billingMerchant = d.merchant;
+          saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+        }
+      }).catch((err) => showToast(err.message || 'Could not start booster pack checkout', 'error'));
+      return;
+    }
     const selectPlanBtn = t.closest('[data-select-plan-id]');
     if (selectPlanBtn) {
       if (!getCurrentUser()) { showToast('Please sign in to upgrade your plan.', 'error'); return; }
       const planId = selectPlanBtn.dataset.selectPlanId;
-      spiciApi('/api/billing/orders', { method: 'POST', body: { planId } }).then((d) => {
+      const billingCycle = state.billingCycle === 'annual' ? 'annual' : 'monthly';
+      const seats = planId === 'business' ? 3 : 1;
+      spiciApi('/api/billing/orders', { method: 'POST', body: { planId, billingCycle, seats } }).then((d) => {
         if (d && d.order) {
           state.billingCheckoutOrder = d.order;
           if (d.merchant) state.billingMerchant = d.merchant;
@@ -13952,6 +14116,29 @@
     syncFromBackend({ fromRealtime: true });
   };
   sseSyncTimer = setInterval(pollUpdates, 30000);
+  if (typeof EventSource === 'function' && !sseSource) {
+    try {
+      sseSource = new EventSource('/api/events');
+      sseSource.addEventListener('plan_updated', (ev) => {
+        try {
+          const payload = JSON.parse(ev.data || '{}');
+          if (payload && payload.entitlements) {
+            state.entitlements = payload.entitlements;
+            if (state.spiciSettings && state.spiciSettings.account) {
+              state.spiciSettings.account.plan = payload.entitlements.planName || 'Free';
+            }
+            if (state.billingMe) {
+              state.billingMe.entitlements = payload.entitlements;
+            }
+            saveState();
+            showToast(`Plan updated: ${payload.entitlements.planName}`);
+            renderAll();
+            if (state.appTab === 'bot') renderBotView();
+          }
+        } catch {}
+      });
+    } catch {}
+  }
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       syncFromBackend({ fromRealtime: true });
