@@ -1068,6 +1068,7 @@
       }
       lastSnapshotUserId = nextUid;
       state.currentUserId = nextUid;
+      if (window.SpiciVoicePreloadGreeting) window.SpiciVoicePreloadGreeting(true);
       if (currentUser && state.activeBotSessionId && !isBotStreaming) {
         const activeSess = (state.botSessions || []).find((s) => s.id === state.activeBotSessionId);
         if (activeSess && Array.isArray(activeSess.messages)) {
@@ -4417,6 +4418,173 @@
       }).catch(() => { });
     }
   }
+
+  let voiceGreetingPersistedSessionId = null;
+  let voicePersistChain = Promise.resolve();
+
+  function syncCurrentVoiceSessionToStore(defaultTitle) {
+    if (state.botTempMode) return null;
+    if (!Array.isArray(state.botSessions)) state.botSessions = [];
+    const cleanMsgs = (state.botMessages || []).filter((m) => m && (m.text || m.media) && !m.statusText);
+    if (!state.activeBotSessionId) {
+      state.activeBotSessionId = 'bs-' + Date.now();
+    }
+    let sessIdx = state.botSessions.findIndex((s) => s.id === state.activeBotSessionId);
+    let sess = sessIdx >= 0 ? state.botSessions[sessIdx] : null;
+    if (!sess) {
+      const shortDate = new Date().toLocaleDateString([], { month: 'short', day: 'numeric' });
+      sess = {
+        id: state.activeBotSessionId,
+        title: defaultTitle || `Voice Chat - ${shortDate}`,
+        updatedAt: 'Just now',
+        mode: 'voice',
+        messages: []
+      };
+      state.botSessions.unshift(sess);
+    } else if (sessIdx > 0) {
+      state.botSessions.splice(sessIdx, 1);
+      state.botSessions.unshift(sess);
+    }
+    sess.messages = structuredClone(cleanMsgs);
+    sess.updatedAt = 'Just now';
+    saveState();
+    return sess;
+  }
+
+  function persistSessionRecord(sess, { keepalive = false } = {}) {
+    if (!sess || state.botTempMode || !getCurrentUser() || !Array.isArray(sess.messages) || !sess.messages.length) {
+      return Promise.resolve(null);
+    }
+    const payload = JSON.stringify({
+      id: sess.id,
+      title: sess.title,
+      messages: sess.messages,
+      modelMode: 'auto',
+      updatedLabel: 'Just now'
+    });
+    if (keepalive && typeof fetch === 'function') {
+      try {
+        fetch('/api/agent/sessions', {
+          method: 'POST',
+          credentials: 'same-origin',
+          keepalive: true,
+          headers: { 'Content-Type': 'application/json' },
+          body: payload
+        }).catch(() => {});
+      } catch {}
+      return Promise.resolve(null);
+    }
+    voicePersistChain = voicePersistChain
+      .then(() => spiciApi('/api/agent/sessions', {
+        method: 'POST',
+        body: JSON.parse(payload)
+      }))
+      .then((d) => {
+        if (d && Array.isArray(d.sessions)) {
+          state.botSessions = d.sessions;
+          saveState();
+          if (state.appTab === 'bot') {
+            renderBotView();
+            if (window.lucide) window.lucide.createIcons();
+          }
+        }
+        return d;
+      })
+      .catch(() => null);
+    return voicePersistChain;
+  }
+
+  window.SpiciVoiceSessionBridge = {
+    getUser() {
+      return getCurrentUser();
+    },
+    hasExistingMessages() {
+      return (state.botMessages || []).some((m) => m && (m.text || m.media) && !m.statusText);
+    },
+    getHistory() {
+      return (state.botMessages || [])
+        .filter((m) => m && m.text && !m.statusText)
+        .slice(-16)
+        .map((m) => ({
+          role: m.role === 'user' ? 'user' : 'assistant',
+          content: String(m.text || '').trim()
+        }));
+    },
+    onVoiceSessionStart({ greetingText, greetingTurnId } = {}) {
+      const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const shortDate = new Date().toLocaleDateString([], { month: 'short', day: 'numeric' });
+      if (!state.botTempMode && !state.activeBotSessionId) {
+        state.activeBotSessionId = 'bs-' + Date.now();
+      }
+      const sid = state.activeBotSessionId || null;
+      const shouldAppendGreeting = Boolean(greetingText)
+        && (state.botMessages || []).length === 0
+        && (!sid || voiceGreetingPersistedSessionId !== sid);
+      if (shouldAppendGreeting) {
+        if (sid) voiceGreetingPersistedSessionId = sid;
+        state.botMessages.push({
+          id: greetingTurnId || ('bm-b-' + Date.now()),
+          role: 'bot',
+          text: String(greetingText),
+          mode: 'voice',
+          statusText: '',
+          sources: [],
+          steps: [],
+          actionsTaken: [],
+          modelUsed: 'Spici AI',
+          time: nowLabel
+        });
+      }
+      const sess = syncCurrentVoiceSessionToStore(`Voice Chat - ${shortDate}`);
+      if (state.appTab === 'bot') {
+        renderBotView();
+        if (window.lucide) window.lucide.createIcons();
+      }
+      if (sess) persistSessionRecord(sess);
+      return sid;
+    },
+    onVoiceTurn({ role, text, turnId } = {}) {
+      const cleanText = String(text || '').trim();
+      if (!cleanText) return;
+      const normRole = role === 'user' ? 'user' : 'bot';
+      const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const existing = turnId ? (state.botMessages || []).find((m) => m && m.id === turnId) : null;
+      if (existing) {
+        existing.text = cleanText;
+        existing.mode = 'voice';
+      } else {
+        state.botMessages.push({
+          id: turnId || ('bm-' + (normRole === 'user' ? 'u' : 'b') + '-' + Date.now()),
+          role: normRole,
+          text: cleanText,
+          mode: 'voice',
+          statusText: '',
+          sources: [],
+          steps: [],
+          actionsTaken: [],
+          modelUsed: normRole === 'bot' ? 'Spici AI' : undefined,
+          time: nowLabel
+        });
+      }
+      const sess = syncCurrentVoiceSessionToStore();
+      if (sess && normRole === 'user' && (!sess.title || sess.title.startsWith('Voice Chat') || sess.title === 'New Chat')) {
+        sess.title = cleanText.slice(0, 48) || sess.title;
+        saveState();
+      }
+      if (state.appTab === 'bot') {
+        renderBotView();
+        if (window.lucide) window.lucide.createIcons();
+        const listEl = document.getElementById('bot-messages-list');
+        if (listEl) listEl.scrollTop = listEl.scrollHeight;
+      }
+      if (sess) persistSessionRecord(sess);
+    },
+    flush({ keepalive = false } = {}) {
+      const sess = syncCurrentVoiceSessionToStore();
+      if (sess) return persistSessionRecord(sess, { keepalive });
+      return Promise.resolve(null);
+    }
+  };
 
   async function askLiveGeminiIfConfigured(queryText, mediaInfo, fallbackRes, history = []) {
     const key = state.aiConfig && state.aiConfig.geminiKey ? state.aiConfig.geminiKey.trim() : '';
@@ -10854,7 +11022,14 @@
       return;
     }
     if (t.closest('#bot-new-chat-btn') || t.closest('#bot-top-new-chat-btn') || t.closest('#bot-clear-chat-btn')) {
+      if (window.SpiciVoiceModal && typeof window.SpiciVoiceModal.isOpen === 'function' && window.SpiciVoiceModal.isOpen()) {
+        window.SpiciVoiceModal.close();
+      }
       if (spiciVoiceMode) stopSpiciVoiceMode();
+      if (!state.botTempMode && (state.botMessages || []).length > 0 && window.SpiciVoiceSessionBridge) {
+        window.SpiciVoiceSessionBridge.flush({ keepalive: false });
+      }
+      voiceGreetingPersistedSessionId = null;
       activeBotRequestSeq += 1;
       if (activeBotAbortController) { try { activeBotAbortController.abort(); } catch { } activeBotAbortController = null; }
       isBotStreaming = false;
@@ -10878,11 +11053,15 @@
     }
     const loadSessBtn = t.closest('[data-load-session]');
     if (loadSessBtn) {
+      if (window.SpiciVoiceModal && typeof window.SpiciVoiceModal.isOpen === 'function' && window.SpiciVoiceModal.isOpen()) {
+        window.SpiciVoiceModal.close();
+      }
       if (spiciVoiceMode) stopSpiciVoiceMode();
       activeBotRequestSeq += 1;
       if (activeBotAbortController) { try { activeBotAbortController.abort(); } catch { } activeBotAbortController = null; }
       isBotStreaming = false; isBotThinking = false;
-      const s = (state.botSessions || []).find((x) => x.id === loadSessBtn.dataset.loadSession);
+      const targetSessId = loadSessBtn.dataset.loadSession;
+      const s = (state.botSessions || []).find((x) => x.id === targetSessId);
       if (s) {
         state.activeBotSessionId = s.id;
         state.botMessages = structuredClone(s.messages || []);
@@ -10893,6 +11072,20 @@
         state.botProfileMenuOpen = false;
         state.botAppMenuOpen = false;
         saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
+      }
+      if (getCurrentUser() && targetSessId) {
+        spiciApi(`/api/agent/sessions/${encodeURIComponent(targetSessId)}`)
+          .then((d) => {
+            if (d && d.session && state.activeBotSessionId === targetSessId) {
+              state.botMessages = structuredClone(d.session.messages || []);
+              const idx = (state.botSessions || []).findIndex((x) => x.id === targetSessId);
+              if (idx >= 0) state.botSessions[idx] = d.session;
+              saveState();
+              renderBotView();
+              if (window.lucide) window.lucide.createIcons();
+            }
+          })
+          .catch(() => {});
       }
       return;
     }

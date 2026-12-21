@@ -6,6 +6,7 @@ const multer = require('multer');
 const sharp = require('sharp');
 const { z } = require('zod');
 const db = require('../db/db');
+const { buildVoiceGreeting, buildNoDoubleGreetingInstruction } = require('../utils/voiceGreeting');
 const r2 = require('../r2');
 const mailer = require('../services/mailer');
 
@@ -633,11 +634,24 @@ router.post('/ai/live-token', async (req, res) => {
       ? ['models/gemini-3.8-live']
       : [primaryModel, 'models/gemini-3.8-live'];
 
+    let voiceUser = null;
+    if (req.session && req.session.userUuid) {
+      try {
+        voiceUser = await db.findByUuid(req.session.userUuid);
+      } catch {}
+    }
+    const greeting = buildVoiceGreeting(voiceUser);
+    const hasExistingMessages = Boolean(req.body && req.body.hasExistingMessages);
+    const noDoubleGreeting = hasExistingMessages
+      ? 'This is an ongoing conversation resumed from chat history. Do NOT say Namaste or greet/introduce yourself again. Wait silently for the user\'s next spoken message, then respond directly.'
+      : buildNoDoubleGreetingInstruction(greeting.firstName);
+
     const nowMs = Date.now();
     const expireTime = new Date(nowMs + 30 * 60 * 1000).toISOString();
     const newSessionExpireTime = new Date(nowMs + 2 * 60 * 1000).toISOString();
     const systemText = [
       'You are Spici AI, a warm, sharp podcast-style voice friend for Spirituality, Science, and everyday conversation.',
+      noDoubleGreeting,
       'MANDATORY RELAY RULE: NEVER answer any user question independently from your own memory.',
       'For EVERY user utterance, IMMEDIATELY call the `spici_langgraph_query` tool with the user\'s question and detected language.',
       'Once `spici_langgraph_query` returns the synthesized answer, speak ONLY that synthesized answer naturally—mirroring the user\'s exact language and code-switching (Tenglish, Hinglish, Telugu, Hindi, English) in 2-4 crisp conversational sentences (~35-70 words) with zero markdown or headings.',
@@ -664,7 +678,7 @@ router.post('/ai/live-token', async (req, res) => {
                 speechConfig: {
                   voiceConfig: {
                     prebuiltVoiceConfig: {
-                      voiceName: 'Aoede'
+                      voiceName: 'Sulafat'
                     }
                   }
                 }
@@ -1809,6 +1823,19 @@ router.get('/agent/sessions', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('Get agent sessions error:', err);
     return res.status(500).json({ success: false, error: 'Failed to load sessions.' });
+  }
+});
+
+router.get('/agent/sessions/:id', requireAuth, async (req, res) => {
+  try {
+    const session = await db.getAgentSession(req.params.id, req.currentUser.uuid);
+    if (!session) {
+      return res.status(404).json({ success: false, error: 'Session not found.' });
+    }
+    return res.json({ success: true, session });
+  } catch (err) {
+    console.error('Get agent session error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to load session.' });
   }
 });
 

@@ -1,4 +1,6 @@
 const express = require('express');
+const fs = require('fs');
+const path = require('path');
 const router = express.Router();
 const db = require('../db/db');
 const plansCfg = require('../config/plans');
@@ -8,6 +10,162 @@ const {
   sanitizeSpiciOutput,
   createVoiceClauseSplitter
 } = require('../agent/spiciOutputGuard');
+const {
+  buildVoiceGreeting,
+  buildWavHeader,
+  buildNoDoubleGreetingInstruction
+} = require('../utils/voiceGreeting');
+
+const GREETING_CACHE_DIR = process.env.VERCEL
+  ? path.join('/tmp', 'spici-voice-greetings')
+  : path.join(__dirname, '..', '..', 'data', 'voice-greetings');
+const STATIC_NAMASTE_WAV = path.join(__dirname, '..', '..', 'public', 'audio', 'namaste.wav');
+const GREETING_MEM_CACHE = new Map();
+const GREETING_INFLIGHT = new Map();
+
+async function resolveSessionUser(req) {
+  if (!req.session || !req.session.userUuid) return null;
+  try {
+    const user = await db.findByUuid(req.session.userUuid);
+    return user && user.is_active ? user : null;
+  } catch {
+    return null;
+  }
+}
+
+async function synthesizeGeminiGreetingWav(spokenText) {
+  const geminiKey = String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+  if (!geminiKey) return null;
+
+  const baseUrl = String(process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '');
+  const prompts = [
+    `Say warmly and naturally in Telugu: ${spokenText}`,
+    `Please say this warm Telugu greeting aloud: ${spokenText}`
+  ];
+
+  for (const promptText of prompts) {
+    const resp = await fetch(
+      `${baseUrl}/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(geminiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(8000),
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: promptText }] }],
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: 'Sulafat' }
+              }
+            }
+          }
+        })
+      }
+    );
+    if (!resp.ok) continue;
+    const data = await resp.json().catch(() => null);
+    const candidate = data?.candidates?.[0];
+    const inlineAudio = candidate?.content?.parts?.find((p) => p?.inlineData?.data)?.inlineData;
+    if (!inlineAudio || !inlineAudio.data || candidate?.finishReason === 'OTHER') {
+      continue;
+    }
+
+    const rawBuf = Buffer.from(inlineAudio.data, 'base64');
+    const mime = String(inlineAudio.mimeType || '').toLowerCase();
+    if (mime.includes('wav') || (rawBuf.length >= 12 && rawBuf.subarray(0, 4).toString('ascii') === 'RIFF')) {
+      return rawBuf;
+    }
+    return Buffer.concat([buildWavHeader(rawBuf.length, 24000, 1, 16), rawBuf]);
+  }
+  return null;
+}
+
+async function getOrGenerateGreetingWav(greeting) {
+  const { cacheKey, spokenText, isGuest } = greeting;
+  if (GREETING_MEM_CACHE.has(cacheKey)) {
+    return { buffer: GREETING_MEM_CACHE.get(cacheKey), isFallback: false };
+  }
+
+  const diskPath = path.join(GREETING_CACHE_DIR, `${cacheKey}.wav`);
+  try {
+    if (fs.existsSync(diskPath)) {
+      const buf = await fs.promises.readFile(diskPath);
+      if (buf && buf.length > 44) {
+        GREETING_MEM_CACHE.set(cacheKey, buf);
+        return { buffer: buf, isFallback: false };
+      }
+    }
+  } catch {}
+
+  if (isGuest && fs.existsSync(STATIC_NAMASTE_WAV)) {
+    try {
+      const buf = await fs.promises.readFile(STATIC_NAMASTE_WAV);
+      if (buf && buf.length > 44) {
+        GREETING_MEM_CACHE.set(cacheKey, buf);
+        return { buffer: buf, isFallback: false };
+      }
+    } catch {}
+  }
+
+  if (GREETING_INFLIGHT.has(cacheKey)) {
+    return GREETING_INFLIGHT.get(cacheKey);
+  }
+
+  const genPromise = (async () => {
+    try {
+      const wavBuf = await synthesizeGeminiGreetingWav(spokenText);
+      if (wavBuf && wavBuf.length > 44) {
+        try {
+          await fs.promises.mkdir(GREETING_CACHE_DIR, { recursive: true });
+          const tmpPath = `${diskPath}.${process.pid}.${Date.now()}.tmp`;
+          await fs.promises.writeFile(tmpPath, wavBuf);
+          await fs.promises.rename(tmpPath, diskPath);
+        } catch {}
+        GREETING_MEM_CACHE.set(cacheKey, wavBuf);
+        return { buffer: wavBuf, isFallback: false };
+      }
+    } catch (err) {
+      console.warn('[voice/greeting] synthesis error:', err?.message || err);
+    }
+
+    if (fs.existsSync(STATIC_NAMASTE_WAV)) {
+      try {
+        const fallbackBuf = await fs.promises.readFile(STATIC_NAMASTE_WAV);
+        if (fallbackBuf && fallbackBuf.length > 44) {
+          return { buffer: fallbackBuf, isFallback: true };
+        }
+      } catch {}
+    }
+    return { buffer: null, isFallback: true };
+  })().finally(() => {
+    GREETING_INFLIGHT.delete(cacheKey);
+  });
+
+  GREETING_INFLIGHT.set(cacheKey, genPromise);
+  return genPromise;
+}
+
+router.get('/greeting', async (req, res) => {
+  try {
+    const user = await resolveSessionUser(req);
+    const greeting = buildVoiceGreeting(user);
+    const result = await getOrGenerateGreetingWav(greeting);
+    if (!result || !result.buffer) {
+      return res.status(503).json({ error: 'Voice greeting audio unavailable.' });
+    }
+    res.setHeader('Content-Type', 'audio/wav');
+    res.setHeader(
+      'Cache-Control',
+      result.isFallback ? 'no-store' : 'public, max-age=31536000, immutable'
+    );
+    res.setHeader('X-Greeting-Cache-Key', greeting.cacheKey);
+    return res.send(result.buffer);
+  } catch (err) {
+    console.error('[voice/greeting] error:', err);
+    return res.status(500).json({ error: 'Failed to load voice greeting.' });
+  }
+});
 
 const LANGUAGE_NAMES = {
   auto: 'the same language the user spoke (Telugu, Tenglish, Hindi, Hinglish, English, or any Indian language)',
@@ -49,7 +207,7 @@ function detectLanguageCode(text, requestedLang) {
   return 'en-IN';
 }
 
-function buildVoiceSystemInstruction(effectiveLang, isFollowUpTurn = false) {
+function buildVoiceSystemInstruction(effectiveLang, isFollowUpTurn = false, firstName = '') {
   const langLabel = LANGUAGE_NAMES[effectiveLang] || LANGUAGE_NAMES.auto;
   const langRule =
     effectiveLang === 'auto'
@@ -58,7 +216,7 @@ function buildVoiceSystemInstruction(effectiveLang, isFollowUpTurn = false) {
 
   const turnRule = isFollowUpTurn
     ? 'FOLLOW-UP CONTINUITY RULE (MANDATORY): This is an ongoing multi-turn conversation. STRICTLY FORBIDDEN: Do NOT greet or reset with "Namaste", "Hello", "Hi", "How can I help you?", or "మీకు ఏదైనా సహాయపడగలను". Build directly on the previous turn in an organized step-by-step progression (Step 1 -> Step 2 -> Step 3) and resolve short follow-ups ("Next step", "Why?", "దాని తర్వాత?") seamlessly.'
-    : 'Greet ONCE briefly at the very start if appropriate ("నమస్తే!" for Telugu, "नमस्ते!" for Hindi, "Namaste!" for English/code-switched), then answer directly on follow-up turns with zero repeated greetings.';
+    : buildNoDoubleGreetingInstruction(firstName);
 
   return [
     'CRITICAL: Never speak, output, or include any thinking process, step-by-step analysis, translation notes, or meta-commentary. Begin immediately with the concise final spoken reply in the user\'s language.',
@@ -115,13 +273,16 @@ router.post('/session', async (req, res) => {
 
     const model = String(data?.model || 'gemini-4-live').replace(/^models\//, '').trim() || 'gemini-4-live';
     const fallbackModel = String(data?.fallbackModel || 'gemini-3.8-live').replace(/^models\//, '').trim() || 'gemini-3.8-live';
+    const user = await resolveSessionUser(req);
+    const greeting = buildVoiceGreeting(user);
 
+    const isFollowUpTurn = Boolean(req.body && req.body.hasExistingMessages);
     return res.json({
       mode: 'live',
       token,
       model,
       fallbackModel,
-      systemInstruction: buildVoiceSystemInstruction(effectiveLang)
+      systemInstruction: buildVoiceSystemInstruction(effectiveLang, isFollowUpTurn, greeting.firstName)
     });
   } catch (err) {
     console.warn('[voice/session] falling back to /api/voice/chat:', err?.message || err);
@@ -246,5 +407,7 @@ router.post('/chat', async (req, res) => {
     return res.status(500).json({ error: err?.message || 'Failed to process voice message.' });
   }
 });
+
+router.synthesizeGeminiGreetingWav = synthesizeGeminiGreetingWav;
 
 module.exports = router;

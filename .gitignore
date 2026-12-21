@@ -34,3 +34,5 @@ tmp/
 *.patch
 
 *.bak*
+
+data/voice-greetings/*.wav

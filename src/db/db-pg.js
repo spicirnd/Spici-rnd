@@ -2095,7 +2095,7 @@ function createPgDb(connectionString) {
       const ex = await query('SELECT created_ts FROM agent_sessions WHERE id = $1 AND user_id = $2 LIMIT 1', [id, userId]);
       const now = Date.now();
       const createdTs = ex.rows[0] ? Number(ex.rows[0].created_ts) : now;
-      const cappedMessages = Array.isArray(messages) ? messages.slice(-20) : [];
+      const cappedMessages = Array.isArray(messages) ? messages.slice(-60) : [];
       await query(
         `INSERT INTO agent_sessions (id, user_id, title, messages_json, model_mode, updated_label, created_ts, updated_ts)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8)

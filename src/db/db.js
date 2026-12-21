@@ -1751,7 +1751,7 @@ const sqliteApi = {
     const existing = db.prepare('SELECT created_ts FROM agent_sessions WHERE id = ? AND user_id = ?').get(id, userId);
     const now = Date.now();
     const createdTs = existing ? existing.created_ts : now;
-    const cappedMessages = Array.isArray(messages) ? messages.slice(-20) : [];
+    const cappedMessages = Array.isArray(messages) ? messages.slice(-60) : [];
     db.prepare(`
       INSERT OR REPLACE INTO agent_sessions (id, user_id, title, messages_json, model_mode, updated_label, created_ts, updated_ts)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)

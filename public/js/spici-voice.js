@@ -490,6 +490,192 @@
     let microAckTimer = null;
     let microAckActiveNodes = [];
 
+    // Zero-latency personalized greeting preload & playback state
+    let preloadedGreetingKey = '';
+    let preloadedGreetingBytes = null;
+    let preloadedFallbackBytes = null;
+    let decodedGreetingCache = { key: '', sampleRate: 0, buffer: null };
+    let decodedFallbackCache = { sampleRate: 0, buffer: null };
+    let greetingActiveSource = null;
+    let greetingFallbackAudio = null;
+    let isGreetingPlaying = false;
+    let greetingPreloadInflight = '';
+
+    function getUserGreetingInfo() {
+      let userObj = null;
+      try {
+        if (window.SpiciVoiceSessionBridge && typeof window.SpiciVoiceSessionBridge.getUser === 'function') {
+          userObj = window.SpiciVoiceSessionBridge.getUser();
+        }
+      } catch {}
+      if (!userObj) {
+        try {
+          const raw = localStorage.getItem('spici_user_v2');
+          if (raw) userObj = JSON.parse(raw);
+        } catch {}
+      }
+      const rawName = userObj && typeof userObj === 'object'
+        ? (userObj.display_name || userObj.displayName || userObj.name || userObj.username || '')
+        : '';
+      const cleaned = String(rawName || '')
+        .replace(/^@+/, '')
+        .replace(/[\u0000-\u001F\u007F]/g, ' ')
+        .replace(/\p{Extended_Pictographic}/gu, '')
+        .trim();
+      const firstToken = cleaned ? (cleaned.split(/[\s._-]+/).filter(Boolean)[0] || '') : '';
+      const sanitized = firstToken.replace(/[^\p{L}\p{N}]/gu, '').trim().slice(0, 32);
+      const lower = sanitized.toLowerCase();
+      const firstName = (!sanitized || lower === 'guest' || lower === 'anonymous' || lower === 'user') ? '' : sanitized;
+      const asciiSlug = firstName ? firstName.toLowerCase().replace(/[^a-z0-9_-]/g, '') : '';
+      const slug = firstName ? (asciiSlug || `u-${encodeURIComponent(firstName.toLowerCase())}`) : 'guest';
+      const cacheKey = `sulafat_te_${slug}`;
+      return {
+        firstName,
+        isGuest: !firstName,
+        displayText: firstName ? `Namaste 🙏 ${firstName}` : 'Namaste 🙏',
+        spokenText: firstName ? `నమస్తే ${firstName}` : 'నమస్తే',
+        cacheKey
+      };
+    }
+
+    function preloadGreetingAudio(force = false) {
+      if (!preloadedFallbackBytes) {
+        fetch('/audio/namaste.wav', { credentials: 'same-origin' })
+          .then((r) => (r.ok ? r.arrayBuffer() : null))
+          .then((buf) => {
+            if (buf && buf.byteLength > 44) {
+              preloadedFallbackBytes = buf;
+            }
+          })
+          .catch(() => {});
+      }
+      const info = getUserGreetingInfo();
+      if (!force && preloadedGreetingKey === info.cacheKey && preloadedGreetingBytes) return;
+      if (!force && greetingPreloadInflight === info.cacheKey) return;
+      greetingPreloadInflight = info.cacheKey;
+      fetch(`/api/voice/greeting?k=${encodeURIComponent(info.cacheKey)}`, { credentials: 'same-origin' })
+        .then((r) => (r.ok ? r.arrayBuffer() : null))
+        .then((buf) => {
+          if (buf && buf.byteLength > 44) {
+            preloadedGreetingKey = info.cacheKey;
+            preloadedGreetingBytes = buf;
+            if (decodedGreetingCache.key !== info.cacheKey) {
+              decodedGreetingCache = { key: '', sampleRate: 0, buffer: null };
+            }
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (greetingPreloadInflight === info.cacheKey) greetingPreloadInflight = '';
+        });
+    }
+
+    function stopGreetingPlayback() {
+      isGreetingPlaying = false;
+      if (greetingActiveSource) {
+        try {
+          greetingActiveSource.onended = null;
+          greetingActiveSource.stop();
+        } catch {}
+        greetingActiveSource = null;
+      }
+      if (greetingFallbackAudio) {
+        try {
+          greetingFallbackAudio.onended = null;
+          greetingFallbackAudio.onerror = null;
+          greetingFallbackAudio.pause();
+          greetingFallbackAudio.src = '';
+        } catch {}
+        greetingFallbackAudio = null;
+      }
+    }
+
+    function startInstantGreetingPlayback(ctx, greetingInfo, gen) {
+      stopGreetingPlayback();
+      isGreetingPlaying = true;
+      isSpeaking = true;
+      setOrbState('speaking');
+
+      const finishGreeting = () => {
+        if (!isGreetingPlaying && !greetingActiveSource && !greetingFallbackAudio) return;
+        isGreetingPlaying = false;
+        greetingActiveSource = null;
+        greetingFallbackAudio = null;
+        livePlaybackCooldownUntil = Date.now() + 250;
+        if (liveActiveSources.length === 0) {
+          isSpeaking = false;
+          updateOrbVolumeGlow(0);
+          if (isOpen) {
+            setOrbState(isMuted ? 'muted' : 'listening');
+          }
+        }
+        if (isOpen && gen === liveSessionGen && voiceEngineMode === 'fallback' && !isMuted && !isProcessing) {
+          startListening();
+        }
+      };
+
+      const playDecodedBuffer = (audioBuf) => {
+        if (!isOpen || gen !== liveSessionGen || !isGreetingPlaying || !ctx) {
+          finishGreeting();
+          return;
+        }
+        try {
+          if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+          const src = ctx.createBufferSource();
+          src.buffer = audioBuf;
+          src.connect(ctx.destination);
+          greetingActiveSource = src;
+          src.onended = finishGreeting;
+          src.start(0);
+        } catch {
+          finishGreeting();
+        }
+      };
+
+      // 1. Reuse already-decoded AudioBuffer for zero-latency replay
+      if (ctx && decodedGreetingCache.buffer && decodedGreetingCache.key === greetingInfo.cacheKey && decodedGreetingCache.sampleRate === ctx.sampleRate) {
+        playDecodedBuffer(decodedGreetingCache.buffer);
+        return;
+      }
+
+      // 2. Decode preloaded personalized WAV bytes
+      if (ctx && preloadedGreetingBytes && preloadedGreetingKey === greetingInfo.cacheKey) {
+        ctx.decodeAudioData(preloadedGreetingBytes.slice(0))
+          .then((audioBuf) => {
+            decodedGreetingCache = { key: greetingInfo.cacheKey, sampleRate: ctx.sampleRate, buffer: audioBuf };
+            playDecodedBuffer(audioBuf);
+          })
+          .catch(() => finishGreeting());
+        return;
+      }
+
+      // 3. Fallback to preloaded static /audio/namaste.wav (decode once, then reuse)
+      if (ctx && decodedFallbackCache.buffer && decodedFallbackCache.sampleRate === ctx.sampleRate) {
+        playDecodedBuffer(decodedFallbackCache.buffer);
+        return;
+      }
+      if (ctx && preloadedFallbackBytes) {
+        ctx.decodeAudioData(preloadedFallbackBytes.slice(0))
+          .then((audioBuf) => {
+            decodedFallbackCache = { sampleRate: ctx.sampleRate, buffer: audioBuf };
+            playDecodedBuffer(audioBuf);
+          })
+          .catch(() => finishGreeting());
+        return;
+      }
+
+      // 4. Last-resort direct audio element fallback to static /audio/namaste.wav
+      try {
+        const audio = new Audio('/audio/namaste.wav');
+        greetingFallbackAudio = audio;
+        audio.onended = finishGreeting;
+        audio.onerror = finishGreeting;
+        audio.play().catch(finishGreeting);
+      } catch {
+        finishGreeting();
+      }
+    }
+
     const STOP_WORDS_RE = /^(?:stop|wait|ఆపు|ఆగు|ruko|bas)[.!?\s]*$/i;
 
     const GUEST_TRIAL_LIMIT_SEC = 120;
@@ -595,7 +781,7 @@
       return out.trim();
     }
 
-    function appendTranscript(role, text, turnId = '') {
+    function appendTranscript(role, text, turnId = '', opts = {}) {
       if (role !== 'user' && role !== 'assistant') return;
       const cleanText = role === 'assistant' ? stripThinkingFromTranscript(text) : String(text || '').trim();
       if (!cleanText) return;
@@ -607,6 +793,21 @@
         } else {
           callTurns.push({ role: normRole, text: cleanText, turnId });
         }
+      } else {
+        callTurns.push({ role: normRole, text: cleanText });
+      }
+      if (!opts.skipPersist) {
+        try {
+          if (window.SpiciVoiceSessionBridge && typeof window.SpiciVoiceSessionBridge.onVoiceTurn === 'function') {
+            window.SpiciVoiceSessionBridge.onVoiceTurn({
+              role: role === 'user' ? 'user' : 'bot',
+              text: cleanText,
+              turnId: turnId || `vt-${role}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+            });
+          }
+        } catch {}
+      }
+      if (turnId) {
         const existingEl = transcriptBox.querySelector(`.sv-t-line.${role}[data-turn-id="${turnId}"]`);
         if (existingEl) {
           const spanEl = existingEl.querySelector('span');
@@ -618,8 +819,6 @@
           });
           return;
         }
-      } else {
-        callTurns.push({ role: normRole, text: cleanText });
       }
       const line = document.createElement('div');
       line.className = `sv-t-line ${role}`;
@@ -1436,6 +1635,7 @@
     }
 
     function clearLivePlaybackQueue() {
+      stopGreetingPlayback();
       for (let i = 0; i < liveActiveSources.length; i++) {
         try {
           liveActiveSources[i].onended = null;
@@ -1505,12 +1705,25 @@
       }
     }
 
-    function stopLiveMode() {
+    function stopLiveMode(opts = {}) {
+      const preserveGreeting = Boolean(opts && opts.preserveGreeting);
       modal._liveSetupReady = false;
       liveSessionGen += 1;
       cancelMicroAckPulse();
       flushLiveTranscriptTurns();
-      clearLivePlaybackQueue();
+      if (preserveGreeting) {
+        for (let i = 0; i < liveActiveSources.length; i++) {
+          try {
+            liveActiveSources[i].onended = null;
+            liveActiveSources[i].stop();
+          } catch {}
+        }
+        liveActiveSources = [];
+        liveNextPlayTime = 0;
+        livePlaybackCooldownUntil = 0;
+      } else {
+        clearLivePlaybackQueue();
+      }
       updateOrbVolumeGlow(0);
 
       if (liveMicProcessor) {
@@ -1651,8 +1864,12 @@
 
     function startFallbackChatMode() {
       voiceEngineMode = 'fallback';
-      stopLiveMode();
+      stopLiveMode({ preserveGreeting: true });
       if (!isOpen) return;
+      if (isGreetingPlaying) {
+        setOrbState('speaking');
+        return;
+      }
       setOrbState(isMuted ? 'muted' : 'listening');
       if (!isMuted) startListening();
     }
@@ -1692,7 +1909,7 @@
                   responseModalities: ['AUDIO'],
                   speechConfig: {
                     voiceConfig: {
-                      prebuiltVoiceConfig: { voiceName: 'Aoede' }
+                      prebuiltVoiceConfig: { voiceName: 'Sulafat' }
                     }
                   },
                   thinkingConfig: { thinkingBudget: 0 }
@@ -1723,7 +1940,9 @@
           setupCompleted = true;
           modal._liveSetupReady = true;
           console.log('[spici-voice] Gemini Live setupComplete -> mic streaming active');
-          setOrbState(isMuted ? 'muted' : 'listening');
+          if (!isGreetingPlaying) {
+            setOrbState(isMuted ? 'muted' : 'listening');
+          }
           return;
         }
 
@@ -1857,7 +2076,7 @@
       const preservedCtx = prewarmed?.ctx || null;
       const preservedStream = prewarmed?.stream || null;
       const preservedWorklet = Boolean(prewarmed?.workletReady);
-      stopLiveMode();
+      stopLiveMode({ preserveGreeting: true });
       voiceEngineMode = 'live';
       liveSessionGen += 1;
       const gen = liveSessionGen;
@@ -1897,6 +2116,11 @@
         const handleMicFloat32 = (inputData) => {
           if (!isOpen || gen !== liveSessionGen || isMuted) return;
           if (!liveWs || liveWs.readyState !== WebSocket.OPEN || !modal._liveSetupReady) return;
+          if (isGreetingPlaying) {
+            pcmQueue = [];
+            pcmSampleCount = 0;
+            return;
+          }
           if (modal._liveToolPending) {
             pcmQueue = [];
             pcmSampleCount = 0;
@@ -2008,8 +2232,13 @@
           signal: ctrl.signal
         }).finally(() => clearTimeout(tid));
       };
+      const hasExistingMessages = Boolean(
+        window.SpiciVoiceSessionBridge &&
+        typeof window.SpiciVoiceSessionBridge.hasExistingMessages === 'function' &&
+        window.SpiciVoiceSessionBridge.hasExistingMessages()
+      );
       try {
-        const liveRes = await fetchWithTimeout('/api/ai/live-token', { language: selectedLang }, 3200);
+        const liveRes = await fetchWithTimeout('/api/ai/live-token', { language: selectedLang, hasExistingMessages }, 3200);
         const liveData = await liveRes.json().catch(() => null);
         if (liveRes.ok && liveData && liveData.token) {
           const cleanModel = String(liveData.model || 'gemini-4-live').replace(/^models\//, '');
@@ -2026,7 +2255,8 @@
       try {
         const res = await fetchWithTimeout('/api/voice/session', {
           language: selectedLang,
-          preferredLanguage: selectedLang
+          preferredLanguage: selectedLang,
+          hasExistingMessages
         }, 2800);
         const data = await res.json().catch(() => null);
         if (res.ok && data && data.mode === 'live' && data.token) {
@@ -2075,22 +2305,66 @@
     }
 
     function openModal() {
-      ensureSharedAudioCtx();
+      const ctx = ensureSharedAudioCtx();
+      try {
+        if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+      } catch {}
       isOpen = true;
       isMuted = false;
       isProcessing = false;
       isSpeaking = false;
       callTurns = [];
       callStartTime = Date.now();
+      voiceSessionId = `vs-${Date.now()}`;
       transcriptBox.innerHTML = '';
       muteBtn.classList.remove('muted');
-      setOrbState('listening');
       modal.classList.add('open');
+
+      try {
+        if (window.SpiciVoiceSessionBridge && typeof window.SpiciVoiceSessionBridge.getHistory === 'function') {
+          const prior = window.SpiciVoiceSessionBridge.getHistory();
+          if (Array.isArray(prior) && prior.length) {
+            history = prior.slice(-16);
+          }
+        }
+      } catch {}
+
+      const hasExistingMessages = Boolean(
+        window.SpiciVoiceSessionBridge &&
+        typeof window.SpiciVoiceSessionBridge.hasExistingMessages === 'function' &&
+        window.SpiciVoiceSessionBridge.hasExistingMessages()
+      );
+
+      if (!hasExistingMessages) {
+        const greetingInfo = getUserGreetingInfo();
+        const greetingTurnId = `greeting-${Date.now()}`;
+        appendTranscript('assistant', greetingInfo.displayText, greetingTurnId, { skipPersist: true });
+        try {
+          if (window.SpiciVoiceSessionBridge && typeof window.SpiciVoiceSessionBridge.onVoiceSessionStart === 'function') {
+            const bridgeSessionId = window.SpiciVoiceSessionBridge.onVoiceSessionStart({
+              greetingText: greetingInfo.displayText,
+              greetingTurnId
+            });
+            if (bridgeSessionId) voiceSessionId = bridgeSessionId;
+          }
+        } catch {}
+
+        startInstantGreetingPlayback(ctx, greetingInfo, liveSessionGen);
+      } else {
+        setOrbState('listening');
+        try {
+          if (window.SpiciVoiceSessionBridge && typeof window.SpiciVoiceSessionBridge.onVoiceSessionStart === 'function') {
+            const bridgeSessionId = window.SpiciVoiceSessionBridge.onVoiceSessionStart({});
+            if (bridgeSessionId) voiceSessionId = bridgeSessionId;
+          }
+        } catch {}
+      }
       startGuestTrialTimer();
       startVoiceSession();
     }
 
     function closeModal() {
+      if (!isOpen && !modal.classList.contains('open')) return;
       isOpen = false;
       isProcessing = false;
       clearGuestTrialTimer();
@@ -2099,13 +2373,19 @@
         activeRequestController = null;
       }
       modal._speakGen = (modal._speakGen || 0) + 1;
+      stopGreetingPlayback();
       stopBargeInMonitor();
       stopActiveFallbackAudio();
       stopLiveMode();
       stopRecognition();
       stopSpeech();
       modal.classList.remove('open');
-      if (callTurns.length > 0) {
+      try {
+        if (window.SpiciVoiceSessionBridge && typeof window.SpiciVoiceSessionBridge.flush === 'function') {
+          window.SpiciVoiceSessionBridge.flush({ keepalive: false });
+        }
+      } catch {}
+      if (callTurns.length > 0 && (!window.SpiciVoiceSessionBridge || typeof window.SpiciVoiceSessionBridge.onVoiceSessionStart !== 'function')) {
         appendEndOfCallCard(callTurns, Date.now() - callStartTime);
       }
     }
@@ -2114,6 +2394,14 @@
     endBtn.addEventListener('click', closeModal);
 
     orbWrap.addEventListener('click', () => {
+      if (isGreetingPlaying) {
+        stopGreetingPlayback();
+        isSpeaking = false;
+        updateOrbVolumeGlow(0);
+        setOrbState(isMuted ? 'muted' : 'listening');
+        if (voiceEngineMode === 'fallback' && !isMuted && !isProcessing) startListening();
+        return;
+      }
       if (voiceEngineMode === 'live') {
         if (isSpeaking) {
           clearLivePlaybackQueue();
@@ -2134,6 +2422,11 @@
     muteBtn.addEventListener('click', () => {
       isMuted = !isMuted;
       muteBtn.classList.toggle('muted', isMuted);
+      if (isMuted && isGreetingPlaying) {
+        stopGreetingPlayback();
+        isSpeaking = false;
+        updateOrbVolumeGlow(0);
+      }
       if (voiceEngineMode === 'live') {
         updateOrbVolumeGlow(0);
         setOrbState(isMuted ? 'muted' : (isSpeaking ? 'speaking' : 'listening'));
@@ -2147,7 +2440,7 @@
         stopRecognition();
         setOrbState('muted');
       } else {
-        startListening();
+        if (!isGreetingPlaying) startListening();
       }
     });
 
@@ -2217,6 +2510,33 @@
     const settingsObserver = new MutationObserver(() => injectVoiceSettingsRow());
     settingsObserver.observe(document.body, { childList: true, subtree: true });
     injectVoiceSettingsRow();
+
+    window.SpiciVoicePreloadGreeting = (force = false) => preloadGreetingAudio(force);
+    window.SpiciVoiceModal = {
+      close: closeModal,
+      isOpen: () => isOpen,
+      preloadGreeting: (force = false) => preloadGreetingAudio(force),
+      getGreetingInfo: () => getUserGreetingInfo()
+    };
+
+    const handleUnloadFlush = () => {
+      if (!isOpen && !callTurns.length) return;
+      try { flushLiveTranscriptTurns(); } catch {}
+      try {
+        if (window.SpiciVoiceSessionBridge && typeof window.SpiciVoiceSessionBridge.flush === 'function') {
+          window.SpiciVoiceSessionBridge.flush({ keepalive: true });
+        }
+      } catch {}
+    };
+    window.addEventListener('pagehide', handleUnloadFlush);
+    window.addEventListener('beforeunload', handleUnloadFlush);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden' && isOpen) {
+        handleUnloadFlush();
+      }
+    });
+
+    preloadGreetingAudio();
   }
 
   if (document.readyState === 'loading') {
