@@ -666,7 +666,8 @@ try {
           WHEN LOWER((SELECT s.plan_id FROM user_subscriptions s WHERE s.user_id = users.uuid)) IN ('business', 'business_pilot') THEN 1
           ELSE is_verified_org
         END
-    WHERE COALESCE(plan, 'free') = 'free'
+    WHERE plan_started_at IS NULL
+      AND COALESCE(plan, 'free') = 'free'
       AND EXISTS (SELECT 1 FROM user_subscriptions s WHERE s.user_id = users.uuid AND LOWER(COALESCE(s.plan_id, 'free')) != 'free');
   `);
 } catch {}
@@ -2512,28 +2513,45 @@ const sqliteApi = {
         if (adminOverrideAmount && Number(order.amount_inr) !== expectedInr) {
           console.warn(`[BillingAudit] Admin ${adminEmail} approved order ${orderId} with amount override (paid ₹${order.amount_inr}, expected ₹${expectedInr})`);
         }
-        db.prepare(`UPDATE billing_orders SET status = 'verified', verified_by = ?, verified_at = ?, rejection_reason = '', updated_at = ? WHERE id = ?`)
-          .run(adminEmail, now, now, orderId);
+        if (order.pack_id) {
+          const pack = plansCfg.config.addOnPacks[order.pack_id];
+          if (!pack) {
+            throw Object.assign(new Error('Booster pack not found.'), { statusCode: 400 });
+          }
+        }
 
         const userRow = db.prepare('SELECT * FROM users WHERE uuid = ? LIMIT 1').get(order.user_id);
 
         if (order.pack_id) {
           const pack = plansCfg.config.addOnPacks[order.pack_id];
-          if (pack) {
-            const expIso = new Date(now + Number(pack.validDays || 90) * 86400000).toISOString();
-            db.prepare(
-              `INSERT INTO user_addons (id, user_id, pack_id, remaining_images, remaining_voice_minutes, expires_at, payment_id, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-            ).run(`addon-${now}-${Math.floor(Math.random() * 10000)}`, order.user_id, pack.id, Number(pack.images || 0), Number(pack.voiceMinutes || 0), expIso, order.id, nowIso);
-          }
+          db.prepare(`UPDATE billing_orders SET status = 'verified', verified_by = ?, verified_at = ?, rejection_reason = '', updated_at = ? WHERE id = ?`)
+            .run(adminEmail, now, now, orderId);
+          const expIso = new Date(now + Number(pack.validDays || 90) * 86400000).toISOString();
+          db.prepare(
+            `INSERT INTO user_addons (id, user_id, pack_id, remaining_images, remaining_voice_minutes, expires_at, payment_id, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+          ).run(`addon-${now}-${Math.floor(Math.random() * 10000)}`, order.user_id, pack.id, Number(pack.images || 0), Number(pack.voiceMinutes || 0), expIso, order.id, nowIso);
         } else {
           const isOwner = plansCfg.isOwnerUser(userRow);
           const cycleDays = Number(order.duration_days || (order.billing_cycle === 'annual' ? 365 : 30));
-          const existingExpMs = userRow?.plan_expires_at ? Date.parse(userRow.plan_expires_at) : 0;
+          const existingExpMs = userRow?.plan_expires_at
+            ? (userRow.plan_expires_at instanceof Date ? userRow.plan_expires_at.getTime() : Date.parse(userRow.plan_expires_at))
+            : 0;
+          const currentActivePlan = (!isOwner && userRow?.plan && Number.isFinite(existingExpMs) && existingExpMs > now)
+            ? plansCfg.normalizePlanId(userRow.plan)
+            : 'free';
+          const targetPlan = isOwner ? 'business' : plansCfg.normalizePlanId(order.plan_id);
+          const orderArr = plansCfg.config.planOrder || ['free', 'plus', 'pro', 'business'];
+          if (!isOwner && currentActivePlan !== 'free' && orderArr.indexOf(targetPlan) < orderArr.indexOf(currentActivePlan)) {
+            return { error: `Cannot downgrade to ${targetPlan} while ${currentActivePlan} is still active.`, statusCode: 409 };
+          }
+
+          db.prepare(`UPDATE billing_orders SET status = 'verified', verified_by = ?, verified_at = ?, rejection_reason = '', updated_at = ? WHERE id = ?`)
+            .run(adminEmail, now, now, orderId);
+
           const baseMs = Math.max(now, Number.isFinite(existingExpMs) ? existingExpMs : 0);
           const expiresAtMs = isOwner ? null : baseMs + cycleDays * 86400000;
           const expiresAtIso = isOwner ? null : new Date(expiresAtMs).toISOString();
-          const targetPlan = isOwner ? 'business' : plansCfg.normalizePlanId(order.plan_id);
           const isVerifiedOrg = isOwner || targetPlan === 'business' || Boolean(userRow?.is_verified_org) ? 1 : 0;
           const teamSeats = targetPlan === 'business' ? Math.max(3, Number(order.seats || userRow?.team_seats || 3)) : Number(userRow?.team_seats || 1);
           const badgeLabel = isOwner

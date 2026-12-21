@@ -15,8 +15,10 @@ desktop.ini
 *.db
 *.db-shm
 *.db-wal
-*.sqlite*
 *.sql
+!migrations/*.sqlite*
+*.sql
+!migrations/*.sql
 data/*.db*
 data/workspaces/
 spici_users.db*

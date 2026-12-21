@@ -3699,7 +3699,7 @@ async function runSpiciAgent({
       approvalsPending: [],
       botUsed: activeBot ? { slug: activeBot.slug, name: activeBot.name, roleTitle: activeBot.roleTitle } : null,
       skillUsed: activeSkill ? activeSkill.slug : '',
-      modelUsed: 'Spici AI',
+      modelUsed: (usedLiveFallback || contextOut.images.length) ? 'Spici AI' : 'Offline Vault',
       geminiModel: smart.usedDirectAi ? (smart.modelUsed || 'gemini-direct') : (smart.usedCompatAi ? 'compat-ai' : (err && err.isLocationBlocked ? 'geo-blocked-fallback' : 'offline-vault')),
       lang,
       needsSync: false,

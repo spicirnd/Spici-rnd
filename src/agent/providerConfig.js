@@ -105,6 +105,7 @@ function logRateLimitDiagnostic({ provider = 'unknown', lane = 'default', model 
 async function fetchWithTimeoutRetry(url, options = {}, timeoutMs = 15000, retries = MAX_RETRIES, routeOpts = {}) {
   const backoffBaseMs = Math.max(100, Number(routeOpts.backoffBaseMs || 400));
   const respectRetryAfter = routeOpts.respectRetryAfter !== false;
+  const maxRetryWaitMs = Math.max(0, Number(routeOpts.maxRetryWaitMs ?? process.env.LLM_MAX_RETRY_WAIT_MS ?? 2000));
   let lastErr = null;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
@@ -115,13 +116,22 @@ async function fetchWithTimeoutRetry(url, options = {}, timeoutMs = 15000, retri
       if (resp.status === 429) {
         const expDelay = backoffBaseMs * Math.pow(2, attempt);
         const waitMs = respectRetryAfter ? parseRetryAfterMs(resp, expDelay) : expDelay;
+        let bodySnippet = '';
+        try {
+          if (typeof resp.clone === 'function') {
+            bodySnippet = (await resp.clone().text()).slice(0, 512);
+          }
+        } catch {}
         logRateLimitDiagnostic({
           provider: routeOpts.provider || 'unknown',
           lane: routeOpts.lane || 'default',
           model: routeOpts.model || 'unknown',
-          limitType: detectRateLimitType(resp.headers),
+          limitType: detectRateLimitType(resp.headers, bodySnippet),
           retryAfterMs: waitMs
         });
+        if (waitMs > maxRetryWaitMs) {
+          return resp;
+        }
         if (attempt < retries) {
           await new Promise((r) => setTimeout(r, waitMs));
           continue;

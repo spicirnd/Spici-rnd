@@ -427,13 +427,19 @@ test('4. AI error handling & missing API key fallback + intent routing', async (
     GOOGLE_API_KEY: process.env.GOOGLE_API_KEY,
     GROQ_API_KEY: process.env.GROQ_API_KEY,
     OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
-    OPENAI_API_KEY: process.env.OPENAI_API_KEY
+    OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+    FREELLMAPI_API_KEY: process.env.FREELLMAPI_API_KEY,
+    FREELLMAPI_BASE_URL: process.env.FREELLMAPI_BASE_URL,
+    FREELLMAPI_URL: process.env.FREELLMAPI_URL
   };
   delete process.env.GEMINI_API_KEY;
   delete process.env.GOOGLE_API_KEY;
   delete process.env.GROQ_API_KEY;
   delete process.env.OPENROUTER_API_KEY;
   delete process.env.OPENAI_API_KEY;
+  delete process.env.FREELLMAPI_API_KEY;
+  delete process.env.FREELLMAPI_BASE_URL;
+  delete process.env.FREELLMAPI_URL;
 
   try {
     const simple = intentRouter.classifyIntent('Hi there!');

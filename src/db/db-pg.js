@@ -883,6 +883,7 @@ function createPgDb(connectionString) {
           is_verified_org = CASE WHEN LOWER(s.plan_id) IN ('business', 'business_pilot') THEN TRUE ELSE u.is_verified_org END
       FROM user_subscriptions s
       WHERE u.uuid = s.user_id
+        AND u.plan_started_at IS NULL
         AND COALESCE(u.plan, 'free') = 'free'
         AND LOWER(COALESCE(s.plan_id, 'free')) != 'free';
     `);
@@ -2953,14 +2954,20 @@ function createPgDb(connectionString) {
       const col = kind === 'image' ? 'remaining_images' : 'remaining_voice_minutes';
       const nowIso = new Date().toISOString();
       const r = await query(
-        `SELECT id FROM user_addons
-         WHERE user_id = $1 AND ${col} >= $2 AND (expires_at IS NULL OR expires_at > $3::timestamptz)
-         ORDER BY COALESCE(expires_at, '9999-12-31T23:59:59.999Z'::timestamptz) ASC LIMIT 1`,
+        `UPDATE user_addons
+         SET ${col} = ${col} - $2
+         WHERE id = (
+           SELECT id FROM user_addons
+           WHERE user_id = $1 AND ${col} >= $2 AND (expires_at IS NULL OR expires_at > $3::timestamptz)
+           ORDER BY COALESCE(expires_at, '9999-12-31T23:59:59.999Z'::timestamptz) ASC
+           LIMIT 1
+           FOR UPDATE SKIP LOCKED
+         )
+         AND ${col} >= $2
+         RETURNING id`,
         [userId, amt, nowIso]
       );
-      if (!r.rows[0]) return false;
-      await query(`UPDATE user_addons SET ${col} = ${col} - $1 WHERE id = $2`, [amt, r.rows[0].id]);
-      return true;
+      return r.rows.length > 0;
     },
 
     async getBillingOrdersForUser(userId) {
@@ -3031,31 +3038,50 @@ function createPgDb(connectionString) {
           if (adminOverrideAmount && Number(order.amount_inr) !== expectedInr) {
             console.warn(`[BillingAudit] Admin ${adminEmail} approved order ${orderId} with amount override (paid ₹${order.amount_inr}, expected ₹${expectedInr})`);
           }
-          await client.query(
-            `UPDATE billing_orders SET status = 'verified', verified_by = $1, verified_at = $2, rejection_reason = '', updated_at = $2 WHERE id = $3`,
-            [adminEmail, now, orderId]
-          );
+          if (order.pack_id) {
+            const pack = plansCfg.config.addOnPacks[order.pack_id];
+            if (!pack) {
+              return { error: 'Booster pack not found.', statusCode: 400 };
+            }
+          }
 
-          const userRow = (await client.query('SELECT * FROM users WHERE uuid = $1 LIMIT 1', [order.user_id])).rows[0];
+          const userRow = (await client.query('SELECT * FROM users WHERE uuid = $1 LIMIT 1 FOR UPDATE', [order.user_id])).rows[0];
 
           if (order.pack_id) {
             const pack = plansCfg.config.addOnPacks[order.pack_id];
-            if (pack) {
-              const expIso = new Date(now + Number(pack.validDays || 90) * 86400000).toISOString();
-              await client.query(
-                `INSERT INTO user_addons (id, user_id, pack_id, remaining_images, remaining_voice_minutes, expires_at, payment_id, created_at)
-                 VALUES ($1, $2, $3, $4, $5, $6::timestamptz, $7, $8::timestamptz)`,
-                [`addon-${now}-${Math.floor(Math.random() * 10000)}`, order.user_id, pack.id, Number(pack.images || 0), Number(pack.voiceMinutes || 0), expIso, order.id, nowIso]
-              );
-            }
+            await client.query(
+              `UPDATE billing_orders SET status = 'verified', verified_by = $1, verified_at = $2, rejection_reason = '', updated_at = $2 WHERE id = $3`,
+              [adminEmail, now, orderId]
+            );
+            const expIso = new Date(now + Number(pack.validDays || 90) * 86400000).toISOString();
+            await client.query(
+              `INSERT INTO user_addons (id, user_id, pack_id, remaining_images, remaining_voice_minutes, expires_at, payment_id, created_at)
+               VALUES ($1, $2, $3, $4, $5, $6::timestamptz, $7, $8::timestamptz)`,
+              [`addon-${now}-${Math.floor(Math.random() * 10000)}`, order.user_id, pack.id, Number(pack.images || 0), Number(pack.voiceMinutes || 0), expIso, order.id, nowIso]
+            );
           } else {
             const isOwner = plansCfg.isOwnerUser(userRow);
             const cycleDays = Number(order.duration_days || (order.billing_cycle === 'annual' ? 365 : 30));
-            const existingExpMs = userRow?.plan_expires_at ? Date.parse(userRow.plan_expires_at) : 0;
+            const existingExpMs = userRow?.plan_expires_at
+              ? (userRow.plan_expires_at instanceof Date ? userRow.plan_expires_at.getTime() : Date.parse(userRow.plan_expires_at))
+              : 0;
+            const currentActivePlan = (!isOwner && userRow?.plan && Number.isFinite(existingExpMs) && existingExpMs > now)
+              ? plansCfg.normalizePlanId(userRow.plan)
+              : 'free';
+            const targetPlan = isOwner ? 'business' : plansCfg.normalizePlanId(order.plan_id);
+            const orderArr = plansCfg.config.planOrder || ['free', 'plus', 'pro', 'business'];
+            if (!isOwner && currentActivePlan !== 'free' && orderArr.indexOf(targetPlan) < orderArr.indexOf(currentActivePlan)) {
+              return { error: `Cannot downgrade to ${targetPlan} while ${currentActivePlan} is still active.`, statusCode: 409 };
+            }
+
+            await client.query(
+              `UPDATE billing_orders SET status = 'verified', verified_by = $1, verified_at = $2, rejection_reason = '', updated_at = $2 WHERE id = $3`,
+              [adminEmail, now, orderId]
+            );
+
             const baseMs = Math.max(now, Number.isFinite(existingExpMs) ? existingExpMs : 0);
             const expiresAtMs = isOwner ? null : baseMs + cycleDays * 86400000;
             const expiresAtIso = isOwner ? null : new Date(expiresAtMs).toISOString();
-            const targetPlan = isOwner ? 'business' : plansCfg.normalizePlanId(order.plan_id);
             const isVerifiedOrg = Boolean(isOwner || targetPlan === 'business' || userRow?.is_verified_org);
             const teamSeats = targetPlan === 'business' ? Math.max(3, Number(order.seats || userRow?.team_seats || 3)) : Number(userRow?.team_seats || 1);
             const badgeLabel = isOwner

@@ -1611,7 +1611,7 @@
 
   function renderUserBadgeHTML(u, compact = false) {
     if (!u) return '';
-    const isFirstFounder = u.userNumber === 1 || u.role === 'founder';
+    const isFirstFounder = u.userNumber === 1 || u.role === 'founder' || u.role === 'owner';
     const founderBadge = isFirstFounder
       ? (compact
         ? '<span class="inline-flex items-center gap-0.5 rounded-full bg-amber-100 border border-amber-300 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 shrink-0" title="#1 First User • Founder">👑 #1</span>'
@@ -2140,7 +2140,7 @@
     });
 
     // Founder Admin sidebar visibility
-    const isFounder = me && me.role === 'founder';
+    const isFounder = me && (me.role === 'founder' || me.role === 'owner');
     const adminBtn = document.getElementById('sidebar-admin-tab-btn');
     if (adminBtn) {
       adminBtn.classList.toggle('hidden', !isFounder);
@@ -2485,7 +2485,7 @@
     const me = getCurrentUser();
     const cu = getUserById(comment.authorId) || { id: '', username: 'member', name: 'Member' };
     const isBot = comment.authorId === 'spici_ai';
-    const isAdmin = Boolean(me && (me.role === 'founder' || me.role === 'admin'));
+    const isAdmin = Boolean(me && (me.role === 'founder' || me.role === 'admin' || me.role === 'owner'));
     const canDelete = Boolean(me && (isAdmin || me.id === comment.authorId || me.id === ownerId));
     const likes = Array.isArray(comment.likes) ? comment.likes : [];
     const liked = Boolean(me && likes.includes(me.id));
