@@ -25,7 +25,7 @@ async function seedOwnerPlan({ isCloud = false, query = null, sqliteDb = null } 
              is_unlimited = TRUE,
              is_verified_org = TRUE,
              agent_badge_label = $2,
-             role = CASE WHEN LOWER(COALESCE(role, '')) IN ('founder', 'admin', 'owner') THEN role ELSE 'owner' END,
+             role = CASE WHEN LOWER(COALESCE(role, '')) IN ('owner', '', 'member', 'user') THEN 'founder' ELSE role END,
              team_seats = GREATEST(COALESCE(team_seats, 3), 3),
              updated_at = $3
          WHERE LOWER(TRIM(email)) = $4
@@ -61,7 +61,7 @@ async function seedOwnerPlan({ isCloud = false, query = null, sqliteDb = null } 
            is_unlimited = 1,
            is_verified_org = 1,
            agent_badge_label = ?,
-           role = CASE WHEN LOWER(COALESCE(role, '')) IN ('founder', 'admin', 'owner') THEN role ELSE 'owner' END,
+           role = CASE WHEN LOWER(COALESCE(role, '')) IN ('owner', '', 'member', 'user') THEN 'founder' ELSE role END,
            team_seats = MAX(COALESCE(team_seats, 3), 3),
            updated_at = ?
        WHERE LOWER(TRIM(email)) = ?`

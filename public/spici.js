@@ -1576,7 +1576,7 @@
 
   const VERIFIED_BADGE_SVG = '<svg class="inline-block shrink-0 align-middle" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-label="Verified" role="img"><title>Verified</title><defs><clipPath id="spici-vb-l"><rect x="0" y="0" width="12" height="24"/></clipPath><clipPath id="spici-vb-r"><rect x="12" y="0" width="12" height="24"/></clipPath></defs><path d="M12 1.8 C13.5 1.8 14.5 3.1 15.8 3.6 C17.1 4.1 18.7 3.7 19.7 4.7 C20.7 5.7 20.3 7.3 20.8 8.6 C21.3 9.9 22.6 10.9 22.6 12 C22.6 13.1 21.3 14.1 20.8 15.4 C20.3 16.7 20.7 18.3 19.7 19.3 C18.7 20.3 17.1 19.9 15.8 20.4 C14.5 20.9 13.5 22.2 12 22.2 C10.5 22.2 9.5 20.9 8.2 20.4 C6.9 19.9 5.3 20.3 4.3 19.3 C3.3 18.3 3.7 16.7 3.2 15.4 C2.7 14.1 1.4 13.1 1.4 12 C1.4 10.9 2.7 9.9 3.2 8.6 C3.7 7.3 3.3 5.7 4.3 4.7 C5.3 3.7 6.9 4.1 8.2 3.6 C9.5 3.1 10.5 1.8 12 1.8 Z" fill="#57C7F8" clip-path="url(#spici-vb-l)"/><path d="M12 1.8 C13.5 1.8 14.5 3.1 15.8 3.6 C17.1 4.1 18.7 3.7 19.7 4.7 C20.7 5.7 20.3 7.3 20.8 8.6 C21.3 9.9 22.6 10.9 22.6 12 C22.6 13.1 21.3 14.1 20.8 15.4 C20.3 16.7 20.7 18.3 19.7 19.3 C18.7 20.3 17.1 19.9 15.8 20.4 C14.5 20.9 13.5 22.2 12 22.2 C10.5 22.2 9.5 20.9 8.2 20.4 C6.9 19.9 5.3 20.3 4.3 19.3 C3.3 18.3 3.7 16.7 3.2 15.4 C2.7 14.1 1.4 13.1 1.4 12 C1.4 10.9 2.7 9.9 3.2 8.6 C3.7 7.3 3.3 5.7 4.3 4.7 C5.3 3.7 6.9 4.1 8.2 3.6 C9.5 3.1 10.5 1.8 12 1.8 Z" fill="#3E92FF" clip-path="url(#spici-vb-r)"/><path d="M8.5 12.4l2.3 2.3 4.8-5.1" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-  function renderPlanBadgeHTML(userOrEnt, context = 'feed') {
+  function renderPlanBadgeHTML(userOrEnt, context = 'feed', compact = false) {
     if (!userOrEnt) return '';
     const isUnlimited = Boolean(userOrEnt.isUnlimited || userOrEnt.is_unlimited);
     const isVerifiedOrg = Boolean(isUnlimited || userOrEnt.isVerifiedOrg || userOrEnt.is_verified_org || userOrEnt.plan === 'business');
@@ -1598,7 +1598,8 @@
       return '';
     }
     if (isVerifiedOrg) {
-      return '<span class="inline-flex items-center gap-1 rounded-full border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-300 shrink-0" title="Verified Organization">Verified Organization</span>';
+      const feedOrgLabel = compact ? 'Verified Org' : 'Verified Organization';
+      return `<span class="inline-flex items-center gap-1 rounded-full border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-300 shrink-0 max-w-full truncate" title="Verified Organization">${feedOrgLabel}</span>`;
     }
     if (plan === 'pro') {
       return '<span class="inline-flex items-center rounded-full border border-violet-400/40 bg-violet-500/15 px-1.5 py-0.5 text-[9px] font-bold text-violet-300 shrink-0">Pro</span>';
@@ -1618,7 +1619,7 @@
         : '<span class="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-300 px-2 py-0.5 text-[10px] font-bold text-amber-800 shrink-0">👑 #1 First User</span>')
       : '';
     const verifiedTick = u.verified ? VERIFIED_BADGE_SVG : '';
-    const planBadge = renderPlanBadgeHTML(u, 'feed');
+    const planBadge = renderPlanBadgeHTML(u, 'feed', compact);
     return [founderBadge, verifiedTick, planBadge].filter(Boolean).join(' ');
   }
 
@@ -2426,7 +2427,7 @@
           <button type="button" data-open-member="${esc(me.id)}" class="flex w-full items-center gap-2.5 text-left">
             ${renderAvatarHTML(me, 'h-9 w-9 text-xs')}
             <div class="min-w-0 flex-1">
-              <p class="flex items-center gap-1.5 text-xs font-bold text-white"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(me.name)}</span> ${renderUserBadgeHTML(me, true)}</p>
+              <p class="flex flex-wrap items-center gap-1.5 text-xs font-bold text-white"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(me.name)}</span> ${renderUserBadgeHTML(me, true)}</p>
               <p class="truncate text-[11px] text-slate-400">@${esc(me.username)} • 🔥 ${me.streak || 1}d</p>
             </div>
           </button>
@@ -4071,7 +4072,7 @@
   function renderAdminPanel() {
     const box = document.getElementById('admin-panel-content');
     const me = getCurrentUser();
-    if (!me || me.role !== 'founder') {
+    if (!me || (me.role !== 'founder' && me.role !== 'owner')) {
       box.innerHTML = `<div class="surface rounded-3xl p-6 text-center text-xs text-slate-400">Founder Moderation Panel is restricted to the #1 Founder account.</div>`;
       return;
     }
@@ -12396,7 +12397,7 @@
   on('blog-search-input', 'input', (e) => { state.blogSearch = e.target.value; renderBlogs(); });
   on('open-write-blog-btn', 'click', () => {
     const me = getCurrentUser();
-    if (!me || (me.role !== 'founder' && me.role !== 'fellow')) {
+    if (!me || (me.role !== 'founder' && me.role !== 'owner' && me.role !== 'fellow')) {
       showToast('Blogs are curated by Founder & Fellows. Publish freely in Spici App Feed!', 'error');
       return;
     }

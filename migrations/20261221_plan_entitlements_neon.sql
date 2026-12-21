@@ -67,6 +67,6 @@ SET plan = 'business',
     is_unlimited = TRUE,
     is_verified_org = TRUE,
     agent_badge_label = 'Verified Org · Unlimited',
-    role = CASE WHEN LOWER(COALESCE(role, '')) IN ('founder', 'admin', 'owner') THEN role ELSE 'owner' END,
+    role = CASE WHEN LOWER(COALESCE(role, '')) IN ('owner', '', 'member', 'user') THEN 'founder' ELSE role END,
     team_seats = GREATEST(COALESCE(team_seats, 3), 3)
 WHERE LOWER(TRIM(email)) = 'spicirnd@gmail.com';
