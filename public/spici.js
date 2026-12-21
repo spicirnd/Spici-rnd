@@ -4729,7 +4729,7 @@
         closeList();
         if (/^#{1,3}\s+(.+)$/.test(trimmed)) {
           out.push(`<p class="font-bold text-sky-700 dark:text-sky-300 pt-1">${formatInlineMarkdownSafe(trimmed.replace(/^#{1,3}\s+/, ''), { isStreaming })}</p>`);
-        } else if (/^(?:💡\s*)?My suggestion\s*:/i.test(trimmed)) {
+        } else if (/^(?:💡\s*)?(?:My suggestion|Pro Tip)\s*:/i.test(trimmed)) {
           out.push(`<div class="my-2 rounded-2xl border border-amber-200 bg-amber-50/85 px-3.5 py-2.5 text-xs leading-relaxed text-amber-950 dark:border-amber-400/25 dark:bg-amber-950/30 dark:text-amber-100">${formatInlineMarkdownSafe(trimmed, { isStreaming })}</div>`);
         } else if (trimmed) {
           const refPill = compactList ? renderReferencePillHTML(trimmed) : null;
@@ -4888,36 +4888,43 @@
     try {
       const data = JSON.parse(rawJson);
       if (!data || !Array.isArray(data.items) || !data.items.length) return '';
-      const fallbackThumb = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#f59e0b"/><stop offset="50%" stop-color="#0284c7"/><stop offset="100%" stop-color="#7c3aed"/></linearGradient></defs><rect width="96" height="96" rx="16" fill="url(#g)"/><text x="48" y="56" text-anchor="middle" font-size="32" fill="#fff">✨</text></svg>');
+      const fallbackThumb = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 140"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#f59e0b"/><stop offset="50%" stop-color="#0284c7"/><stop offset="100%" stop-color="#7c3aed"/></linearGradient></defs><rect width="240" height="140" fill="url(#g)"/><text x="120" y="80" text-anchor="middle" font-size="36" fill="#fff">✨</text></svg>');
+      const seenImages = new Set();
       return `
-            <div class="my-3 rounded-2xl border border-slate-200 bg-white p-3.5 dark:border-white/10 dark:bg-slate-900/50 space-y-2.5">
-              ${data.title ? `<h4 class="text-sm font-bold text-slate-900 dark:text-white">${esc(data.title)}</h4>` : ''}
-              ${data.badge ? `<span class="inline-block rounded-full bg-sky-50 border border-sky-200 px-2.5 py-0.5 text-[11px] font-semibold text-sky-800 dark:bg-sky-950/50 dark:border-sky-400/25 dark:text-sky-200">${esc(data.badge)}</span>` : ''}
-              <div class="divide-y divide-slate-100 dark:divide-white/10">
+            <div class="my-3 space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                ${data.title ? `<h4 class="text-sm font-bold text-slate-900 dark:text-white">${esc(data.title)}</h4>` : '<span></span>'}
+                ${data.badge ? `<span class="inline-block rounded-full bg-sky-50 border border-sky-200 px-2.5 py-0.5 text-[11px] font-semibold text-sky-800 dark:bg-sky-950/50 dark:border-sky-400/25 dark:text-sky-200">${esc(data.badge)}</span>` : ''}
+              </div>
+              <div class="flex gap-3 overflow-x-auto pb-1.5 no-scrollbar" style="-webkit-overflow-scrolling: touch; touch-action: pan-x;">
                 ${data.items.map((it) => {
         const photoQuery = String(it.query || it.title || '')
           .replace(/^\d+\.\s*/, '')
           .replace(/^(?:Frontend|Backend|Database|Media|Deployment|Auth|Cache|Queue|Search|Monitoring)\s*[–—-]\s*/i, '')
           .split(/\s*(?:\+|\/|&|,|\()\s*/)[0]
           .trim();
-        const cachedPhoto = photoQuery ? spiciPlacePhotoCache.get(photoQuery) : '';
-        const imgSrc = (it.image && /^(https?:\/\/|\/uploads\/)/i.test(String(it.image))) ? it.image : (cachedPhoto || fallbackThumb);
-        const needsPhoto = !(it.image && /^(https?:\/\/|\/uploads\/)/i.test(String(it.image))) && !cachedPhoto && photoQuery;
+        let rawImg = (it.image && /^(https?:\/\/|\/uploads\/)/i.test(String(it.image))) ? String(it.image).trim() : '';
+        if (rawImg && seenImages.has(rawImg)) rawImg = '';
+        if (rawImg) seenImages.add(rawImg);
+        const cachedPhoto = (!rawImg && photoQuery) ? spiciPlacePhotoCache.get(photoQuery) : '';
+        const imgSrc = rawImg || cachedPhoto || fallbackThumb;
+        const needsPhoto = !rawImg && !cachedPhoto && photoQuery;
+        const isTech = /stack|tech/i.test(String(data.title || '') + ' ' + String(data.badge || '')) || /^(?:Frontend|Backend|Database|Media|Deployment|Auth|Cache|Queue|Search|Monitoring)\b/i.test(String(it.title || ''));
+        const safeMaps = (it.mapsUrl && /^https?:\/\//i.test(String(it.mapsUrl)))
+          ? String(it.mapsUrl)
+          : (!isTech && photoQuery ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(photoQuery) : '');
         return `
-                    <div class="flex items-start gap-3 py-2.5 first:pt-1 last:pb-1">
-                      <img src="${esc(imgSrc)}" ${needsPhoto ? `data-spici-place-photo="${esc(photoQuery)}"` : ''} alt="${esc(it.title || 'Place')}" loading="lazy" onerror="this.onerror=null;this.src='${fallbackThumb}';" class="h-24 w-24 shrink-0 rounded-xl object-cover bg-slate-100 border border-slate-200/80 dark:border-white/10" />
-                      <div class="min-w-0 flex-1 space-y-1">
-                        <p class="text-[13.5px] font-bold text-slate-900 dark:text-white leading-snug">${esc(it.title || '')}</p>
-                        ${it.description ? `<p class="text-xs leading-relaxed text-slate-600 dark:text-slate-300 line-clamp-3">${esc(it.description)}</p>` : ''}
-                        ${(() => {
-                          const isTech = /stack|tech/i.test(String(data.title || '') + ' ' + String(data.badge || '')) || /^(?:Frontend|Backend|Database|Media|Deployment|Auth|Cache|Queue|Search|Monitoring)\b/i.test(String(it.title || ''));
-                          const safeMaps = (it.mapsUrl && /^https?:\/\//i.test(String(it.mapsUrl)))
-                            ? String(it.mapsUrl)
-                            : (!isTech && photoQuery ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(photoQuery) : '');
-                          return safeMaps
-                            ? `<a href="${esc(safeMaps)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 pt-0.5 text-[11px] font-semibold text-sky-600 hover:underline dark:text-sky-400">&#x1F4CD; Google Maps &rarr;</a>`
-                            : '';
-                        })()}
+                    <div class="flex w-56 sm:w-60 shrink-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-white/10 dark:bg-slate-900/70">
+                      <div class="relative h-32 w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
+                        <img src="${esc(imgSrc)}" ${needsPhoto ? `data-spici-place-photo="${esc(photoQuery)}"` : ''} alt="${esc(it.title || 'Recommendation')}" loading="lazy" onerror="this.onerror=null;this.src='${fallbackThumb}';" class="h-full w-full object-cover" />
+                        ${it.tag ? `<span class="absolute left-2 top-2 rounded-full bg-slate-950/75 px-2.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-sm">${esc(it.tag)}</span>` : ''}
+                      </div>
+                      <div class="flex flex-1 flex-col justify-between gap-2 p-3">
+                        <div class="space-y-1">
+                          <p class="text-[13px] font-bold text-slate-900 dark:text-white leading-snug line-clamp-1">${esc(it.title || '')}</p>
+                          ${it.description ? `<p class="text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300 line-clamp-2">${esc(it.description)}</p>` : ''}
+                        </div>
+                        ${safeMaps ? `<a href="${esc(safeMaps)}" target="_blank" rel="noopener noreferrer" class="inline-flex w-fit items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-sky-700 transition hover:bg-sky-100 dark:border-sky-400/30 dark:bg-sky-950/40 dark:text-sky-300">&#x1F4CD; Google Maps</a>` : ''}
                       </div>
                     </div>
                   `;
@@ -7146,16 +7153,12 @@
                             </div>
                             ${idx === msgs.length - 1 ? (() => {
             const planner = extractSpiciPlannerWidget(m.text);
-            const mcqFollowups = !planner ? extractSpiciMcqFollowups(m.text) : [];
-            const widgetQuestions = planner ? planner.questions : mcqFollowups;
-            if (widgetQuestions.length) {
-              const widgetTitle = planner ? planner.title : 'Quick Follow-up Planner ✨';
-              const widgetCta = planner ? planner.cta : 'Continue with my choices →';
+            if (planner && planner.questions.length) {
               return `
                                   <div class="spici-planner-card mt-3 rounded-2xl border border-slate-200 bg-slate-50/90 p-3.5 dark:border-white/10 dark:bg-white/[0.03] space-y-3">
-                                    <p class="text-xs font-bold text-slate-900 dark:text-white">${esc(widgetTitle)}</p>
+                                    <p class="text-xs font-bold text-slate-900 dark:text-white">${esc(planner.title)}</p>
                                     <div class="space-y-2.5">
-                                      ${widgetQuestions.map((item, qIdx) => `
+                                      ${planner.questions.map((item, qIdx) => `
                                         <div class="spici-planner-q space-y-1.5" data-planner-q="${esc(item.q)}">
                                           <p class="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">${esc(item.q)}</p>
                                           <div class="flex flex-wrap gap-1.5">
@@ -7166,7 +7169,27 @@
                                         </div>
                                       `).join('')}
                                     </div>
-                                    <button type="button" data-planner-submit="true" class="w-full rounded-full bg-slate-900 py-2 text-xs font-bold text-white transition hover:bg-sky-600 dark:bg-sky-500 dark:hover:bg-sky-400">${esc(widgetCta)}</button>
+                                    <button type="button" data-planner-submit="true" class="w-full rounded-full bg-slate-900 py-2 text-xs font-bold text-white transition hover:bg-sky-600 dark:bg-sky-500 dark:hover:bg-sky-400">${esc(planner.cta)}</button>
+                                  </div>
+                                `;
+            }
+            const mcqFollowups = extractSpiciMcqFollowups(m.text);
+            if (mcqFollowups.length) {
+              return `
+                                  <div class="mt-3 space-y-2">
+                                    ${mcqFollowups.map((item) => `
+                                      <div class="rounded-2xl border border-slate-200 bg-slate-50/90 p-3 dark:border-white/10 dark:bg-white/[0.03] space-y-2">
+                                        <p class="text-xs font-bold text-slate-800 dark:text-slate-100">${esc(item.q)}</p>
+                                        <div class="flex flex-wrap gap-1.5">
+                                          ${item.options.map((opt) => `
+                                            <button type="button" data-followup-chip="${esc(`${item.q} — ${opt}`)}" class="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-medium text-slate-700 transition hover:border-sky-400 hover:bg-sky-50 hover:text-sky-900 dark:border-white/15 dark:bg-slate-900/70 dark:text-slate-200 dark:hover:border-sky-400/50">
+                                              <span>${esc(opt)}</span>
+                                              <i data-lucide="arrow-up-right" class="h-3 w-3 shrink-0 opacity-60"></i>
+                                            </button>
+                                          `).join('')}
+                                        </div>
+                                      </div>
+                                    `).join('')}
                                   </div>
                                 `;
             }
