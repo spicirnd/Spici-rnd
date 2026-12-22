@@ -1,0 +1,22 @@
+plugins { id 'com.android.application' version '8.10.1' }
+
+android {
+    namespace 'io.spici.flyhigh'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'io.spici.flyhigh'
+        minSdk 31
+        targetSdk 36
+        versionCode 1
+        versionName '0.1.0'
+    }
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/flyAssets'))
+}
+def exportCommands = tasks.register('flyCommands', Exec) {
+    workingDir rootDir
+    inputs.files('export.mjs', '../../../public/fly-high/core.mjs')
+    def out = layout.buildDirectory.file('generated/flyAssets/commands.json')
+    outputs.file(out)
+    commandLine 'node', 'export.mjs', out.get().asFile.absolutePath
+}
+tasks.named('preBuild').configure { dependsOn exportCommands }

@@ -19,6 +19,9 @@ const phrases = {
   whatsapp: ['open whatsapp']
 };
 const matches = new Map(Object.entries(phrases).flatMap(([id, words]) => words.map(word => [word,id])));
+export function localCommands(allowed) {
+  return Object.fromEntries([...matches].filter(([,id])=>allowed.includes(id)));
+}
 export function intent(text) {
   return matches.get(text.trim().toLowerCase().replace(/[.!?।]+$/u,'').trim()) || 'chat';
 }

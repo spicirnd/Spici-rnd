@@ -1,6 +1,6 @@
 # Fly High browser preview
 
-Run `node --test tests/fly-high/core.test.mjs tests/fly-high/live.test.mjs` from the repository root. Serve the existing public directory through Spici and open /fly-high/index.html over localhost or HTTPS. Test from the signed-in AI header before launch. No new dependencies or secrets.
+Run `node --test tests/fly-high/core.test.mjs tests/fly-high/live.test.mjs tests/fly-high/platform.test.mjs` from the repository root. Serve the existing public directory through Spici and open /fly-high/index.html over localhost or HTTPS. Test from the signed-in AI header before launch. No new dependencies or secrets.
 
 ## Capability boundaries
 
@@ -18,7 +18,7 @@ Validate native adapters and emergency stop on each target before producing a Wi
 
 ## Windows prototype
 
-Run .\native\fly-high\windows\build.ps1 from PowerShell on Windows with .NET Framework 4.x and System.Speech. The script prints the executable path. Launch manually for device testing. The standalone panel has no connection to the web session. Optional local en-US commands are guide, mute and stop. Guide requests one UI Automation control type and bounds after a three-second countdown. It skips password controls. Stop invalidates pending results. Double Esc requires panel focus. Test microphone denial, multiple DPI settings and accessible controls before distribution.
+Run .\native\fly-high\windows\build.ps1 from PowerShell on Windows with .NET Framework 4.x and System.Speech. The script prints the executable path. Launch manually for device testing. The standalone panel has no connection to the web session. Optional local en-US commands are guide, mute and stop. Guide requests one UI Automation control type and bounds after a three-second countdown. It skips password, disabled, offscreen and same-process controls. For 12 seconds, a supported control offers a single focus or downward scroll request. Each button rechecks accessibility state and bounds. Stop invalidates pending results but cannot recall a call already accepted by Windows. Double Esc requires panel focus. Test microphone denial, multiple DPI settings and accessible controls before distribution.
 
 ## Read-only planning endpoint
 
@@ -39,3 +39,21 @@ From the repository root run .\native\fly-high\windows\package.ps1 -WixBin <WiX-
 | Preferences | Language and theme only, stored on request | Seven-day expiry checked on load. Forget preferences removes them immediately. |
 
 Before external testing verify provider terms, retention and training settings, publish reviewed privacy and service terms, test account deletion and data export, implement abuse reporting and validate store disclosures. Do not label any provider flow as local-only. The Android SDK and Apple signing environment are unavailable on this host. No native Android, Apple or Linux release has been validated.
+
+## Android companion preview
+
+The isolated project at native/fly-high/android targets Android 12 and later. Use JDK 17, Gradle 8.11.1, Node 20 and a licensed Android SDK with platform 36 and build tools 35.0.0. From the repository root run:
+
+~~~powershell
+gradle -p native/fly-high/android :app:assembleDebug :app:bundleRelease
+~~~
+
+The release bundle is unsigned. The build exports a subset of the browser commands to a local asset. No network, overlay, contact, screen or accessibility permission is declared. On-device recognition requires a compatible recognizer and installed language pack. Starting a turn requires a visible activity, notifications and microphone permission. The foreground service requests one turn and cancels after 30 seconds or on Stop. No automatic restart. Transcript text stays in memory until replaced, cleared or the process exits. The notification opens the panel or stops the turn.
+
+Before release test permission denial and revocation, missing language packs, notification stop, background transitions, device lock, rapid restarts and task removal on supported devices. Review [microphone foreground-service requirements](https://developer.android.com/develop/background-work/services/fgs/service-types) and [on-device speech limitations](https://developer.android.com/reference/android/speech/SpeechRecognizer). No Android build or device test was performed on the Windows host.
+
+## Desktop tab guide
+
+Load native/fly-high/tab-guide as an unpacked Chromium extension on a test profile. On a regular HTTP or HTTPS page, select its toolbar icon. Choose a role and use Show, Next or Previous. Each request scans up to 250 eligible controls per category in the top document. No form values, site text or screen images leave the tab. The guide does not activate controls or fill fields. It closes on Stop, double Esc, toolbar toggle, tab hiding, page exit or two minutes. The [activeTab grant](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab) is managed by the browser independently of this cleanup. Protected pages, cross-origin frames and closed shadow roots are unsupported.
+
+The Windows, Android and tab companions run independently. None inherits Spici credentials. A native Linux AppImage and signed macOS and iOS builds remain outstanding.
