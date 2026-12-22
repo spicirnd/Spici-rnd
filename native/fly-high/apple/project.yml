@@ -1,0 +1,28 @@
+name: SpiciFlyHigh
+options:
+  deploymentTarget:
+    iOS: "16.0"
+    macOS: "13.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+    MARKETING_VERSION: 0.1.0
+    CURRENT_PROJECT_VERSION: 1
+    INFOPLIST_KEY_NSMicrophoneUsageDescription: "Listen to one voice turn when you tap Dictate."
+    INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "Recognize your commands on this device."
+    INFOPLIST_KEY_CFBundleDisplayName: "Spici Fly High"
+targets:
+  FlyHigh:
+    type: application
+    platform: [iOS, macOS]
+    sources:
+      - path: FlyHigh.swift
+      - path: commands.json
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.spici.flyhigh.preview
+        "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": FlyHigh.entitlements
+        "INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]": YES
+        "INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphone*]": YES

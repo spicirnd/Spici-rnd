@@ -152,6 +152,33 @@ import {screenPreview} from './screen.mjs';
   get('#open').onclick = () => { get('#bubble').click(); input.focus(); };
   let queue = [];
   const next = get('#next');
+  const issue = get('#issue'), sendIssue = get('#send-issue'), result = get('#issue-result');
+  let feedback;
+  sendIssue.onclick = async () => {
+    const message = issue.value.trim();
+    if (message.length < 3) { result.textContent = 'Enter at least three characters.'; return; }
+    if (feedback || !confirm('Send this report to Spici?\n\n'+message)) return;
+    const current = feedback = new AbortController();
+    sendIssue.disabled = issue.disabled = true;
+    result.textContent = 'Sending report…';
+    try {
+      const response = await fetch('/api/feedback',{
+        method:'POST',headers:{'Content-Type':'application/json'},signal:current.signal,
+        body:JSON.stringify({category:'Fly High AI safety',message})
+      });
+      if (!response.ok || (await response.json()).success !== true) throw Error();
+      if (feedback !== current) return;
+      issue.value = '';
+      result.textContent = 'Report submitted.';
+    } catch {
+      if (feedback === current) result.textContent = 'Submission could not be confirmed.';
+    } finally {
+      if (feedback === current) {
+        feedback = null;
+        sendIssue.disabled = issue.disabled = false;
+      }
+    }
+  };
   const locale = () => lang.value+'-IN';
   function append(text) {
     const row = document.createElement('div');
@@ -198,6 +225,11 @@ import {screenPreview} from './screen.mjs';
   }
   function clear() {
     interrupt();
+    feedback?.abort();
+    feedback = null;
+    sendIssue.disabled = issue.disabled = false;
+    issue.value = result.textContent = '';
+    get('#safety').open = false;
     historyTurns = [];
     get('#phone').value = get('#draft').value = '';
     input.value = '';

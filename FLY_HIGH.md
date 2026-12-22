@@ -38,7 +38,7 @@ From the repository root run .\native\fly-high\windows\package.ps1 -WixBin <WiX-
 | Draft handoff | Recipient and draft in a WhatsApp URL after confirmation | Clear chat removes local fields. External browser history and recipient service are separate. |
 | Preferences | Language and theme only, stored on request | Seven-day expiry checked on load. Forget preferences removes them immediately. |
 
-Before external testing verify provider terms, retention and training settings, publish reviewed privacy and service terms, test account deletion and data export, implement abuse reporting and validate store disclosures. Do not label any provider flow as local-only. The Android SDK and Apple signing environment are unavailable on this host. No native Android, Apple or Linux release has been validated.
+Before external testing verify provider terms, retention and training settings, publish reviewed privacy and service terms, test account deletion and data export, verify incoming safety reports and moderation procedures and validate store disclosures. Do not label any provider flow as local-only. The Android SDK and Apple signing environment are unavailable on this host. No native Android, Apple or Linux release has been validated.
 
 ## Android companion preview
 
@@ -56,4 +56,32 @@ Before release test permission denial and revocation, missing language packs, no
 
 Load native/fly-high/tab-guide as an unpacked Chromium extension on a test profile. On a regular HTTP or HTTPS page, select its toolbar icon. Choose a role and use Show, Next or Previous. Each request scans up to 250 eligible controls per category in the top document. No form values, site text or screen images leave the tab. The guide does not activate controls or fill fields. It closes on Stop, double Esc, toolbar toggle, tab hiding, page exit or two minutes. The [activeTab grant](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab) is managed by the browser independently of this cleanup. Protected pages, cross-origin frames and closed shadow roots are unsupported.
 
-The Windows, Android and tab companions run independently. None inherits Spici credentials. A native Linux AppImage and signed macOS and iOS builds remain outstanding.
+The Windows, Android and tab companions run independently. None inherits Spici credentials. The Linux archive is built but untested on Linux. Apple signing and builds remain outstanding.
+
+## Linux x86-64 preview
+
+The local AppImage includes the Python panel, icon, desktop entry and command dictionary. It needs Python 3.9+ with Tk. Optional eSpeak NG reads drafts from standard input. The panel has no microphone or online connection. Read-aloud can be stopped with Mute, Pause, Stop or double Escape in the panel. Pause cancels speech. Resume permits another playback request.
+
+For packaging, supply the [type-2 x86-64 runtime](https://github.com/AppImage/type2-runtime/releases/tag/continuous) pinned by SHA-256 in package.py and a directory containing PySquashfsImage 0.9.0. The continuous release can change. Check the upstream checksum before reviewing a new pin. From the repository root, with the PowerShell variables pointing at those files, run
+
+~~~powershell
+python -B native/fly-high/linux/package.py $runtime $newAppImage $readerDirectory
+python -B tests/fly-high/companion_test.py
+~~~
+
+The packaging check independently reads back all four files and verifies the launcher's executable bit. Test on an x86-64 Linux desktop with execute permission, both normal and extract-and-run modes, optional speech installed and missing, and window manager pinning. The hidden Tk smoke test on Windows cannot establish Linux compatibility.
+
+## Apple source preview
+
+From native/fly-high/apple run the following with Node and XcodeGen on a Mac.
+
+~~~powershell
+node ../commands.mjs commands.json
+xcodegen generate
+~~~
+
+Open the generated project in Xcode. Review the provisional bundle identifier, set the signing team and supply original app icons before archiving. Test both targets, permissions, language availability, timeout, switching apps and Stop with VoiceOver. The shared SwiftUI panel requests one on-device speech turn at a time. When [on-device recognition](https://developer.apple.com/documentation/speech/sfspeechrecognizer/supportsondevicerecognition) is unavailable, typed drafts remain available. Only foreground in-app controls are implemented. No universal overlay, cross-app control or Live Activity is included.
+
+## Web safety and account checks
+
+The user reviews a report before submission. Only the category and entered report text go to the existing feedback service, which links the account when signed in. Reports remain after local Stop. Verify moderator access, escalation, retention and deletion with test accounts before release. The privacy summary and preview terms in the web UI are not final legal documents. The standalone Android companion has no account creation or AI generation. Reassess disclosures when connecting it to the web agent. Confirm an external deletion-request path where required by [Google Play account deletion rules](https://support.google.com/googleplay/android-developer/answer/13327111?hl=en).

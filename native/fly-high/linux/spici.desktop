@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Spici Fly High
+Exec=AppRun
+Icon=spici
+Categories=Utility;Accessibility;
+Terminal=false

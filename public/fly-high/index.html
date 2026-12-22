@@ -48,6 +48,19 @@
       <button id="handoff">Review and open WhatsApp</button>
     </details>
     <a id="whatsapp" href="https://web.whatsapp.com/" target="_blank" rel="noopener noreferrer">Open WhatsApp Web ↗</a>
+    <details id="safety">
+      <summary>Report an AI response</summary>
+      <p>Describe the problem without personal details. Spici saves your report with your account if signed in. No chat, voice or screen data is attached automatically.</p>
+      <textarea id="issue" maxlength="1500" aria-label="Safety report" placeholder="What went wrong?" autocomplete="off"></textarea>
+      <button id="send-issue">Review report</button>
+      <p id="issue-result" role="alert"></p>
+    </details>
+    <details>
+      <summary>Privacy and preview terms</summary>
+      <p>Use Fly High only on devices and content you have permission to access. Check suggestions before acting. Never share passwords, payment details or one-time codes. Do not use Fly High for fraud, harassment or unauthorized access.</p>
+      <p>Online chat sends new questions and up to eight earlier messages to Spici and its AI providers. Live voice sends audio to Google. Browser speech services may send audio or text to their providers. Provider retention depends on their settings.</p>
+      <p>Stop clears this session and releases capture. It cannot retract submitted reports, shared drafts or provider requests. Remove saved settings with Forget preferences. For account deletion, return to Spici and choose Delete Account in account settings.</p>
+    </details>
     <p role="status"></p>
     <aside id="dock" aria-label="Session controls">
       <div id="quick" hidden>
