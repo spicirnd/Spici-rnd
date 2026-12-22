@@ -4,19 +4,29 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Spici Fly High</title>
 <link rel="stylesheet" href="style.css">
-<script defer src="SpiciFlyHigh.js"></script>
+<script type="module" src="SpiciFlyHigh.js"></script>
 <header><a href="/" id="back">← Spici AI</a><strong>Spici Fly High</strong><button id="theme">Light theme</button></header>
 <main>
   <div class="orb" aria-hidden="true"></div>
   <section id="welcome">
     <h1>Feel the vibes</h1>
-    <p>Explore Fly High with text. Your mic and screen stay off.</p>
+    <p>Start with text. Voice, screen preview and online chat are optional.</p>
     <button class="primary" id="start">Get Started →</button>
   </section>
   <section id="preview" hidden>
-    <h1>Try a command</h1>
-    <p>Local preview · Try “Mute”, “Pause” or “Resume”.</p>
-    <form><input aria-label="Command" required maxlength="160" autocomplete="off" placeholder="Type a command"><button class="primary">Run</button></form>
+    <h1>Fly High</h1>
+    <div class="row">
+      <select aria-label="Mode" id="mode"><option value="dry">Dry-run</option><option value="guide">Guide</option><option value="drive">Drive · limited</option><option disabled>Background · unavailable</option></select>
+      <select aria-label="Language" id="lang"><option value="en">English</option><option value="te">తెలుగు</option><option value="hi">हिन्दी</option></select>
+    </div>
+    <p>Try “Change theme”, “Open WhatsApp” or “Share screen”. Drive asks before each action.</p>
+    <div id="log" role="log" aria-label="Session history"></div>
+    <form><input id="command" aria-label="Command" required maxlength="800" autocomplete="off" placeholder="Type a command"><button class="primary">Run</button></form>
+    <div class="row"><button id="mic">Dictate</button><button id="mute">Unmute</button><button id="pause">Pause</button><button id="screen">Preview screen</button><button id="clear">Clear chat</button></div>
+    <canvas hidden aria-label="Local screen preview"></canvas>
+    <label><input type="checkbox" id="online" autocomplete="off"> Allow Spici AI to process new chat turns online</label>
+    <small>Browser dictation and speech may use online services. Review dictation before Run. Screen previews stay in this tab.</small>
+    <a id="whatsapp" href="https://web.whatsapp.com/" target="_blank" rel="noopener noreferrer">Open WhatsApp Web ↗</a>
     <p role="status"></p>
     <button id="stop">■ Stop</button>
   </section>

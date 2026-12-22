@@ -23,3 +23,19 @@ input { width:min(54vw,340px); min-width:0 }
 .quiet i { animation:none; transform:scaleY(.18) }
 @media(prefers-reduced-motion:reduce) { .orb i { animation:none } }
 @media(max-width:380px) { header button { padding:10px 6px } }
+body:has(#welcome[hidden]) .orb { width:78px }
+#preview { max-width:680px; margin:auto }
+#preview h1 { font-size:32px; margin:8px }
+#preview p,small { display:block; margin:12px auto; font-size:14px }
+.row { display:flex; justify-content:center; flex-wrap:wrap; gap:8px; margin:14px auto }
+select { font:inherit; border-radius:14px; padding:10px }
+input[type=checkbox] { width:18px; height:18px; padding:0; vertical-align:middle }
+canvas { max-width:100%; max-height:25vh; margin:auto }
+canvas:not([hidden]) { display:block }
+#log { max-height:32vh; overflow:auto; text-align:left; white-space:pre-wrap; overflow-wrap:anywhere }
+#log div { border-left:3px solid var(--accent); padding:6px 14px; margin-bottom:12px }
+#stop { position:fixed; right:14px; bottom:14px; background:#ab193f; color:white; box-shadow:0 4px 18px #0003 }
+[aria-pressed=true] { background:#ab193f; color:white }
+.highlight { outline:4px solid var(--accent); outline-offset:4px }
+button:disabled { cursor:default; opacity:.55 }
+#preview { padding-bottom:68px }

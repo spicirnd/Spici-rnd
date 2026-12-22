@@ -1,0 +1,55 @@
+const phrases = {
+  stop: ['stop','cancel','ఆపు','రద్దు','रुको','बंद करो','रद्द करो'],
+  mute: ['mute','మ్యూట్','म्यूट'],
+  unmute: ['unmute','అన్‌మ్యూట్','अनम्यूट'],
+  pause: ['pause','పాజ్','रोक दो'],
+  resume: ['resume','కొనసాగించు','जारी रखो'],
+  clear: ['clear chat','చాట్ క్లియర్','चैट साफ करो'],
+  language: ['change language','భాష మార్చు','भाषा बदलो'],
+  mode: ['switch mode','మోడ్ మార్చు','मोड बदलो'],
+  en: ['english','ఇంగ్లీష్','अंग्रेजी'],
+  te: ['telugu','తెలుగు','तेलुगु'],
+  hi: ['hindi','హిందీ','हिंदी'],
+  guide: ['guide','guide mode','గైడ్','गाइड'],
+  dry: ['dry run','dry-run','preview'],
+  drive: ['drive','drive mode'],
+  theme: ['change theme','switch theme'],
+  screen: ['share screen','screen preview'],
+  whatsapp: ['open whatsapp']
+};
+const matches = new Map(Object.entries(phrases).flatMap(([id, words]) => words.map(word => [word,id])));
+export function intent(text) {
+  return matches.get(text.trim().toLowerCase().replace(/[.!?।]+$/u,'').trim()) || 'chat';
+}
+
+// Only display the voice route's public reply fields. No tool input comes from this stream.
+export async function converse(message, history, language, signal, update) {
+  const response = await fetch('/api/voice/chat?stream=1',{
+    method:'POST', headers:{'Content-Type':'application/json',Accept:'text/event-stream'},
+    body:JSON.stringify({message,history,language,preferredLanguage:language}),signal
+  });
+  if (!response.ok || !response.headers.get('content-type')?.includes('text/event-stream')) throw Error();
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '', clauses = 0;
+  try {
+    while (true) {
+      const {value,done} = await reader.read();
+      if (done || signal.aborted) throw Error();
+      buffer = (buffer + value).replace(/\r\n/g,'\n');
+      if (buffer.length > 262144) throw Error();
+      let index;
+      while ((index = buffer.indexOf('\n\n')) >= 0) {
+        const event = buffer.slice(0,index);
+        buffer = buffer.slice(index+2);
+        const type = event.match(/^event: *(clause|done)$/m)?.[1];
+        if (!type) continue;
+        const data = JSON.parse(event.match(/^data: *(.*)$/m)?.[1]);
+        if (type === 'done' && typeof data.reply === 'string' && data.reply.trim()) return data.reply.slice(0,8000);
+        if (type === 'clause' && typeof data.text === 'string') {
+          // Only the final reply passes through the server output sanitizer.
+          update(++clauses);
+        }
+      }
+    }
+  } finally { await reader.cancel().catch(()=>{}); }
+}
