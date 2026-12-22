@@ -23,7 +23,8 @@
     ['Buttons','button,[role="button"],input[type="button"],input[type="submit"]'],
     ['Links','a[href],[role="link"]'],
     ['Fields','textarea,select,input:not([type="hidden"]):not([type="password"]):not([type="submit"]):not([type="button"]),[role="textbox"]'],
-    ['Headings','h1,h2,h3,h4,h5,h6,[role="heading"]']
+    ['Headings','h1,h2,h3,h4,h5,h6,[role="heading"]'],
+    ['Skip ad','button']
   ]);
   for (const name of types.keys()) filter.add(new Option(name,name));
   panel.append(status,filter);
@@ -32,13 +33,22 @@
     b.textContent = label;
     b.onclick = fn;
     panel.append(b);
+    return b;
   }
   let target, escape = -Infinity;
+  const skipLabels = new Set(['skip ad','skip ads','विज्ञापन छोड़ें','ప్రకటనను దాటవేయి']);
+  function skipLabel(el) {
+    const text = el.innerText.trim().toLowerCase();
+    const aria = el.getAttribute('aria-label')?.trim().toLowerCase();
+    return !el.form && !el.closest('a,form,[contenteditable]') && !el.hasAttribute('aria-labelledby') &&
+      (!aria || aria===text) && skipLabels.has(text) ? text : '';
+  }
   function eligible(el) {
     return el.isConnected && el.matches(types.get(filter.value)) &&
       !el.closest('[hidden],[inert],[aria-hidden="true"],[aria-disabled="true"],[autocomplete*="password"],[autocomplete*="one-time-code"],[autocomplete*="cc-"]') &&
       !el.matches(':disabled,input[type="password"]') &&
-      el.checkVisibility({visibilityProperty:true,opacityProperty:true}) && el.getClientRects().length;
+      el.checkVisibility({visibilityProperty:true,opacityProperty:true}) && el.getClientRects().length &&
+      (filter.value!=='Skip ad' || !!skipLabel(el));
   }
   function move(delta) {
     const list = [];
@@ -60,6 +70,7 @@
       target = null;
     }
     box.hidden = !target;
+    skip.hidden = !target || filter.value!=='Skip ad';
     if (!target) return;
     const r = target.getBoundingClientRect();
     Object.assign(box.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});
@@ -85,6 +96,21 @@
     move(0);
     target?.scrollIntoView({block:'center',behavior:'instant'});
     draw();
+  });
+  function visibleSkip(el) {
+    if (document.hidden || filter.value!=='Skip ad' || !el || !eligible(el)) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width<16 || r.height<16 || r.left<0 || r.top<0 || r.right>innerWidth || r.bottom>innerHeight) return false;
+    return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+  }
+  const skip = button('Use skip button',()=>{
+    const el = target;
+    if (!visibleSkip(el)) return;
+    const label = skipLabel(el);
+    if (!confirm('Click “'+label+'” on '+location.hostname+'?')) return;
+    if (el!==target || !visibleSkip(el) || skipLabel(el)!==label) return;
+    stop();
+    el.click();
   });
   button('Stop',stop);
   root.append(style,box,panel);

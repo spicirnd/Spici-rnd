@@ -1,18 +1,18 @@
 # Fly High browser preview
 
-Run `node --test tests/fly-high/core.test.mjs tests/fly-high/live.test.mjs tests/fly-high/platform.test.mjs` from the repository root. Serve the existing public directory through Spici and open /fly-high/index.html over localhost or HTTPS. Test from the signed-in AI header before launch. No new dependencies or secrets.
+Run `node --test tests/fly-high/core.test.mjs tests/fly-high/live.test.mjs tests/fly-high/platform.test.mjs tests/fly-high/assist.test.mjs` from the repository root. Serve the existing public directory through Spici and open /fly-high/index.html over localhost or HTTPS. Test from the signed-in AI header before launch. No new dependencies or secrets.
 
 ## Capability boundaries
 
 - Online chat starts off. Enabling it submits new unmatched commands and up to eight previous online messages to the existing temporary voice route. Use only its sanitized final reply for display and speech. Never execute remote instructions. Aborting cancels the client request. Provider-side cancellation and retention have not been verified.
 - Dictation and read-aloud depend on browser services. Test recognition, playback, denial, interruption and code-switching on real devices for each locale. Direct voice defaults off. FLY_HIGH_LIVE=1 registers the HTTPS readiness check behind existing sign-in. The adapter uses the existing token endpoint and only accepts [catalogued models](https://aistudio.google.com/docs/models) gemini-4-live and gemini-3.8-live. This flag gates the Fly High UI only. Existing Spici token and chat access policies are unchanged. Verify ephemeral token shape, supported account models, spoken relay, quota, network recovery and immediate cancellation in staging before enabling.
-- Preview screen requires a user gesture and browser permission. JPEG frames stay in memory. Test sharing, revocation, hiding the tab, and Stop with synthetic content. Guide outlines the last changed area on a 32 × 18 sample grid. The preview has no semantic vision model.
-- Guide highlights the first local control. Drive asks before each of up to five steps separated by “then”. WhatsApp draft handoff puts the number and message into a URL after confirmation. Sending remains manual. Background reads a reply while the browser permits playback. Hiding the tab releases mic and screen access. Stop cancels playback and clears the session. Optional theme and language preferences expire after seven days and are removed on next load or via Forget preferences.
+- Preview screen requires a user gesture and browser permission. JPEG frames stay in memory. Test sharing, revocation, hiding the tab, and Stop with synthetic content. Guide outlines the last changed area on a 32 × 18 sample grid. The optional screen help feature freezes one image and releases capture before asking for approval.
+- Guide highlights each local control on request. Drive asks before each of up to five steps separated by “then”. WhatsApp draft handoff puts the number and message into a URL after confirmation. Sending remains manual. Background reads a reply while the browser permits playback. Hiding the tab releases mic and screen access. Stop cancels playback and clears the session. Optional theme and language preferences expire after seven days and are removed on next load or via Forget preferences.
 - Before release, validate authenticated tool authorization, sensitive-action previews, revocation, audit redaction, deletion, abuse reporting and privacy disclosures. Keep unavailable capabilities disconnected until reviewed.
 
 ## Distribution gates
 
-Android needs a signed APK/AAB, foreground microphone and capture lifecycle tests, disclosure and consent, Data Safety answers and store review. [Google Play accessibility policy](https://support.google.com/googleplay/android-developer/answer/10964491?hl=en) prohibits autonomous planning and execution via AccessibilityService. Keep that path disabled.
+Android needs release signing, foreground microphone and capture lifecycle tests, disclosure and consent, Data Safety answers and store review. [Google Play accessibility policy](https://support.google.com/googleplay/android-developer/answer/10964491?hl=en) prohibits autonomous planning and execution via AccessibilityService. Keep that path disabled.
 
 Validate native adapters and emergency stop on each target before producing a Windows MSI, Linux AppImage, signed and notarized macOS app or signed iOS build. Limit iOS controls to supported surfaces. The Windows prototype is unsigned. The unsigned MSI preview targets one Windows user. WiX ICE91 reflects the intentional per-user install path. Install, upgrade, uninstall and signing remain untested. No store submission was made.
 
@@ -34,11 +34,11 @@ From the repository root run .\native\fly-high\windows\package.ps1 -WixBin <WiX-
 | --- | --- | --- |
 | Chat | Text and up to eight history entries to Spici and configured providers | Clear chat removes local history. Server and provider retention require verification. |
 | Live voice | Microphone audio to Google. Model questions and recent history to Spici. Replies returned to Google for speech. | Mute, Stop, hiding the tab or changing modes ends the live connection. No recording stored by this client. |
-| Screen | Local JPEG preview and change bounds only | Stop or hide the tab to release the stream. |
+| Screen | Local preview and motion bounds. Optional review shares one JPEG and question with Spici and Google. | Stop, freeze or hide the tab to release capture. Discard clears the still. Sharing cannot be retracted. |
 | Draft handoff | Recipient and draft in a WhatsApp URL after confirmation | Clear chat removes local fields. External browser history and recipient service are separate. |
 | Preferences | Language and theme only, stored on request | Seven-day expiry checked on load. Forget preferences removes them immediately. |
 
-Before external testing verify provider terms, retention and training settings, publish reviewed privacy and service terms, test account deletion and data export, verify incoming safety reports and moderation procedures and validate store disclosures. Do not label any provider flow as local-only. The Android SDK and Apple signing environment are unavailable on this host. No native Android, Apple or Linux release has been validated.
+Before external testing verify provider terms, retention and training settings, publish reviewed privacy and service terms, test account deletion and data export, verify incoming safety reports and moderation procedures and validate store disclosures. Do not label any provider flow as local-only. The temporary Android toolchain is outside the repository. Apple signing is unavailable on this host. No native Android, Apple or Linux release has been validated.
 
 ## Android companion preview
 
@@ -48,13 +48,13 @@ The isolated project at native/fly-high/android targets Android 12 and later. Us
 gradle -p native/fly-high/android :app:assembleDebug :app:bundleRelease
 ~~~
 
-The release bundle is unsigned. The build exports a subset of the browser commands to a local asset. No network, overlay, contact, screen or accessibility permission is declared. On-device recognition requires a compatible recognizer and installed language pack. Starting a turn requires a visible activity, notifications and microphone permission. The foreground service requests one turn and cancels after 30 seconds or on Stop. No automatic restart. Transcript text stays in memory until replaced, cleared or the process exits. The notification opens the panel or stops the turn.
+The release bundle is unsigned. The build exports a subset of the browser commands to a local asset. No network, overlay, contact, screen or accessibility permission is declared. On-device recognition requires a compatible recognizer and installed language pack. Starting a turn requires a visible activity, notifications and microphone permission. The foreground service requests one turn and cancels after 30 seconds or on Stop. No automatic restart. Transcript text stays in memory until replaced, cleared or the process exits. The notification opens the panel, pauses the turn or stops and clears it. The draggable control is confined to the app. Resume requires another explicit tap.
 
-Before release test permission denial and revocation, missing language packs, notification stop, background transitions, device lock, rapid restarts and task removal on supported devices. Review [microphone foreground-service requirements](https://developer.android.com/develop/background-work/services/fgs/service-types) and [on-device speech limitations](https://developer.android.com/reference/android/speech/SpeechRecognizer). No Android build or device test was performed on the Windows host.
+Before release test permission denial and revocation, missing language packs, notification stop, background transitions, device lock, rapid restarts and task removal on supported devices. Review [microphone foreground-service requirements](https://developer.android.com/develop/background-work/services/fgs/service-types) and [on-device speech limitations](https://developer.android.com/reference/android/speech/SpeechRecognizer). The APK passed signature and alignment verification. Google bundletool validated the unsigned AAB. Neither has been tested on an Android device.
 
 ## Desktop tab guide
 
-Load native/fly-high/tab-guide as an unpacked Chromium extension on a test profile. On a regular HTTP or HTTPS page, select its toolbar icon. Choose a role and use Show, Next or Previous. Each request scans up to 250 eligible controls per category in the top document. No form values, site text or screen images leave the tab. The guide does not activate controls or fill fields. It closes on Stop, double Esc, toolbar toggle, tab hiding, page exit or two minutes. The [activeTab grant](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab) is managed by the browser independently of this cleanup. Protected pages, cross-origin frames and closed shadow roots are unsupported.
+Load native/fly-high/tab-guide as an unpacked Chromium extension on a test profile. On a regular HTTP or HTTPS page, select its toolbar icon. Choose a role and use Show, Next or Previous. Each request scans up to 250 eligible controls per category in the top document. No form values, site text or screen images leave the tab. In Skip ad mode the guide can click a fully visible, enabled native button with a matching label after explicit confirmation. It rejects form buttons, conflicting accessible names, obscured centers and controls that become disabled. No automatic skipping or field filling. It closes on Stop, double Esc, toolbar toggle, tab hiding, page exit or two minutes. The [activeTab grant](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab) is managed by the browser independently of this cleanup. Protected pages, cross-origin frames and closed shadow roots are unsupported.
 
 The Windows, Android and tab companions run independently. None inherits Spici credentials. The Linux archive is built but untested on Linux. Apple signing and builds remain outstanding.
 
@@ -85,3 +85,19 @@ Open the generated project in Xcode. Review the provisional bundle identifier, s
 ## Web safety and account checks
 
 The user reviews a report before submission. Only the category and entered report text go to the existing feedback service, which links the account when signed in. Reports remain after local Stop. Verify moderator access, escalation, retention and deletion with test accounts before release. The privacy summary and preview terms in the web UI are not final legal documents. The standalone Android companion has no account creation or AI generation. Reassess disclosures when connecting it to the web agent. Confirm an external deletion-request path where required by [Google Play account deletion rules](https://support.google.com/googleplay/android-developer/answer/13327111?hl=en).
+
+## Optional planning, screen guidance and translation
+
+The assist routes are absent unless FLY_HIGH_ASSIST_ORIGIN specifies the exact HTTPS origin without a trailing slash and the existing Gemini key is available. No configuration was enabled. Sign in and opt into online chat to check availability. Each approved request uses the existing text quota. Check the configured provider tier and authorization before enabling in staging. Live [model](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite) responses and quota consumption were simulated in tests.
+
+The service submits only the approved request to Google, never the prior conversation or recipient field. It emits progress and at most five validated suggestions. Suggestions require review, then per-step confirmation in Drive. Screen guidance only annotates the frozen image. Translation requires separate acceptance before changing the draft. The tab retains up to 20 action labels and times in memory until Stop or Clear. No durable audit store is configured.
+
+## Android artifact verification
+
+The command-line preview build uses JDK 17, Android platform 36, Build Tools 35.0.0 and [bundletool](https://github.com/google/bundletool/releases/tag/1.18.3). Pass the directories containing the JDK, android.jar, aapt2.exe and the full path of the bundletool JAR respectively. The script requires an output path without existing artifacts.
+
+~~~powershell
+.\native\fly-high\android\package.ps1 -Jdk $jdk -Platform $platform -Tools $tools -Bundletool $bundletool -OutputDirectory $newDirectory
+~~~
+
+Each build uses a fresh debug key. It cannot update an APK signed with another key. Use the APK only for isolated testing. The unsigned AAB needs a managed upload key before Play submission. The Gradle release path has not been verified.

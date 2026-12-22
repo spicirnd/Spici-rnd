@@ -32,19 +32,39 @@
     <p>Try “Change theme then open WhatsApp”. Drive asks before each action.</p>
     <button id="next" hidden></button>
     <div id="log" role="log" aria-label="Session history"></div>
+    <details id="history" hidden>
+      <summary>Recent actions on this tab</summary>
+      <ol id="actions"></ol>
+    </details>
     <form><input id="command" aria-label="Command" required maxlength="800" autocomplete="off" placeholder="Type a command"><button class="primary">Run</button></form>
     <div class="row"><button id="mic">Dictate</button><button id="mute">Unmute</button><button id="pause">Pause</button><button id="screen">Preview screen</button><button id="clear">Clear chat</button></div>
     <canvas hidden aria-label="Local screen preview"></canvas>
     <label><input type="checkbox" id="online" autocomplete="off"> Allow Spici AI to process new chat turns online</label>
+    <div id="assist" hidden>
+      <small>Each request uses one text request from your plan. Only approved text or a reviewed image and question go to Spici and Google.</small>
+      <p>Enter a task above. Plans are previews. For screen help, start a preview and review one still before sharing.</p>
+      <button id="plan-task">Plan task</button>
+      <button id="freeze">Review screen image</button>
+      <section id="review" hidden>
+        <p>Check for personal details, credentials and private messages. Only this still and the question below will go to Spici and Google.</p>
+        <canvas id="still" aria-label="Frozen image for review"></canvas>
+        <p id="question"></p>
+        <button id="locate">Share this image and ask</button>
+        <button id="discard">Discard image</button>
+      </section>
+      <button id="use-plan" hidden>Review plan in current mode</button>
+    </div>
     <div id="live-panel" hidden>
       <p>Live voice shares microphone audio with Google and questions with Spici AI. Replies play aloud. Mute ends live voice.</p>
       <button id="live">Start live voice</button>
     </div>
-    <small>Browser dictation and speech may use online services. Review dictation before Run. Screen previews stay in this tab. Guide outlines the last changed region in teal.</small>
+    <small>Browser dictation and speech may use online services. Review dictation before Run. The live preview stays local. Guide outlines the last changed region in teal.</small>
     <details><summary>WhatsApp draft</summary>
       <p>Use a country code. WhatsApp receives the number and draft in a link that may remain in browser history. Send manually there.</p>
       <input type="tel" id="phone" autocomplete="off" aria-label="Recipient with country code" placeholder="+91…" maxlength="16">
       <textarea id="draft" autocomplete="off" aria-label="Message draft" maxlength="800" placeholder="Your message"></textarea>
+      <button id="translate" hidden>Translate to English</button>
+      <div id="translation" hidden><p id="translated"></p><button id="accept-draft">Use translation</button></div>
       <button id="handoff">Review and open WhatsApp</button>
     </details>
     <a id="whatsapp" href="https://web.whatsapp.com/" target="_blank" rel="noopener noreferrer">Open WhatsApp Web ↗</a>

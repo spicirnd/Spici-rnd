@@ -32,6 +32,8 @@ select { font:inherit; border-radius:14px; padding:10px }
 input[type=checkbox] { width:18px; height:18px; padding:0; vertical-align:middle }
 canvas { max-width:100%; max-height:25vh; margin:auto }
 canvas:not([hidden]) { display:block }
+#still { max-height:55vh }
+#question,#translated { white-space:pre-wrap; overflow-wrap:anywhere }
 #log { max-height:32vh; overflow:auto; text-align:left; white-space:pre-wrap; overflow-wrap:anywhere }
 #log div { border-left:3px solid var(--accent); padding:6px 14px; margin-bottom:12px }
 #stop { background:#ab193f; color:white; box-shadow:0 4px 18px #0003 }

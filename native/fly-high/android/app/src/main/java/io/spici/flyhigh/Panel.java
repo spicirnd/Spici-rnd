@@ -6,6 +6,9 @@ import android.os.*;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.animation.ObjectAnimator;
 import android.speech.SpeechRecognizer;
 import android.view.*;
 import android.widget.*;
@@ -13,6 +16,8 @@ import android.widget.*;
 public final class Panel extends Activity {
     private TextView status, transcript;
     private Button start;
+    private Button bubble;
+    private ObjectAnimator pulse;
     private int dp(int n) { return Math.round(n*getResources().getDisplayMetrics().density); }
     private TextView text(LinearLayout box,String label,int size) {
         TextView t=new TextView(this);
@@ -34,15 +39,18 @@ public final class Panel extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        FrameLayout root=new FrameLayout(this);
         ScrollView scroll=new ScrollView(this);
+        root.addView(scroll);
         LinearLayout box=new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(box);
-        scroll.setOnApplyWindowInsetsListener((v,wi)->{
+        root.setOnApplyWindowInsetsListener((v,wi)->{
             Insets i=wi.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
             v.setPadding(dp(20)+i.left,dp(10)+i.top,dp(20)+i.right,dp(10)+i.bottom);
             return wi;
         });
+        box.setPadding(0,0,0,dp(86));
         text(box,"Feel the vibes",32);
         status=text(box,"",18);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -59,7 +67,50 @@ public final class Panel extends Activity {
         }
         transcript=text(box,"",20);
         transcript.setTextIsSelectable(true);
-        setContentView(scroll);
+        bubble=new Button(this);
+        bubble.setTextColor(Color.WHITE);
+        bubble.setPadding(0,0,0,0);
+        bubble.setElevation(dp(5));
+        bubble.setOnClickListener(v->{
+            boolean wasListening=Voice.running;
+            String[] choices={wasListening?"Mute / Pause":"Start a new turn","Open agent","Stop and clear"};
+            new AlertDialog.Builder(this).setTitle(Voice.message).setItems(choices,(dialog,index)->{
+                if (index==0) {
+                    if (wasListening) Voice.cancel(this,"Paused",false);
+                    else if (!Voice.running) listen();
+                } else if (index==1) scroll.smoothScrollTo(0,0);
+                else Voice.cancel(this,"Stopped",true);
+            }).show();
+        });
+        bubble.setOnTouchListener(new View.OnTouchListener(){
+            float x,y,left,top;
+            boolean moved;
+            public boolean onTouch(View v,MotionEvent event) {
+                switch(event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        x=event.getRawX(); y=event.getRawY();
+                        left=v.getX(); top=v.getY(); moved=false;
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        float dx=event.getRawX()-x, dy=event.getRawY()-y;
+                        if (!moved && Math.hypot(dx,dy)<dp(8)) return true;
+                        moved=true;
+                        v.setX(Math.max(root.getPaddingLeft(),Math.min(left+dx,root.getWidth()-root.getPaddingRight()-v.getWidth())));
+                        v.setY(Math.max(root.getPaddingTop(),Math.min(top+dy,root.getHeight()-root.getPaddingBottom()-v.getHeight())));
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        if (!moved) v.performClick();
+                        return true;
+                    default: return true;
+                }
+            }
+        });
+        pulse=ObjectAnimator.ofFloat(bubble,"alpha",1f,0.72f);
+        pulse.setDuration(650);
+        pulse.setRepeatMode(ObjectAnimator.REVERSE);
+        pulse.setRepeatCount(ObjectAnimator.INFINITE);
+        root.addView(bubble,new FrameLayout.LayoutParams(dp(68),dp(68),Gravity.BOTTOM|Gravity.END));
+        setContentView(root);
     }
     private void listen() {
         if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
@@ -96,9 +147,17 @@ public final class Panel extends Activity {
         status.setText(Voice.language.toUpperCase(java.util.Locale.ROOT)+" · "+Voice.message);
         transcript.setText(Voice.draft);
         start.setEnabled(!Voice.running);
+        GradientDrawable circle=new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(Color.parseColor(Voice.running?"#A61C42":"#3737AF"));
+        bubble.setBackground(circle);
+        bubble.setText(Voice.running?"Live":"Mic");
+        bubble.setContentDescription(Voice.message+". Open voice controls");
+        if (Voice.running && !pulse.isStarted()) pulse.start();
+        if (!Voice.running) { pulse.cancel(); bubble.setAlpha(1f); }
     }
     @Override protected void onStart() { super.onStart(); Voice.update=this::refresh; refresh(); }
-    @Override protected void onStop() { Voice.update=null; super.onStop(); }
+    @Override protected void onStop() { Voice.update=null; pulse.cancel(); super.onStop(); }
     @Override protected void onDestroy() {
         if (isFinishing()) Voice.cancel(this,"Stopped",true);
         super.onDestroy();

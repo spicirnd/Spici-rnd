@@ -32,9 +32,17 @@ export async function converse(message, history, language, signal, update) {
     method:'POST', headers:{'Content-Type':'application/json',Accept:'text/event-stream'},
     body:JSON.stringify({message,history,language,preferredLanguage:language}),signal
   });
+  let clauses = 0;
+  for await (const [type,data] of events(response,signal)) {
+    if (type === 'done' && typeof data.reply === 'string' && data.reply.trim()) return data.reply.slice(0,8000);
+    if (type === 'clause' && typeof data.text === 'string') update(++clauses);
+  }
+}
+
+async function* events(response,signal) {
   if (!response.ok || !response.headers.get('content-type')?.includes('text/event-stream')) throw Error();
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-  let buffer = '', clauses = 0;
+  let buffer = '';
   try {
     while (true) {
       const {value,done} = await reader.read();
@@ -45,20 +53,39 @@ export async function converse(message, history, language, signal, update) {
       while ((index = buffer.indexOf('\n\n')) >= 0) {
         const event = buffer.slice(0,index);
         buffer = buffer.slice(index+2);
-        const type = event.match(/^event: *(clause|done)$/m)?.[1];
+        const type = event.match(/^event: *(clause|done|step|status|error)$/m)?.[1];
         if (!type) continue;
         const data = JSON.parse(event.match(/^data: *(.*)$/m)?.[1]);
-        if (type === 'done' && typeof data.reply === 'string' && data.reply.trim()) return data.reply.slice(0,8000);
-        if (type === 'clause' && typeof data.text === 'string') {
-          // Only the final reply passes through the server output sanitizer.
-          update(++clauses);
-        }
+        if (type === 'error') throw Error();
+        yield [type,data];
       }
     }
   } finally { await reader.cancel().catch(()=>{}); }
 }
 
 const operations = new Set(['theme','screen','whatsapp']);
+export async function assist(body,signal,progress) {
+  const response = await fetch('/api/fly-high/assist',{
+    method:'POST',headers:{'Content-Type':'application/json',Accept:'text/event-stream'},
+    body:JSON.stringify(body),signal,redirect:'error',cache:'no-store'
+  });
+  const steps = [];
+  for await (const [type,data] of events(response,signal)) {
+    if (type === 'status') progress('Processing…');
+    if (type === 'step') {
+      if (body.kind !== 'plan' || !operations.has(data.action) || steps.length>=5) throw Error();
+      steps.push(data.action);
+      progress('Preview · '+steps.join(' → '));
+    }
+    if (type === 'done') {
+      const {text,box} = data;
+      if (typeof text !== 'string' || !text.trim() || text.length>800 || !Array.isArray(box)) throw Error();
+      if (box.length && (body.kind!=='locate' || box.length!==4 ||
+          !box.every(n=>Number.isInteger(n) && n>=0 && n<=1000) || box[0]>=box[2] || box[1]>=box[3])) throw Error();
+      return {text,steps,box};
+    }
+  }
+}
 export function plan(text) {
   if (typeof text !== 'string' || text.length > 800) return [];
   const actions = text.split(/\s+(?:then|తర్వాత|फिर)\s+/iu).map(intent);

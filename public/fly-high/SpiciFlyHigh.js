@@ -1,4 +1,4 @@
-import {intent,converse,plan} from './core.mjs';
+import {intent,converse,plan,assist} from './core.mjs';
 import {screenPreview} from './screen.mjs';
 (() => {
   const get = selector => document.querySelector(selector);
@@ -151,6 +151,15 @@ import {screenPreview} from './screen.mjs';
   get('#hold').onclick = () => get('#pause').click();
   get('#open').onclick = () => { get('#bubble').click(); input.focus(); };
   let queue = [];
+  let proposed = [];
+  const still = get('#still'), review = get('#review');
+  function resetAssistance() {
+    proposed = [];
+    still.width = still.height = 1;
+    get('#question').textContent = get('#translated').textContent = '';
+    review.hidden = get('#use-plan').hidden = get('#translation').hidden = true;
+    get('#locate').hidden = false;
+  }
   const next = get('#next');
   const issue = get('#issue'), sendIssue = get('#send-issue'), result = get('#issue-result');
   let feedback;
@@ -188,6 +197,15 @@ import {screenPreview} from './screen.mjs';
     log.scrollTop = log.scrollHeight;
     return row;
   }
+  function record(label) {
+    // Fixed operation labels only, never drafts, recipients or provider output.
+    const actions = get('#actions');
+    const item = document.createElement('li');
+    item.textContent = new Date().toLocaleTimeString()+' · '+label;
+    actions.prepend(item);
+    if (actions.childElementCount>20) actions.lastElementChild.remove();
+    get('#history').hidden = false;
+  }
   function render() {
     orb.classList.toggle('quiet', paused);
     get('#mute').textContent = muted ? 'Unmute' : 'Mute';
@@ -213,6 +231,7 @@ import {screenPreview} from './screen.mjs';
     render();
   }
   function interrupt() {
+    resetAssistance();
     endLive();
     queue = [];
     next.hidden = true;
@@ -234,8 +253,12 @@ import {screenPreview} from './screen.mjs';
     get('#phone').value = get('#draft').value = '';
     input.value = '';
     log.replaceChildren();
+    get('#actions').replaceChildren();
+    get('#history').hidden = true;
+    get('#history').open = false;
   }
   function stop() {
+    get('#assist').hidden = get('#translate').hidden = true;
     checkLive?.abort();
     get('#live-panel').hidden = true;
     if (!get('#quick').hidden) get('#bubble').click();
@@ -274,8 +297,15 @@ import {screenPreview} from './screen.mjs';
     historyTurns = [];
     checkLive?.abort();
     get('#live-panel').hidden = true;
-    if (!online.checked || location.protocol !== 'https:' || !window.AudioWorkletNode || !navigator.mediaDevices?.getUserMedia) return;
+    get('#assist').hidden = get('#translate').hidden = true;
+    if (!online.checked || location.protocol !== 'https:') return;
     const {signal} = checkLive = new AbortController();
+    fetch('/api/fly-high/assist',{signal,cache:'no-store'}).then(async res=>{
+      if (res.ok && (await res.json()).available === true && !signal.aborted) {
+        get('#assist').hidden = get('#translate').hidden = false;
+      }
+    }).catch(()=>{});
+    if (!window.AudioWorkletNode || !navigator.mediaDevices?.getUserMedia) return;
     try {
       const res = await fetch('/api/fly-high/live-ready',{signal,cache:'no-store'});
       if (res.ok && (await res.json()).live === true && !signal.aborted) get('#live-panel').hidden = false;
@@ -315,17 +345,100 @@ import {screenPreview} from './screen.mjs';
     } catch { recognition = null; render(); report('Dictation unavailable.'); }
   };
   const targets = new Map([['theme','#theme'],['screen','#screen'],['whatsapp','#whatsapp']]);
+  get('#freeze').onclick = () => {
+    const preview = get('canvas');
+    if (paused || preview.hidden || !input.value.trim()) return report('Start screen preview and enter a question first.');
+    interrupt();
+    still.width = preview.width;
+    still.height = preview.height;
+    still.getContext('2d').drawImage(preview,0,0);
+    stopScreen();
+    get('#question').textContent = input.value.trim();
+    review.hidden = false;
+    get('#discard').focus();
+  };
+  get('#discard').onclick = interrupt;
+  get('#use-plan').onclick = () => {
+    const steps = proposed;
+    interrupt();
+    if (steps.length && !paused && online.checked) present(steps);
+  };
+  get('#accept-draft').onclick = () => {
+    get('#draft').value = get('#translated').textContent;
+    resetAssistance();
+  };
+  get('#draft').addEventListener('input',()=>{ get('#translation').hidden = true; });
+  get('#translate').onclick = ()=>ask('translate');
+  get('#locate').onclick = ()=>ask('locate');
+  get('#plan-task').onclick = ()=>ask('plan');
+  async function ask(kind) {
+    if (paused || !online.checked || get('#assist').hidden) return;
+    const text = (kind==='translate' ? get('#draft').value : kind==='locate' ? get('#question').textContent : input.value).trim();
+    if (!text) return report('Enter text first.');
+    const body = {kind,text,language:lang.value};
+    if (kind==='locate') {
+      if (review.hidden || get('#locate').hidden || request) return;
+      const image = still.toDataURL('image/jpeg',0.8);
+      if (!image.startsWith('data:image/jpeg;base64,') || image.length>600020) return report('Frame too large. Try a smaller window.');
+      body.jpeg = image.split(',')[1];
+      get('#locate').hidden = true;
+    } else {
+      if (!confirm('Share this text with Spici and Google for '+(kind==='plan'?'planning':'translation')+'?\n\n'+text)) return;
+      interrupt();
+    }
+    const current = request = new AbortController();
+    report('Waiting for Spici…');
+    record(kind+' · requested');
+    try {
+      const result = await assist(body,current.signal,state=>{ if (request===current) report(state); });
+      if (request!==current) return;
+      if (kind==='translate') {
+        if (text!==get('#draft').value.trim()) return report('Draft changed. Translate it again.');
+        get('#translated').textContent = result.text;
+        get('#translation').hidden = false;
+      } else if (kind==='locate') {
+        if (result.box.length) {
+          const [top,left,bottom,right] = result.box;
+          const ctx = still.getContext('2d');
+          ctx.strokeStyle = '#ffab18';
+          ctx.lineWidth = 4;
+          ctx.strokeRect(left*still.width/1000,top*still.height/1000,(right-left)*still.width/1000,(bottom-top)*still.height/1000);
+        }
+        get('#question').textContent = result.text;
+      } else {
+        append('Suggested plan · '+result.text);
+        proposed = result.steps;
+        if (proposed.length) {
+          const button = get('#use-plan');
+          button.textContent = 'Review · '+proposed.map(id=>get(targets.get(id)).textContent).join(' → ');
+          button.hidden = false;
+        }
+      }
+      report('Review the suggestion. No action taken.');
+      record(kind+' · suggestion ready');
+    } catch {
+      if (request===current) report('Request unavailable. No action taken.');
+    } finally {
+      if (request===current) request = null;
+    }
+  }
   get('#handoff').onclick = () => {
     const number = get('#phone').value.trim().replace(/^\+/,'');
     const message = get('#draft').value.trim();
     if (paused || mode.value !== 'drive') return report('Select Drive and resume to share a draft.');
     if (!/^[1-9]\d{6,14}$/.test(number) || !message) return report('Check the number and draft.');
     if (!confirm('Share this draft with WhatsApp for +' + number + '?\n\n' + message)) return;
+    record('WhatsApp draft · handoff approved');
     window.open('https://wa.me/'+number+'?text='+encodeURIComponent(message),'_blank','noopener,noreferrer');
   };
   next.onclick = () => {
-    const target = get(targets.get(queue[0]));
+    if (!queue.length || paused) return;
+    if (mode.value==='guide') return guideNext();
+    if (mode.value!=='drive') return;
+    const id = queue[0];
+    const target = get(targets.get(id));
     if (target.disabled || !confirm(target.textContent+'?')) {
+      record(id+' · cancelled');
       interrupt();
       return report('Plan cancelled');
     }
@@ -333,8 +446,31 @@ import {screenPreview} from './screen.mjs';
     next.hidden = !queue.length;
     if (queue.length) next.textContent = 'Next · '+get(targets.get(queue[0])).textContent;
     append('Requested · '+target.textContent);
+    record(id+' · approved');
     target.click();
   };
+  function guideNext() {
+    get('.highlight')?.classList.remove('highlight');
+    const id = queue.shift();
+    const target = get(targets.get(id));
+    next.hidden = !queue.length;
+    if (queue.length) next.textContent = 'Guide next · '+get(targets.get(queue[0])).textContent;
+    if (target.disabled) return report('Control unavailable in this browser.');
+    target.classList.add('highlight');
+    target.focus();
+    record(id+' · highlighted');
+    report('Select the highlighted control · '+target.textContent);
+  }
+  function present(steps) {
+    if (mode.value === 'background') return report('Background supports reading replies only.');
+    const target = get(targets.get(steps[0]));
+    if (target.disabled) return report('Unavailable in this browser.');
+    const label = steps.map(step=>get(targets.get(step)).textContent).join(' → ');
+    if (mode.value === 'dry') return append('Preview · '+label);
+    queue = steps;
+    if (mode.value === 'guide') return guideNext();
+    return next.click();
+  }
   async function run(text) {
     const action = intent(text);
     if (action === 'stop') return stop();
@@ -353,20 +489,7 @@ import {screenPreview} from './screen.mjs';
     if (['en','te','hi'].includes(action)) { lang.value = action; return; }
     if (['dry','guide','drive','background'].includes(action)) { mode.value = action; render(); return; }
     const steps = plan(text);
-    if (steps.length) {
-      if (mode.value === 'background') return report('Background supports reading replies only.');
-      const target = get(targets.get(steps[0]));
-      if (target.disabled) return report('Unavailable in this browser.');
-      const label = steps.map(step=>get(targets.get(step)).textContent).join(' → ');
-      if (mode.value === 'dry') return append('Preview · '+label);
-      if (mode.value === 'guide') {
-        target.classList.add('highlight');
-        target.focus();
-        return append('Select the highlighted control · '+label);
-      }
-      queue = steps;
-      return next.click();
-    }
+    if (steps.length) return present(steps);
     if (!online.checked) return report('Unknown local command. Enable online chat to ask Spici AI.');
     const current = request = new AbortController();
     append(text);

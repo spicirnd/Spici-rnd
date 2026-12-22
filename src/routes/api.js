@@ -77,6 +77,10 @@ if (process.env.FLY_HIGH_LIVE === '1') {
   });
 }
 
+if (process.env.FLY_HIGH_ASSIST_ORIGIN) {
+  require('../fly-high/assist').register(router, requireAuth, rateLimitApi('fly-assist', 8, 60000), enforcePlanQuota);
+}
+
 const apiRateMap = new Map();
 function pruneMapIfLarge(map, maxSize = 2000) {
   if (map.size <= maxSize) return;

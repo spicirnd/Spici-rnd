@@ -42,6 +42,10 @@ public final class Voice extends Service implements RecognitionListener {
     private boolean valid() { return running && ticket==mine && mic!=null; }
     @Override public IBinder onBind(Intent i) { return null; }
     @Override public int onStartCommand(Intent i,int flags,int startId) {
+        if (i!=null && "pause".equals(i.getAction())) {
+            cancel(this,"Paused",false);
+            return START_NOT_STICKY;
+        }
         if (i==null || !"listen".equals(i.getAction())) {
             cancel(this,"Stopped",true);
             return START_NOT_STICKY;
@@ -56,10 +60,12 @@ public final class Voice extends Service implements RecognitionListener {
                 throw new IllegalStateException();
             PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,Panel.class),PendingIntent.FLAG_IMMUTABLE);
             PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,Voice.class).setAction("stop"),PendingIntent.FLAG_IMMUTABLE);
+            PendingIntent pause=PendingIntent.getService(this,3,new Intent(this,Voice.class).setAction("pause"),PendingIntent.FLAG_IMMUTABLE);
             Notification n=new Notification.Builder(this,CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("Spici Fly High")
                 .setContentText("Listening on device · one turn").setOngoing(true).setContentIntent(open)
                 .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+                .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"Pause",pause).build())
                 .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"Stop",stop).build()).build();
             startForeground(7,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
             mic=SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
