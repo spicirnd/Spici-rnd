@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spici Fly High</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="SpiciFlyHigh.js"></script>
+<header><a href="/" id="back">← Spici AI</a><strong>Spici Fly High</strong><button id="theme">Light theme</button></header>
+<main>
+  <div class="orb" aria-hidden="true"></div>
+  <section id="welcome">
+    <h1>Feel the vibes</h1>
+    <p>Explore Fly High with text. Your mic and screen stay off.</p>
+    <button class="primary" id="start">Get Started →</button>
+  </section>
+  <section id="preview" hidden>
+    <h1>Try a command</h1>
+    <p>Local preview · Try “Mute”, “Pause” or “Resume”.</p>
+    <form><input aria-label="Command" required maxlength="160" autocomplete="off" placeholder="Type a command"><button class="primary">Run</button></form>
+    <p role="status"></p>
+    <button id="stop">■ Stop</button>
+  </section>
+</main>
+</html>

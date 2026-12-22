@@ -7666,8 +7666,13 @@
                   </button>
                 </div>
                 <div class="pointer-events-none absolute left-1/2 -translate-x-1/2 flex items-center gap-2 select-none">
-                  <span class="h-7 w-7 shrink-0 overflow-hidden rounded-lg border border-slate-200 shadow-xs">${SPICI_BOT_LOGO_SVG}</span>
-                  <span class="text-sm sm:text-base font-extrabold tracking-tight text-slate-900">Spici <span class="text-sky-600">AI</span></span>
+                  <button type="button" popovertarget="fly-high-switch" class="pointer-events-auto flex items-center gap-2 rounded-lg" aria-label="Spici AI options">
+                    <span class="h-7 w-7 shrink-0 overflow-hidden rounded-lg border border-slate-200 shadow-xs">${SPICI_BOT_LOGO_SVG}</span>
+                    <span class="text-sm sm:text-base font-extrabold tracking-tight text-slate-900">Spici <span class="text-sky-600">AI</span> ▾</span>
+                  </button>
+                  <div popover id="fly-high-switch" class="pointer-events-auto rounded-xl bg-white text-slate-900 shadow-lg" style="margin:0 auto;inset:anchor(bottom, 60px) 0 auto;padding:4px">
+                    <a class="block rounded-lg px-4 py-3 text-sm font-semibold hover:bg-sky-50" href="/fly-high/index.html">Shift to Spici Fly High</a>
+                  </div>
                   ${renderPlanBadgeHTML(state.entitlements || getCurrentUser(), 'agent')}
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0 z-10">
