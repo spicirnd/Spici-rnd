@@ -48,6 +48,51 @@ import {screenPreview} from './screen.mjs';
   const stopScreen = screenPreview(get('#screen'),get('canvas'),report);
   let paused = false, muted = true, lastEscape = -Infinity, request, recognition;
   let historyTurns = [];
+  let closeLive, liveState = '', checkLive;
+  const live = get('#live');
+  function endLive() {
+    closeLive?.();
+    closeLive = null;
+    liveState = '';
+    render();
+  }
+  live.onclick = async () => {
+    if (closeLive) return endLive();
+    if (!online.checked || paused || get('#live-panel').hidden || document.hidden) return;
+    interrupt();
+    const pending = new AbortController();
+    closeLive = () => pending.abort();
+    liveState = 'Connecting';
+    render();
+    const ended = () => {
+      endLive();
+      report('Live voice unavailable. Use text or dictation.');
+    };
+    try {
+      const {startLive} = await import('./live.mjs');
+      if (pending.signal.aborted) return;
+      muted = false;
+      closeLive = startLive({
+        language:lang.value,hasHistory:!!historyTurns.length,ended,
+        status:state=>{ liveState = state; render(); },
+        command:text=>{
+          const action = intent(text);
+          if (!['stop','pause','mute'].includes(action)) return false;
+          run(text);
+          return true;
+        },
+        answer:async (text,signal)=>{
+          const reply = await converse(text,historyTurns,lang.value,signal,()=>{});
+          if (signal.aborted) return;
+          append(text);
+          append(reply);
+          historyTurns = [...historyTurns,{role:'user',text},{role:'assistant',text:reply}].slice(-8);
+          return reply;
+        }
+      });
+      render();
+    } catch { ended(); }
+  };
   let speech;
   function silence() {
     speech = null;
@@ -119,12 +164,15 @@ import {screenPreview} from './screen.mjs';
   function render() {
     orb.classList.toggle('quiet', paused);
     get('#mute').textContent = muted ? 'Unmute' : 'Mute';
-    get('#mute').disabled = !synth;
+    get('#mute').disabled = !synth && !closeLive;
     get('#pause').textContent = paused ? 'Resume' : 'Pause';
     get('#sound').textContent = get('#mute').textContent;
     get('#hold').textContent = get('#pause').textContent;
-    get('#activity').textContent = paused ? 'Paused' : recognition ? 'Listening' : speech ? 'Speaking' : 'Ready';
-    get('#bubble').classList.toggle('active',!!(recognition || speech));
+    live.textContent = closeLive ? liveState+' · End live voice' : 'Start live voice';
+    live.disabled = paused;
+    live.setAttribute('aria-pressed',String(!!closeLive));
+    get('#activity').textContent = liveState || (paused ? 'Paused' : recognition ? 'Listening' : speech ? 'Speaking' : 'Ready');
+    get('#bubble').classList.toggle('active',!!(recognition || speech || closeLive));
     get('#reading').hidden = mode.value !== 'background';
     mic.disabled = !Recognition || paused;
     mic.textContent = recognition ? 'Stop listening' : 'Dictate';
@@ -138,6 +186,7 @@ import {screenPreview} from './screen.mjs';
     render();
   }
   function interrupt() {
+    endLive();
     queue = [];
     next.hidden = true;
     request?.abort();
@@ -155,6 +204,8 @@ import {screenPreview} from './screen.mjs';
     log.replaceChildren();
   }
   function stop() {
+    checkLive?.abort();
+    get('#live-panel').hidden = true;
     if (!get('#quick').hidden) get('#bubble').click();
     stopScreen();
     paused = online.checked = false;
@@ -186,10 +237,22 @@ import {screenPreview} from './screen.mjs';
     if (event.timeStamp - lastEscape < 600) stop();
     else lastEscape = event.timeStamp;
   });
-  online.onchange = () => { interrupt(); historyTurns = []; };
+  online.onchange = async () => {
+    interrupt();
+    historyTurns = [];
+    checkLive?.abort();
+    get('#live-panel').hidden = true;
+    if (!online.checked || location.protocol !== 'https:' || !window.AudioWorkletNode || !navigator.mediaDevices?.getUserMedia) return;
+    const {signal} = checkLive = new AbortController();
+    try {
+      const res = await fetch('/api/fly-high/live-ready',{signal,cache:'no-store'});
+      if (res.ok && (await res.json()).live === true && !signal.aborted) get('#live-panel').hidden = false;
+    } catch { /* Text and dictation remain available. */ }
+  };
   mode.onchange = lang.onchange = interrupt;
   get('#clear').onclick = clear;
   get('#mute').onclick = () => {
+    if (closeLive) { muted = true; endLive(); return; }
     muted = !muted;
     if (muted) silence();
     render();

@@ -69,6 +69,14 @@ if (process.env.FLY_HIGH_MCP_ORIGIN) {
   router.all('/fly-high/mcp', planner.guard, requireAuth, planner.handle);
 }
 
+if (process.env.FLY_HIGH_LIVE === '1') {
+  router.get('/fly-high/live-ready', requireAuth, (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!req.secure) return res.sendStatus(403);
+    res.json({ live: true });
+  });
+}
+
 const apiRateMap = new Map();
 function pruneMapIfLarge(map, maxSize = 2000) {
   if (map.size <= maxSize) return;

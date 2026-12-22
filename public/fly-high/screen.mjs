@@ -1,3 +1,16 @@
+// Compare RGB only. Keep bounds in probe coordinates until the preview is decoded.
+export function changedRegion(last,pixels) {
+  let left=32, right=-1, top=18, bottom=-1;
+  for (let i=0;i<pixels.length;i+=4) {
+    if (Math.abs(last[i]-pixels[i])<=20 && Math.abs(last[i+1]-pixels[i+1])<=20 &&
+        Math.abs(last[i+2]-pixels[i+2])<=20) continue;
+    const x=(i/4)%32, y=Math.floor(i/128);
+    left=Math.min(left,x); right=Math.max(right,x);
+    top=Math.min(top,y); bottom=Math.max(bottom,y);
+  }
+  return right<0 ? null : [left,top,right-left+1,bottom-top+1];
+}
+
 // Frames stay in this tab. Discard late permission grants after Stop.
 export function screenPreview(button, canvas, report, doc = document, media = navigator.mediaDevices) {
   const source = doc.createElement('video');
@@ -36,7 +49,8 @@ export function screenPreview(button, canvas, report, doc = document, media = na
         if (encoding || source.readyState < 2 || !source.videoWidth) return;
         ctx.drawImage(source,0,0,32,18);
         const pixels = ctx.getImageData(0,0,32,18).data;
-        if (last && !pixels.some((v,i)=>Math.abs(v-last[i])>20)) return;
+        const region = last && changedRegion(last,pixels);
+        if (last && !region) return;
         last = pixels;
         frame.width = Math.min(800,source.videoWidth);
         frame.height = Math.round(frame.width*source.videoHeight/source.videoWidth);
@@ -49,7 +63,14 @@ export function screenPreview(button, canvas, report, doc = document, media = na
             if (id === generation) {
               canvas.width = bitmap.width;
               canvas.height = bitmap.height;
-              canvas.getContext('2d').drawImage(bitmap,0,0);
+              const preview = canvas.getContext('2d');
+              preview.drawImage(bitmap,0,0);
+              if (region && doc.querySelector('#mode')?.value === 'guide') {
+                const [x,y,w,h] = region;
+                preview.strokeStyle = '#00ffe1';
+                preview.lineWidth = 3;
+                preview.strokeRect(x*canvas.width/32,y*canvas.height/18,w*canvas.width/32,h*canvas.height/18);
+              }
               canvas.hidden = false;
             }
             bitmap.close();

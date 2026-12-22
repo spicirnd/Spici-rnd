@@ -36,7 +36,11 @@
     <div class="row"><button id="mic">Dictate</button><button id="mute">Unmute</button><button id="pause">Pause</button><button id="screen">Preview screen</button><button id="clear">Clear chat</button></div>
     <canvas hidden aria-label="Local screen preview"></canvas>
     <label><input type="checkbox" id="online" autocomplete="off"> Allow Spici AI to process new chat turns online</label>
-    <small>Browser dictation and speech may use online services. Review dictation before Run. Screen previews stay in this tab.</small>
+    <div id="live-panel" hidden>
+      <p>Live voice shares microphone audio with Google and questions with Spici AI. Replies play aloud. Mute ends live voice.</p>
+      <button id="live">Start live voice</button>
+    </div>
+    <small>Browser dictation and speech may use online services. Review dictation before Run. Screen previews stay in this tab. Guide outlines the last changed region in teal.</small>
     <details><summary>WhatsApp draft</summary>
       <p>Use a country code. WhatsApp receives the number and draft in a link that may remain in browser history. Send manually there.</p>
       <input type="tel" id="phone" autocomplete="off" aria-label="Recipient with country code" placeholder="+91…" maxlength="16">

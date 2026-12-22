@@ -75,3 +75,15 @@ test('MCP is off by default and checks HTTPS origin and host',async()=>{
     else process.env.FLY_HIGH_MCP_ORIGIN=old;
   }
 });
+
+test('screen guide skips noise and bounds visible changes',async()=>{
+  const {changedRegion} = await import('../../public/fly-high/screen.mjs');
+  const a = new Uint8Array(32*18*4);
+  const b = a.slice();
+  b[0] = 20;
+  b[3] = 255;
+  assert.equal(changedRegion(a,b),null);
+  b[(32*3+5)*4+2] = 80;
+  b[(32*7+6)*4+1] = 50;
+  assert.deepEqual(changedRegion(a,b),[5,3,2,5]);
+});
