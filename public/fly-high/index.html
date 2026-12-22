@@ -3,6 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Spici Fly High</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="/spici-icon-192.png">
 <link rel="stylesheet" href="style.css">
 <script type="module" src="SpiciFlyHigh.js"></script>
 <header><a href="/" id="back">← Spici AI</a><strong>Spici Fly High</strong><button id="theme">Light theme</button></header>
@@ -16,19 +18,41 @@
   <section id="preview" hidden>
     <h1>Fly High</h1>
     <div class="row">
-      <select aria-label="Mode" id="mode"><option value="dry">Dry-run</option><option value="guide">Guide</option><option value="drive">Drive · limited</option><option disabled>Background · unavailable</option></select>
+      <select aria-label="Mode" id="mode"><option value="dry">Dry-run</option><option value="guide">Guide</option><option value="drive">Drive · limited</option><option value="background">Background · read aloud</option></select>
       <select aria-label="Language" id="lang"><option value="en">English</option><option value="te">తెలుగు</option><option value="hi">हिन्दी</option></select>
     </div>
-    <p>Try “Change theme”, “Open WhatsApp” or “Share screen”. Drive asks before each action.</p>
+    <div id="reading" hidden>
+      <p>Read the last online reply while this tab stays open. Your browser may suspend playback.</p>
+      <button id="read">Read last reply</button>
+    </div>
+    <details><summary>Language and theme preferences</summary>
+      <button id="remember">Save on this device for 7 days</button>
+      <button id="forget">Forget preferences</button>
+    </details>
+    <p>Try “Change theme then open WhatsApp”. Drive asks before each action.</p>
+    <button id="next" hidden></button>
     <div id="log" role="log" aria-label="Session history"></div>
     <form><input id="command" aria-label="Command" required maxlength="800" autocomplete="off" placeholder="Type a command"><button class="primary">Run</button></form>
     <div class="row"><button id="mic">Dictate</button><button id="mute">Unmute</button><button id="pause">Pause</button><button id="screen">Preview screen</button><button id="clear">Clear chat</button></div>
     <canvas hidden aria-label="Local screen preview"></canvas>
     <label><input type="checkbox" id="online" autocomplete="off"> Allow Spici AI to process new chat turns online</label>
     <small>Browser dictation and speech may use online services. Review dictation before Run. Screen previews stay in this tab.</small>
+    <details><summary>WhatsApp draft</summary>
+      <p>Use a country code. WhatsApp receives the number and draft in a link that may remain in browser history. Send manually there.</p>
+      <input type="tel" id="phone" autocomplete="off" aria-label="Recipient with country code" placeholder="+91…" maxlength="16">
+      <textarea id="draft" autocomplete="off" aria-label="Message draft" maxlength="800" placeholder="Your message"></textarea>
+      <button id="handoff">Review and open WhatsApp</button>
+    </details>
     <a id="whatsapp" href="https://web.whatsapp.com/" target="_blank" rel="noopener noreferrer">Open WhatsApp Web ↗</a>
     <p role="status"></p>
-    <button id="stop">■ Stop</button>
+    <aside id="dock" aria-label="Session controls">
+      <div id="quick" hidden>
+        <output id="activity"></output>
+        <button id="sound">Mute</button><button id="hold">Pause</button><button id="open">Open agent</button>
+      </div>
+      <button id="bubble" aria-expanded="false" aria-controls="quick" aria-label="Voice controls">◉</button>
+      <button id="stop">■ Stop</button>
+    </aside>
   </section>
 </main>
 </html>

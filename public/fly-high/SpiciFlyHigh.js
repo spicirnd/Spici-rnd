@@ -1,4 +1,4 @@
-import {intent,converse} from './core.mjs';
+import {intent,converse,plan} from './core.mjs';
 import {screenPreview} from './screen.mjs';
 (() => {
   const get = selector => document.querySelector(selector);
@@ -27,9 +27,86 @@ import {screenPreview} from './screen.mjs';
   const mic = get('#mic'), online = get('#online'), synth = window.speechSynthesis;
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const report = text => { get('[role=status]').textContent = text; };
+  const prefKey = 'fly-high.ui.v1';
+  get('#forget').onclick = () => {
+    try { localStorage.removeItem(prefKey); report('Saved preferences removed.'); }
+    catch { report('Storage unavailable.'); }
+  };
+  get('#remember').onclick = () => {
+    try {
+      localStorage.setItem(prefKey,JSON.stringify({lang:lang.value,light:document.documentElement.classList.contains('light'),expires:Date.now()+604800000}));
+      report('Theme and language saved for seven days.');
+    } catch { report('Storage unavailable.'); }
+  };
+  try {
+    const saved = JSON.parse(localStorage.getItem(prefKey));
+    if (saved && saved.expires > Date.now() && ['en','hi','te'].includes(saved.lang)) {
+      lang.value = saved.lang;
+      theme(saved.light === true);
+    } else if (saved) localStorage.removeItem(prefKey);
+  } catch { /* Storage is optional. */ }
   const stopScreen = screenPreview(get('#screen'),get('canvas'),report);
   let paused = false, muted = true, lastEscape = -Infinity, request, recognition;
   let historyTurns = [];
+  let speech;
+  function silence() {
+    speech = null;
+    synth?.cancel();
+    render();
+  }
+  function speak(text) {
+    if (!synth || muted || paused) return;
+    const current = speech = new SpeechSynthesisUtterance(text);
+    current.lang = locale();
+    current.onend = current.onerror = event => {
+      if (speech !== current) return;
+      speech = null;
+      render();
+      report(event.type === 'error' ? 'Playback unavailable.' : 'Playback finished.');
+    };
+    synth.speak(current);
+    render();
+  }
+  get('#read').onclick = () => {
+    const last = historyTurns.at(-1);
+    if (mode.value !== 'background' || paused || !synth || !last) return report('Resume and get an online reply first. Playback requires browser speech support.');
+    interrupt();
+    muted = false;
+    speak(last.text);
+  };
+  const bubble = get('#bubble'), dock = get('#dock');
+  let drag, moved = false;
+  bubble.onpointerdown = event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    moved = false;
+    const rect = dock.getBoundingClientRect();
+    drag = {x:event.clientX,y:event.clientY,right:innerWidth-rect.right,bottom:innerHeight-rect.bottom};
+    bubble.setPointerCapture(event.pointerId);
+  };
+  bubble.onpointermove = event => {
+    if (!drag || !event.isPrimary) return;
+    const dx = drag.x-event.clientX, dy = drag.y-event.clientY;
+    if (!moved && Math.hypot(dx,dy)<6) return;
+    moved = true;
+    dock.style.right = Math.max(8,Math.min(innerWidth-dock.offsetWidth-8,drag.right+dx))+'px';
+    dock.style.bottom = Math.max(8,Math.min(innerHeight-dock.offsetHeight-8,drag.bottom+dy))+'px';
+    get('#quick').hidden = true;
+    bubble.setAttribute('aria-expanded','false');
+  };
+  bubble.onlostpointercapture = () => { drag = null; };
+  window.addEventListener('resize',()=>{ dock.style.right = dock.style.bottom = ''; });
+  bubble.onclick = event => {
+    if (moved && event.detail) return;
+    dock.style.right = dock.style.bottom = '';
+    const panel = get('#quick');
+    panel.hidden = !panel.hidden;
+    get('#bubble').setAttribute('aria-expanded',String(!panel.hidden));
+  };
+  get('#sound').onclick = () => get('#mute').click();
+  get('#hold').onclick = () => get('#pause').click();
+  get('#open').onclick = () => { get('#bubble').click(); input.focus(); };
+  let queue = [];
+  const next = get('#next');
   const locale = () => lang.value+'-IN';
   function append(text) {
     const row = document.createElement('div');
@@ -44,6 +121,11 @@ import {screenPreview} from './screen.mjs';
     get('#mute').textContent = muted ? 'Unmute' : 'Mute';
     get('#mute').disabled = !synth;
     get('#pause').textContent = paused ? 'Resume' : 'Pause';
+    get('#sound').textContent = get('#mute').textContent;
+    get('#hold').textContent = get('#pause').textContent;
+    get('#activity').textContent = paused ? 'Paused' : recognition ? 'Listening' : speech ? 'Speaking' : 'Ready';
+    get('#bubble').classList.toggle('active',!!(recognition || speech));
+    get('#reading').hidden = mode.value !== 'background';
     mic.disabled = !Recognition || paused;
     mic.textContent = recognition ? 'Stop listening' : 'Dictate';
     mic.setAttribute('aria-pressed',String(!!recognition));
@@ -56,9 +138,11 @@ import {screenPreview} from './screen.mjs';
     render();
   }
   function interrupt() {
+    queue = [];
+    next.hidden = true;
     request?.abort();
     request = null;
-    synth?.cancel();
+    silence();
     stopMic();
     get('.highlight')?.classList.remove('highlight');
     report('');
@@ -66,10 +150,12 @@ import {screenPreview} from './screen.mjs';
   function clear() {
     interrupt();
     historyTurns = [];
+    get('#phone').value = get('#draft').value = '';
     input.value = '';
     log.replaceChildren();
   }
   function stop() {
+    if (!get('#quick').hidden) get('#bubble').click();
     stopScreen();
     paused = online.checked = false;
     muted = true;
@@ -89,7 +175,11 @@ import {screenPreview} from './screen.mjs';
   get('#stop').onclick = stop;
   window.addEventListener('pagehide',stop);
   document.addEventListener('visibilitychange',()=>{
-    if (document.hidden) { interrupt(); stopScreen(); }
+    if (document.hidden) {
+      if (mode.value === 'background' && speech) stopMic();
+      else interrupt();
+      stopScreen();
+    }
   });
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || event.repeat || get('#preview').hidden) return;
@@ -101,7 +191,7 @@ import {screenPreview} from './screen.mjs';
   get('#clear').onclick = clear;
   get('#mute').onclick = () => {
     muted = !muted;
-    if (muted) synth?.cancel();
+    if (muted) silence();
     render();
   };
   get('#pause').onclick = () => {
@@ -130,6 +220,26 @@ import {screenPreview} from './screen.mjs';
     } catch { recognition = null; render(); report('Dictation unavailable.'); }
   };
   const targets = new Map([['theme','#theme'],['screen','#screen'],['whatsapp','#whatsapp']]);
+  get('#handoff').onclick = () => {
+    const number = get('#phone').value.trim().replace(/^\+/,'');
+    const message = get('#draft').value.trim();
+    if (paused || mode.value !== 'drive') return report('Select Drive and resume to share a draft.');
+    if (!/^[1-9]\d{6,14}$/.test(number) || !message) return report('Check the number and draft.');
+    if (!confirm('Share this draft with WhatsApp for +' + number + '?\n\n' + message)) return;
+    window.open('https://wa.me/'+number+'?text='+encodeURIComponent(message),'_blank','noopener,noreferrer');
+  };
+  next.onclick = () => {
+    const target = get(targets.get(queue[0]));
+    if (target.disabled || !confirm(target.textContent+'?')) {
+      interrupt();
+      return report('Plan cancelled');
+    }
+    queue.shift();
+    next.hidden = !queue.length;
+    if (queue.length) next.textContent = 'Next · '+get(targets.get(queue[0])).textContent;
+    append('Requested · '+target.textContent);
+    target.click();
+  };
   async function run(text) {
     const action = intent(text);
     if (action === 'stop') return stop();
@@ -146,20 +256,21 @@ import {screenPreview} from './screen.mjs';
     interrupt();
     if (action === 'language' || action === 'mode') return (action === 'mode' ? mode : lang).focus();
     if (['en','te','hi'].includes(action)) { lang.value = action; return; }
-    if (['dry','guide','drive'].includes(action)) { mode.value = action; return; }
-    if (targets.has(action)) {
-      const target = get(targets.get(action));
+    if (['dry','guide','drive','background'].includes(action)) { mode.value = action; render(); return; }
+    const steps = plan(text);
+    if (steps.length) {
+      if (mode.value === 'background') return report('Background supports reading replies only.');
+      const target = get(targets.get(steps[0]));
       if (target.disabled) return report('Unavailable in this browser.');
-      const label = target.textContent;
+      const label = steps.map(step=>get(targets.get(step)).textContent).join(' → ');
       if (mode.value === 'dry') return append('Preview · '+label);
       if (mode.value === 'guide') {
         target.classList.add('highlight');
         target.focus();
         return append('Select the highlighted control · '+label);
       }
-      if (!confirm(label+'?')) return report('Cancelled');
-      target.click();
-      return append('Requested · '+label);
+      queue = steps;
+      return next.click();
     }
     if (!online.checked) return report('Unknown local command. Enable online chat to ask Spici AI.');
     const current = request = new AbortController();
@@ -175,11 +286,7 @@ import {screenPreview} from './screen.mjs';
       log.scrollTop = log.scrollHeight;
       historyTurns = [...historyTurns,{role:'user',text},{role:'assistant',text:reply}].slice(-8);
       report('Ready');
-      if (!muted && synth) {
-        const utterance = new SpeechSynthesisUtterance(reply);
-        utterance.lang = locale();
-        synth.speak(utterance);
-      }
+      if (mode.value !== 'background') speak(reply);
     } catch {
       if (request === current) { row.textContent = 'Chat unavailable.'; report('Try again or use local commands.'); }
     } finally {

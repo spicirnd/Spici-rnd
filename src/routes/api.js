@@ -64,6 +64,11 @@ async function requireAuth(req, res, next) {
   return next();
 }
 
+if (process.env.FLY_HIGH_MCP_ORIGIN) {
+  const planner = require('../fly-high/mcp');
+  router.all('/fly-high/mcp', planner.guard, requireAuth, planner.handle);
+}
+
 const apiRateMap = new Map();
 function pruneMapIfLarge(map, maxSize = 2000) {
   if (map.size <= maxSize) return;

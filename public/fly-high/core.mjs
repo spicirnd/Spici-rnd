@@ -13,6 +13,7 @@ const phrases = {
   guide: ['guide','guide mode','గైడ్','गाइड'],
   dry: ['dry run','dry-run','preview'],
   drive: ['drive','drive mode'],
+  background: ['background','background mode'],
   theme: ['change theme','switch theme'],
   screen: ['share screen','screen preview'],
   whatsapp: ['open whatsapp']
@@ -52,4 +53,11 @@ export async function converse(message, history, language, signal, update) {
       }
     }
   } finally { await reader.cancel().catch(()=>{}); }
+}
+
+const operations = new Set(['theme','screen','whatsapp']);
+export function plan(text) {
+  if (typeof text !== 'string' || text.length > 800) return [];
+  const actions = text.split(/\s+(?:then|తర్వాత|फिर)\s+/iu).map(intent);
+  return actions.length <= 5 && actions.every(action=>operations.has(action)) ? actions : [];
 }
