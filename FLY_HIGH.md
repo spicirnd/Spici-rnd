@@ -101,3 +101,9 @@ The command-line preview build uses JDK 17, Android platform 36, Build Tools 35.
 ~~~
 
 Each build uses a fresh debug key. It cannot update an APK signed with another key. Use the APK only for isolated testing. The unsigned AAB needs a managed upload key before Play submission. The Gradle release path has not been verified.
+
+### Android 0.2.0 preview
+
+The standalone panel now supports editable drafts and user-initiated read-aloud through an installed offline voice. It includes the Spici icon, privacy policy and terms. The portable build produced a debug-signed APK and unsigned AAB in native/fly-high/android/out/0.2.0. Bundletool also generated a universal test APK. Both APKs passed signature verification and declared the same four permissions. The generated APK and AAB are not evidence of device operation.
+
+Run `python -B tests/fly-high/verify_android.py native/fly-high/android/out/0.2.0` to compare the notices and command map against source and check the packaged launcher icon. The [Play review draft](native/fly-high/android/PLAY_REVIEW.md) identifies outstanding evidence and submission requirements.

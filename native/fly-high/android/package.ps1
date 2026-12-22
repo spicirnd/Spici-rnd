@@ -1,4 +1,4 @@
-# Portable preview build for the resource-free Android companion. No release key is used.
+# Portable preview build. No release key is used.
 param(
     [Parameter(Mandatory)][string]$Jdk,
     [Parameter(Mandatory)][string]$Platform,
@@ -21,6 +21,13 @@ $java = "$Jdk\bin\java.exe"
 $android = "$Platform\android.jar"
 foreach ($dir in 'assets','classes','dex','base') { New-Item -ItemType Directory -Path "$work\$dir" | Out-Null }
 Invoke-FlyTool 'node.exe' @("$PSScriptRoot\export.mjs","$work\assets\commands.json")
+$public = Join-Path $PSScriptRoot '..\..\..\public'
+foreach ($notice in 'android-privacy.txt','android-terms.txt') {
+    Copy-Item -LiteralPath "$public\fly-high\$notice" -Destination "$work\assets"
+}
+New-Item -ItemType Directory -Path "$work\res\drawable-xxxhdpi" | Out-Null
+Copy-Item -LiteralPath "$public\spici-icon-192.png" -Destination "$work\res\drawable-xxxhdpi\spici.png"
+Invoke-FlyTool "$Tools\aapt2.exe" @('compile','--dir',"$work\res",'-o',"$work\res.zip")
 [xml]$xml = Get-Content -LiteralPath "$src\AndroidManifest.xml" -Raw
 $xml.manifest.SetAttribute('package','io.spici.flyhigh')
 $xml.Save("$work\AndroidManifest.xml")
@@ -30,7 +37,7 @@ $files = Get-ChildItem -LiteralPath "$src\java\io\spici\flyhigh" -Filter '*.java
 Invoke-FlyTool "$Jdk\bin\javac.exe" (@('-encoding','UTF-8','--release','8','-classpath',$android,'-d',"$work\classes") + $files)
 Invoke-FlyTool "$Jdk\bin\jar.exe" @('cf',"$work\classes.jar",'-C',"$work\classes",'.')
 Invoke-FlyTool $java @('-cp',"$Tools\lib\d8.jar",'com.android.tools.r8.D8','--lib',$android,'--min-api','31','--output',"$work\dex","$work\classes.jar")
-$link = @('link','-I',$android,'--manifest',"$work\AndroidManifest.xml",'--min-sdk-version','31','--target-sdk-version','36','--version-code','1','--version-name','0.1.0','-A',"$work\assets")
+$link = @('link','-I',$android,'--manifest',"$work\AndroidManifest.xml",'--min-sdk-version','31','--target-sdk-version','36','--version-code','2','--version-name','0.2.0','-A',"$work\assets","$work\res.zip")
 Invoke-FlyTool "$Tools\aapt2.exe" ($link + @('-o',"$work\preview.apk"))
 Invoke-FlyTool "$Jdk\bin\jar.exe" @('uf',"$work\preview.apk",'-C',"$work\dex",'classes.dex')
 Invoke-FlyTool "$Tools\zipalign.exe" @('4',"$work\preview.apk","$work\aligned.apk")

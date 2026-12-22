@@ -3,8 +3,11 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-  <queries><intent><action android:name="android.speech.RecognitionService"/></intent></queries>
-  <application android:label="Spici Fly High Preview" android:allowBackup="false"
+  <queries>
+    <intent><action android:name="android.speech.RecognitionService"/></intent>
+    <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
+  </queries>
+  <application android:label="Spici Fly High Preview" android:icon="@drawable/spici" android:allowBackup="false"
       android:theme="@android:style/Theme.DeviceDefault.DayNight" android:usesCleartextTraffic="false">
     <activity android:name=".Panel" android:exported="true" android:launchMode="singleTop">
       <intent-filter>

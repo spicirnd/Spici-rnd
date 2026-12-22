@@ -1,0 +1,20 @@
+Spici Fly High Preview
+Android privacy policy • Version 0.2.0
+
+This policy covers the standalone Android preview from Spici. The web agent and other apps have different data flows.
+
+Microphone and notifications
+
+When you start a voice turn, the app asks your device’s on-device speech recognizer to transcribe audio. A turn can continue after you switch apps. The app requests a stop after 30 seconds or when recognition ends. The notification provides Pause and Stop. No new turn starts automatically. You can deny microphone access and type instead. To revoke permission later, open Android Settings, Apps, Spici Fly High Preview, Permissions.
+
+Drafts and playback
+
+The app holds a draft and language choice in memory. A successful dictation can replace the draft. Read aloud gives the draft to your installed text-to-speech service and selects a voice marked as working offline. The app uses the system keyboard and speech services. Check their privacy settings before entering sensitive information. If you copy text, the system clipboard and apps you paste it into may retain it.
+
+Storage and deletion
+
+Pause stops the current turn and keeps your draft. Stop and clear removes the draft. The app also clears the draft when you finish the activity or the app process ends. It does not save recordings or drafts to a database or use them for training. It blocks ordinary screenshots of the panel and disables app backup. It does not require a Spici account.
+
+Sharing and support
+
+The Android app has no internet permission, advertising SDK or analytics SDK. It does not send drafts or recordings to Spici. Your device and app store may handle diagnostics according to your settings. If you email support, Spici receives your address and what you send. Do not include private transcripts. Contact Spici at spicirnd@gmail.com about privacy, access or deletion of support correspondence.
