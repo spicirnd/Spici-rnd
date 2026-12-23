@@ -756,7 +756,6 @@ import {screenPreview} from './screen.mjs';
       return report('Question not sent.');
     }
     const current = request = new AbortController();
-    let timeout;
     if (background) {
       stopScreen();
       backgroundTask = current;
@@ -764,16 +763,19 @@ import {screenPreview} from './screen.mjs';
       get('#task').hidden = false;
       document.title = 'Working · '+pageTitle;
       record('Background reply · approved');
-      timeout = setTimeout(()=>{
-        if (request!==current) return;
-        finishTask(current,'Timed out');
-        current.abort();
-        request = null;
-        report('Reply timed out. Try again.');
-      },120000);
     }
     append(text);
     const row = append('…');
+    let timedOut = false;
+    const timeout = setTimeout(()=>{
+      if (request !== current) return;
+      timedOut = true;
+      if (background) finishTask(current,'Timed out');
+      current.abort();
+      request = null;
+      row.textContent = 'Reply timed out.';
+      report('Reply timed out. Try again.');
+    },120000);
     report('Waiting for Spici AI…');
     try {
       const reply = await converse(text,historyTurns,lang.value,current.signal,count=>{
@@ -793,7 +795,7 @@ import {screenPreview} from './screen.mjs';
     } finally {
       clearTimeout(timeout);
       if (request === current) request = null;
-      else if (row.isConnected) row.textContent = 'Cancelled';
+      else if (row.isConnected && !timedOut) row.textContent = 'Cancelled';
     }
   }
   get('form').onsubmit = event => {
