@@ -118,3 +118,58 @@ test('no partial plan escapes a truncated or unexpected stream',async t=>{
   action='send';
   await assert.rejects(ask);
 });
+
+test('model allowlist, strict input validation, transient fallback and redacted audit',async t=>{
+  const {resolveModels,validateInput,register}=planner;
+  assert.deepEqual(resolveModels({}),['gemini-3.5-flash-lite','gemini-2.5-flash-lite']);
+  assert.deepEqual(resolveModels({FLY_HIGH_ASSIST_MODEL:'evil/model',FLY_HIGH_ASSIST_FALLBACK_MODEL:'none'}),['gemini-3.5-flash-lite']);
+  assert.deepEqual(resolveModels({FLY_HIGH_ASSIST_MODEL:'gemini-3.8-flash',FLY_HIGH_ASSIST_FALLBACK_MODEL:'gemini-3.8-flash'}),['gemini-3.8-flash']);
+  assert.equal(validateInput({kind:'plan',language:'en',text:'ok',extra:true}),false);
+  assert.equal(validateInput({kind:'plan',language:'en',text:'bad\0text'}),false);
+  const bigJpeg=Buffer.alloc(450001,1);
+  bigJpeg.writeUInt16BE(0xffd8,0);
+  bigJpeg.writeUInt16BE(0xffd9,bigJpeg.length-2);
+  assert.equal(validateInput({kind:'locate',language:'en',text:'look',jpeg:bigJpeg.toString('base64')}),false);
+
+  const app=express();
+  app.use(express.json());
+  const events=[];
+  const seenUrls=[];
+  let statusSequence=[503,200];
+  t.mock.method(globalThis,'fetch',async url=>{
+    seenUrls.push(String(url));
+    const code=statusSequence.shift();
+    if (code!==200) return new Response('overloaded',{status:code});
+    return Response.json({candidates:[{finishReason:'STOP',content:{parts:[
+      {text:JSON.stringify({text:'Fallback ok',steps:['theme'],box:[]})}
+    ]}}]});
+  });
+  let postHandler;
+  const router={get(){},post(...args){postHandler=args.at(-1);}};
+  register(router,null,null,async()=>true,{FLY_HIGH_ASSIST_ORIGIN:'https://Example.Test',GEMINI_API_KEY:'secret-key'},e=>events.push(e));
+  const res=Object.assign(new EventEmitter(),{
+    headersSent:false,events:[],set(){},
+    write(chunk){this.headersSent=true;this.events.push(chunk);},
+    sendStatus(s){this.status=s;this.end();},end(){this.writableEnded=true;}
+  });
+  await postHandler({is:()=>true,body:{kind:'plan',language:'te',text:'secret-prompt'}},res);
+  assert.equal(seenUrls.length,2);
+  assert.match(seenUrls[0],/gemini-3\.5-flash-lite:generateContent$/);
+  assert.match(seenUrls[1],/gemini-2\.5-flash-lite:generateContent$/);
+  assert.equal(events.at(-1).event,'assist.done');
+  assert.equal(events.at(-1).model,'gemini-2.5-flash-lite');
+  assert.equal(events.at(-1).stepsCount,1);
+  assert.ok(!JSON.stringify(events).includes('secret-prompt'));
+  assert.ok(!JSON.stringify(events).includes('secret-key'));
+
+  statusSequence=[400,200];
+  seenUrls.length=0;
+  const badRes=Object.assign(new EventEmitter(),{
+    headersSent:false,events:[],set(){},
+    write(chunk){this.headersSent=true;this.events.push(chunk);},
+    sendStatus(s){this.status=s;this.end();},end(){this.writableEnded=true;}
+  });
+  await postHandler({is:()=>true,body:{kind:'plan',language:'en',text:'no-retry'}},badRes);
+  assert.equal(seenUrls.length,1);
+  assert.equal(events.at(-1).event,'assist.failed');
+});

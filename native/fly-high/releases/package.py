@@ -11,17 +11,17 @@ base = Path(__file__).resolve().parents[1]
 repo = base.parents[1]
 android = base/'android/out/0.3.0'
 windows = ET.parse(base/'windows/Panel.wxs').find('{*}Product').attrib['Version']
-output = base/'releases/out/Spici-Fly-High-preview-4.zip'
+output = base/'releases/out/Spici-Fly-High-preview-5.zip'
 files = {
     'README.md': base/'releases/README.md',
     f'Windows/SpiciFlyHigh-{windows}.msi': base/'windows/out'/windows/'SpiciFlyHigh-Preview.msi',
-    'Linux/SpiciFlyHigh-x86_64.AppImage': base/'linux/out/Spici-Fly-High-draft-preview.AppImage',
+    'Linux/SpiciFlyHigh-x86_64.AppImage': base/'linux/out/Spici-Fly-High-preview-5.AppImage',
     'Android/SpiciFlyHigh-debug.apk': android/'SpiciFlyHigh-debug.apk',
     'Android/SpiciFlyHigh-unsigned.aab': android/'SpiciFlyHigh-unsigned.aab',
     'Android/android-privacy.txt': repo/'public/fly-high/android-privacy.txt',
     'Android/android-terms.txt': repo/'public/fly-high/android-terms.txt',
 }
-for name in ['FlyHigh.swift','FlyHigh.entitlements','project.yml']:
+for name in ['FlyHigh.swift','FlyHighLiveActivity.swift','FlyHigh.entitlements','project.yml']:
     files['Apple/'+name] = base/'apple'/name
 for name in ['manifest.json','action.js','guide.js']:
     files['TabGuide/'+name] = base/'tab-guide'/name

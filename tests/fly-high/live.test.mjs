@@ -121,3 +121,46 @@ test('live setup, speech interruption and teardown',async t=>{
   assert.equal(closed,2);
   assert.equal(sent.length,3);
 });
+
+test('live heard buffer restarts on playback and permits stop command while a query turn is active',async t=>{
+  const previous=new Map();
+  function install(name,value){
+    previous.set(name,Object.getOwnPropertyDescriptor(globalThis,name));
+    Object.defineProperty(globalThis,name,{configurable:true,value});
+  }
+  t.after(()=>{for(const [k,d] of previous){if(d) Object.defineProperty(globalThis,k,d);else delete globalThis[k];}});
+  let socket,release,stopped=false;
+  const commands=[];
+  const track={stop(){}};
+  install('navigator',{mediaDevices:{getUserMedia:async()=>({getTracks:()=>[track],getAudioTracks:()=>[track]})}});
+  install('AudioContext',class{
+    sampleRate=16000;currentTime=0;
+    createBuffer(_c,len,rate){return {duration:len/rate,getChannelData:()=>new Float32Array(len)};}
+    createBufferSource(){return {connect(){},start(){},stop(){}};}
+    audioWorklet={addModule:async()=>{}};async resume(){}async close(){}
+    createMediaStreamSource(){return {connect(){}};}
+  });
+  install('AudioWorkletNode',class{constructor(){this.port={close(){}};}disconnect(){}});
+  install('WebSocket',class{readyState=1;constructor(){socket=this;}send(){}close(){}});
+  install('fetch',async()=>({ok:true,json:async()=>({model:'models/gemini-4-live',token:'authTokens/test'})}));
+  const cancel=startLive({
+    language:'en',
+    answer:()=>new Promise(resolve=>{release=resolve;}),
+    command:text=>{commands.push(text);if(text==='stop'){stopped=true;return true;}return false;},
+    status:()=>{},ended:assert.fail
+  });
+  t.after(cancel);
+  await new Promise(resolve=>setImmediate(resolve));
+  socket.onopen();
+  const emit=data=>socket.onmessage({data:JSON.stringify(data)});
+  emit({setupComplete:{}});
+  emit({serverContent:{inputTranscription:{text:'st'}}});
+  emit({serverContent:{modelTurn:{parts:[{inlineData:{mimeType:'audio/pcm;rate=24000',data:'AAAAAA=='}}]}}});
+  emit({serverContent:{inputTranscription:{text:'op'}}});
+  assert.equal(stopped,false);
+  assert.equal(commands.at(-1),'op');
+  emit({toolCall:{functionCalls:[{name:'spici_langgraph_query',id:'t1',args:{query:'tell me something',language:'en-IN'}}]}});
+  emit({toolCall:{functionCalls:[{name:'spici_langgraph_query',id:'t2',args:{query:'stop',language:'en-IN'}}]}});
+  assert.equal(stopped,true);
+  release('ignored');
+});

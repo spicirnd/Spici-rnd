@@ -75,3 +75,15 @@ test('browser MCP handshake, session rejection, plan equality and cancellation',
   await assert.rejects(check(command,new AbortController().signal));
   assert.equal(calls,2);
 });
+
+test('dispatch rejects malformed envelopes, extra params keys and NUL commands without echoing',async()=>{
+  assert.equal((await mcp.dispatch(null)).error.code,-32600);
+  assert.equal((await mcp.dispatch([])).error.code,-32600);
+  assert.equal((await mcp.dispatch({jsonrpc:'2.0',id:1,method:'ping',params:[]})).error.code,-32602);
+  assert.equal((await mcp.dispatch({jsonrpc:'2.0',id:2,method:'initialize',params:{protocolVersion:'x'.repeat(33)}})).error.code,-32602);
+  const extra=await mcp.dispatch({jsonrpc:'2.0',id:3,method:'tools/call',params:{name:'preview_actions',arguments:{command:'open whatsapp'},extra:1}});
+  assert.equal(extra.error.code,-32602);
+  const nul=await mcp.dispatch({jsonrpc:'2.0',id:4,method:'tools/call',params:{name:'preview_actions',arguments:{command:'secret\0cmd'}}});
+  assert.equal(nul.error.code,-32602);
+  assert.ok(!JSON.stringify(nul).includes('secret'));
+});

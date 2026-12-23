@@ -41,8 +41,14 @@ try {
     if ((Get-PanelField 'shortcut').Checked -or (Get-PanelField 'registered')) {throw 'Shortcut enabled at startup'}
     $draft = Get-PanelField 'draft'
     if ($draft.TextLength -or (Get-PanelField 'speaker') -or (Get-PanelField 'read').Enabled) {throw 'Unsafe playback startup'}
+    $mode = Get-PanelField 'mode'
+    $pauseBtn = Get-PanelField 'pauseBtn'
+    $history = Get-PanelField 'history'
+    if ($mode.SelectedIndex -ne 0 -or (Get-PanelField 'paused') -or $history.Items.Count -ne 0) {throw 'Unsafe mode/pause/history startup'}
     $draft.Text = 'Synthetic installer test'
     if (!(Get-PanelField 'read').Enabled) {throw 'Draft playback disabled'}
+    $mode.SelectedIndex = 1
+    if ($history.Items.Count -lt 1 -or ($history.Items -join ' ') -match 'Synthetic installer test') {throw 'History leaked draft or missed mode'}
     $command = $type.GetMethod('Command',[Reflection.BindingFlags]'Static,NonPublic')
     $shared = Get-Content "$PSScriptRoot\..\..\native\fly-high\apple\commands.json" -Encoding UTF8 -Raw | ConvertFrom-Json
     foreach ($lang in 'en','hi','te') {
@@ -56,8 +62,12 @@ try {
     $stop = $form.Controls[0].Controls | Where-Object Text -eq 'Stop'
     Invoke-PanelButton $start
     if (!$timer.Enabled -or $timer.Interval -ne 3000) {throw 'Guide countdown'}
+    Invoke-PanelButton $pauseBtn
+    if (!(Get-PanelField 'paused') -or $timer.Enabled) {throw 'Pause did not cancel Guide'}
+    Invoke-PanelButton $start
+    if ($timer.Enabled) {throw 'Paused state permitted Guide'}
     Invoke-PanelButton $stop
-    if ($timer.Enabled) {throw 'Stop did not cancel'}
+    if ($timer.Enabled -or (Get-PanelField 'paused') -or $mode.SelectedIndex -ne 0 -or $history.Items.Count -ne 0) {throw 'Stop did not reset session'}
     if ($draft.TextLength -or $draft.CanUndo) {throw 'Stop retained draft data'}
     Invoke-PanelButton $start
     $method = [Windows.Forms.Form].GetMethod('OnKeyDown',$flags)

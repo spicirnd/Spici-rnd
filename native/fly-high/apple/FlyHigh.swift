@@ -12,6 +12,8 @@ struct FlyHigh: App {
 final class VoiceTurn: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     @Published var text = ""
     @Published var language = "en"
+    @Published var mode = "dry"
+    @Published var history: [String] = []
     @Published var status = "Ready"
     @Published var listening = false
     @Published var paused = false
@@ -82,13 +84,29 @@ final class VoiceTurn: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         status = "Microphone off"
     }
 
+    private func record(_ label: String) {
+        // Fixed operational labels only; never store drafts or transcripts.
+        history.insert(label, at: 0)
+        if history.count > 10 { history.removeLast(history.count - 10) }
+    }
+
     func apply(_ action: String) {
         cancel()
         switch action {
-        case "stop", "clear": text = ""; paused = false
-        case "pause", "resume": paused = action == "pause"
-        case "mute", "unmute": muted = action == "mute"
-        case "en", "te", "hi": language = action
+        case "stop": text = ""; paused = false; mode = "dry"; history.removeAll()
+        case "clear": text = ""; paused = false; history.removeAll()
+        case "pause", "resume":
+            paused = action == "pause"
+            record(paused ? "Paused" : "Resumed")
+        case "mute", "unmute":
+            muted = action == "mute"
+            record(muted ? "Muted" : "Unmuted")
+        case "en", "te", "hi":
+            language = action
+            record("Language · \(action.uppercased())")
+        case "dry", "guide":
+            mode = action
+            record("Mode · \(action)")
         default: break
         }
     }
@@ -202,8 +220,20 @@ struct VoicePanel: View {
             controls.padding()
         }
         .safeAreaInset(edge: .bottom) {
-            Button("Stop and clear",role: .destructive) { turn.apply("stop") }
-                .buttonStyle(.borderedProminent).tint(.red).padding()
+            HStack(spacing: 12) {
+                Circle()
+                    .fill(turn.listening ? Color.pink : (turn.paused ? Color.gray : Color.indigo))
+                    .frame(width: 14, height: 14)
+                    .scaleEffect(turn.listening ? 1.2 : 1.0)
+                    .animation(turn.listening ? .easeInOut(duration: 0.6).repeatForever(autoreverses: true) : .default, value: turn.listening)
+                    .accessibilityHidden(true)
+                Button(turn.muted ? "Unmute" : "Mute") { turn.apply(turn.muted ? "unmute" : "mute") }
+                Button(turn.paused ? "Resume" : "Pause") { turn.apply(turn.paused ? "resume" : "pause") }
+                Spacer()
+                Button("Stop and clear",role: .destructive) { turn.apply("stop") }
+                    .buttonStyle(.borderedProminent).tint(.red)
+            }
+            .padding()
         }
         #if os(macOS)
         .onExitCommand {
@@ -227,6 +257,10 @@ struct VoicePanel: View {
             Text("Spici Fly High").font(.headline)
             Text("Feel the vibes").font(.largeTitle.bold())
             Text(turn.paused ? "Paused" : turn.status)
+            Picker("Mode", selection: Binding(get: { turn.mode }, set: { turn.apply($0) })) {
+                Text("Dry-run").tag("dry")
+                Text("Guide").tag("guide")
+            }.pickerStyle(.segmented).disabled(turn.listening)
             Picker("Language", selection: Binding(get: { turn.language }, set: { turn.apply($0) })) {
                 Text("English").tag("en")
                 Text("తెలుగు").tag("te")
@@ -247,6 +281,13 @@ struct VoicePanel: View {
             HStack {
                 Button(turn.muted ? "Unmute" : "Mute") { turn.apply(turn.muted ? "unmute" : "mute") }
                 Button(turn.paused ? "Resume" : "Pause") { turn.apply(turn.paused ? "resume" : "pause") }
+            }
+            if !turn.history.isEmpty {
+                DisclosureGroup("Recent actions (local, no drafts)") {
+                    ForEach(Array(turn.history.enumerated()), id: \.offset) { _, entry in
+                        Text(entry).font(.caption).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
             }
         }
     }

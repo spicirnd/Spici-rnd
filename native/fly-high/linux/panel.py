@@ -7,13 +7,26 @@ import subprocess
 import time
 
 
+MODE_COMMANDS = {
+    'dry': 'dry', 'dry run': 'dry', 'dry-run': 'dry', 'preview': 'dry',
+    'guide': 'guide', 'guide mode': 'guide', 'గైడ్': 'guide', 'गाइड': 'guide',
+}
+
+
 class Session:
     def __init__(self, commands):
-        self.commands = commands
+        self.commands = {**MODE_COMMANDS, **commands}
         self.language = 'en'
+        self.mode = 'dry'
         self.draft = ''
+        self.history = []
         self.paused = self.muted = False
         self.player = None
+
+    def _record(self, label):
+        # Fixed operation labels only; never store drafts or command arguments.
+        self.history.insert(0, label)
+        del self.history[10:]
 
     def silence(self):
         player, self.player = self.player, None
@@ -36,16 +49,26 @@ class Session:
         if action in ('stop', 'clear'):
             self.draft = ''
             self.paused = False
+            self.history.clear()
+            if action == 'stop':
+                self.mode = 'dry'
         elif action in ('en', 'hi', 'te'):
             self.language = action
+            self._record('Language · ' + action.upper())
+        elif action in ('dry', 'guide'):
+            self.mode = action
+            self._record('Mode · ' + action)
         elif action in ('pause', 'resume'):
             self.paused = action == 'pause'
+            self._record('Paused' if self.paused else 'Resumed')
         elif action in ('mute', 'unmute'):
             self.muted = action == 'mute'
+            self._record('Muted' if self.muted else 'Unmuted')
         elif self.paused:
             return 'paused'
         else:
             self.draft = text
+            self._record('Draft · updated')
         return action
 
     def speak(self):
@@ -61,6 +84,7 @@ class Session:
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             self.player.stdin.write(self.draft.encode('utf-8'))
             self.player.stdin.close()
+            self._record('Read aloud')
             return 'Speaking'
         except OSError:
             self.silence()
@@ -112,10 +136,13 @@ def main():
             preview.insert('1.0',session.draft)
             preview.config(state='disabled')
         language.set(next(name for name,code in languages.items() if code==session.language))
-        status.set(' · '.join([session.language.upper(), 'Paused' if session.paused else 'Ready',
+        status.set(' · '.join([session.mode.title(), session.language.upper(),
+                              'Paused' if session.paused else 'Ready',
                               'Muted' if session.muted else 'Sound on']))
         pause.config(text='Resume' if session.paused else 'Pause')
         mute.config(text='Unmute' if session.muted else 'Mute')
+        mode_btn.config(text='Mode: ' + ('Guide' if session.mode == 'guide' else 'Dry-run'))
+        recent.set('Last: ' + (session.history[0] if session.history else 'None'))
     def button(label, row, col, fn):
         b = ttk.Button(pane, text=label, command=fn)
         b.grid(row=row,column=col,sticky='ew',pady=4,padx=2)
@@ -127,6 +154,9 @@ def main():
     ttk.Checkbutton(pane,text='Always on top',variable=pin,
                     command=lambda:root.attributes('-topmost',pin.get())).grid(row=7,column=0)
     button('Stop and clear',7,1,lambda:submit('stop'))
+    recent = tk.StringVar(value='Last: None')
+    mode_btn = button('Mode: Dry-run',9,0,lambda:submit('dry' if session.mode == 'guide' else 'guide'))
+    ttk.Label(pane,textvariable=recent).grid(row=9,column=1,sticky='w',padx=2)
     last = 0
     def escape(_):
         nonlocal last

@@ -15,6 +15,10 @@ sealed class FlyPanel : Form {
     readonly ComboBox reader = new ComboBox { AccessibleName="Read-aloud language", DropDownStyle=ComboBoxStyle.DropDownList, Width=155 };
     readonly Button read = new Button { Text="Read aloud", AutoSize=true };
     SpeechSynthesizer speaker;
+    readonly ComboBox mode = new ComboBox { AccessibleName="Operating mode", DropDownStyle=ComboBoxStyle.DropDownList, Width=160 };
+    readonly Button pauseBtn = new Button { Text="Pause", AutoSize=true };
+    readonly ListBox history = new ListBox { AccessibleName="Recent actions", Width=280, Height=68 };
+    bool paused;
     readonly ComboBox language = new ComboBox { AccessibleName="Local speech language", DropDownStyle=ComboBoxStyle.DropDownList, Width=230 };
     readonly Button inspect = new Button { Text="Guide pointer", AutoSize=true };
     readonly Button focus = new Button { Text="Focus highlighted control", AutoSize=true, Visible=false };
@@ -97,10 +101,17 @@ sealed class FlyPanel : Form {
         var pin=new CheckBox { Text="Always on top", AutoSize=true };
         pin.CheckedChanged += delegate { TopMost=pin.Checked; };
         var stop=new Button { Text="Stop", BackColor=Color.Crimson, AutoSize=true };
-        focus.BackColor=scroll.BackColor=inspect.BackColor=voice.BackColor=Color.FromArgb(49,72,110);
+        focus.BackColor=scroll.BackColor=inspect.BackColor=voice.BackColor=pauseBtn.BackColor=Color.FromArgb(49,72,110);
         focus.Click += delegate { Act(false); };
         scroll.Click += delegate { Act(true); };
         stop.Click += delegate { Stop(); };
+        pauseBtn.Click += delegate { TogglePause(); };
+        mode.Items.AddRange(new object[]{"Guide","Dry-run","Drive · limited"});
+        mode.SelectedIndex=0;
+        mode.SelectedIndexChanged += delegate {
+            ResetGuide();
+            Record("Mode · "+mode.SelectedItem);
+        };
         voice.Click += delegate { if(engine==null) Listen(); else Mute(); };
         inspect.Click += delegate { Schedule(); };
         timer.Tick += delegate { timer.Stop(); if(marker!=null) ResetGuide(); else Locate(); };
@@ -137,7 +148,10 @@ sealed class FlyPanel : Form {
         };
         var playback=new FlowLayoutPanel { AutoSize=true, WrapContents=false };
         playback.Controls.AddRange(new Control[]{reader,read});
-        box.Controls.AddRange(new Control[]{status,stop,language,voice,pin,shortcut,guide,inspect,focus,scroll,caption,draft,playback});
+        var controls=new FlowLayoutPanel { AutoSize=true, WrapContents=false };
+        controls.Controls.AddRange(new Control[]{mode,pauseBtn});
+        var historyLabel=new Label { Text="Recent actions (local, no drafts)", AutoSize=true };
+        box.Controls.AddRange(new Control[]{status,stop,controls,language,voice,pin,shortcut,guide,inspect,focus,scroll,caption,draft,playback,historyLabel,history});
         Controls.Add(box);
         KeyPreview=true;
         KeyDown += delegate(object sender,KeyEventArgs e) {
@@ -173,8 +187,27 @@ sealed class FlyPanel : Form {
         catch(InvalidOperationException) {}
         finally { old.Dispose(); }
     }
+    void Record(string label) {
+        // Fixed operational labels only; never store drafts, window titles or control values.
+        history.Items.Insert(0,DateTime.Now.ToString("HH:mm:ss")+" · "+label);
+        while(history.Items.Count>10) history.Items.RemoveAt(history.Items.Count-1);
+    }
+    void TogglePause() {
+        paused=!paused;
+        if(paused) {
+            ResetGuide();
+            Mute();
+            pauseBtn.Text="Resume";
+            status.Text="Paused";
+            Record("Session · paused");
+        } else {
+            pauseBtn.Text="Pause";
+            status.Text="Microphone off";
+            Record("Session · resumed");
+        }
+    }
     void ReadDraft(System.IO.Stream output) {
-        if(draft.TextLength>800 || String.IsNullOrWhiteSpace(draft.Text)) return;
+        if(paused || draft.TextLength>800 || String.IsNullOrWhiteSpace(draft.Text)) return;
         Mute();
         try {
             var active=speaker=new SpeechSynthesizer();
@@ -199,6 +232,7 @@ sealed class FlyPanel : Form {
             };
             read.Text="Mute audio";
             status.Text="Reading aloud · microphone off";
+            Record("Draft · read requested");
             active.SpeakAsync(draft.Text);
         } catch(Exception) { Silence(); status.Text="Playback unavailable"; }
     }
@@ -220,6 +254,7 @@ sealed class FlyPanel : Form {
         return new Grammar(grammar);
     }
     void Listen() {
+        if(paused) return;
         Silence();
         try {
             var culture=language.SelectedItem as System.Globalization.CultureInfo;
@@ -255,12 +290,17 @@ sealed class FlyPanel : Form {
     }
     void Stop() {
         lastEscape=DateTime.MinValue;
+        paused=false;
+        pauseBtn.Text="Pause";
+        mode.SelectedIndex=0;
         ResetGuide();
         draft.Clear();
         draft.ClearUndo();
+        history.Items.Clear();
         Mute();
     }
     void Schedule() {
+        if(paused) return;
         ResetGuide();
         guide.Text="Move pointer to a control · reading in 3 seconds";
         timer.Interval=3000;
@@ -272,6 +312,7 @@ sealed class FlyPanel : Form {
         return selected;
     }
     async void Act(bool down) {
+        if(paused || mode.SelectedIndex!=2) { ResetGuide(); return; }
         var selected=TakeSelection();
         if(selected==null) return;
         long expires=deadline;
@@ -293,15 +334,19 @@ sealed class FlyPanel : Form {
             });
             if(ticket!=generation) return;
             ResetGuide();
+            Record(down ? "Drive · scroll requested" : "Drive · focus requested");
             guide.Text=down ? "Scroll requested" : "Focus requested";
         } catch(Exception) {
             if(ticket!=generation) return;
             ResetGuide();
+            Record("Drive · target unavailable");
             guide.Text="Target changed or unavailable. Guide again.";
         }
     }
     async void Locate() {
+        if(paused) return;
         int ticket=generation;
+        int currentMode=mode.SelectedIndex;
         var p=Cursor.Position;
         guide.Text="Checking control type…";
         try {
@@ -318,12 +363,20 @@ sealed class FlyPanel : Form {
             if(ticket!=generation) return;
             var r=result.Bounds;
             if(r.IsEmpty || r.Width<4 || r.Height<4 || r.Width>2000 || r.Height>1400) throw new InvalidOperationException();
-            guide.Text="Control · "+result.Kind+" · selection expires in 12 seconds";
-            target=result.Element;
+            if(currentMode==1) {
+                guide.Text="Dry-run · "+result.Kind+" · focus "+(result.Focus?"yes":"no")+", scroll "+(result.Scroll?"yes":"no");
+                Record("Dry-run · inspected");
+                return;
+            }
+            guide.Text=currentMode==2
+                ? "Drive · "+result.Kind+" · selection expires in 12 seconds"
+                : "Guide · "+result.Kind+" · highlighted for 12 seconds";
+            target=currentMode==2 ? result.Element : null;
             deadline=clock.ElapsedMilliseconds+SelectionMs;
             bounds=r;
-            focus.Visible=result.Focus;
-            scroll.Visible=result.Scroll;
+            focus.Visible=currentMode==2 && result.Focus;
+            scroll.Visible=currentMode==2 && result.Scroll;
+            Record(currentMode==2 ? "Drive · target selected" : "Guide · highlighted");
             marker=new Outline();
             marker.Bounds=new Rectangle((int)r.X,(int)r.Y,(int)r.Width,(int)r.Height);
             marker.Show();

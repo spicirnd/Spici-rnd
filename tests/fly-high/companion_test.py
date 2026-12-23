@@ -35,6 +35,23 @@ class Companion(unittest.TestCase):
         self.assertFalse(s.paused)
         s.submit('ఆపు')
         self.assertEqual(s.draft,'')
+        self.assertEqual(s.mode,'dry')
+        self.assertEqual(s.history,[])
+
+    def test_mode_and_redacted_history(self):
+        s = panel.Session(self.commands)
+        self.assertEqual(s.mode,'dry')
+        s.submit('guide')
+        self.assertEqual(s.mode,'guide')
+        s.submit('secret draft text')
+        self.assertEqual(s.history[0],'Draft · updated')
+        self.assertNotIn('secret draft text',' '.join(s.history))
+        for _ in range(15):
+            s.submit('mute')
+        self.assertEqual(len(s.history),10)
+        s.submit('stop')
+        self.assertEqual(s.mode,'dry')
+        self.assertEqual(s.history,[])
 
     @patch('panel.shutil.which',return_value='/usr/bin/espeak-ng')
     @patch('panel.subprocess.Popen')
