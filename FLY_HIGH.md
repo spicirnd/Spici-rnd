@@ -149,3 +149,9 @@ Cancel task, Pause, Stop, changing modes, revoking online chat or leaving the pa
 Reply notifications require an explicit tap and browser permission. Only a generic completion notice appears, never the question or response. Returning dismisses the notice. Stop resets the app preference, but the OS permission remains under browser control. On browsers without [desktop notification support](https://developer.mozilla.org/en-US/docs/Web/API/Notification/Notification), use the tab title and page status.
 
 The Edge fixture simulates page visibility, completion, notification delivery, refusal, delayed results, Pause and Stop. Verify real browser throttling and permission behavior on each target before launch.
+
+## Local media and privacy checks
+
+Run `node tests/fly-high/media-browser.mjs` with Edge installed. This loopback fixture denies device capture, routes a generated tone through the actual AudioWorklet and streams a generated canvas through the screen preview. It checks PCM frame size, suppression of duplicate JPEGs, changed-frame decoding and track release. The socket and provider are simulated.
+
+For one-image assistance, freeze the local preview and select Cover private areas. Select tiles by keyboard or pointer to overwrite the corresponding pixels in the frozen copy. Finish editing, review the entire image and question, then choose whether to share. Discard the image if unsure. The mask does not detect sensitive content automatically, alter the source application or redact question text. Stop clears the copy. The Edge draft fixture decodes the outgoing test JPEG and verifies both covered and uncovered pixels before checking Stop cleanup.

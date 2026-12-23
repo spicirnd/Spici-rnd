@@ -37,7 +37,8 @@ window.open=(url,target,flags)=>{
   check(u.origin==='https://wa.me'&&u.pathname==='/12025550123'&&u.searchParams.get('text')==='హలో'&&flags.includes('noreferrer'));
   opens++;
 };
-window.onload=async()=>{
+window.addEventListener('DOMContentLoaded',async()=>{
+  try {
   const q=id=>document.getElementById(id), click=id=>q(id).click();
   click('start');q('online').click();
   q('command').value='व्हाट्सएप संदेश';document.querySelector('form').requestSubmit();
@@ -106,26 +107,53 @@ window.onload=async()=>{
   ask();click('pause');check(taskSignal.aborted);click('pause');
   ask();click('stop');check(taskSignal.aborted&&!q('log').children.length);
   check(q('notify-ready').getAttribute('aria-pressed')==='false');
+  document.title='PASS background';
+  click('start');click('online');q('assist').hidden=false;
+  const source=document.querySelector('canvas');
+  source.width=317;source.height=173;source.hidden=false;
+  const ctx=source.getContext('2d');
+  ctx.fillStyle='white';ctx.fillRect(0,0,317,173);
+  q('command').value='Where is the button?';
+  let shared;
+  window.fetch=async(url,opts)=>{
+    check(url==='/api/fly-high/assist');
+    shared=JSON.parse(opts.body);
+    return new Response('event: done\\ndata: {"text":"Done","box":[]}\\n\\n',
+      {headers:{'content-type':'text/event-stream'}});
+  };
+  click('freeze');click('cover');q('cover-grid').firstChild.click();
+  check(q('locate').disabled&&source.hidden&&!shared);
+  click('cover');await q('locate').onclick();
+  check(shared.kind==='locate'&&shared.text==='Where is the button?');
+  const bitmap=await createImageBitmap(new Blob([Uint8Array.from(atob(shared.jpeg),c=>c.charCodeAt(0))],{type:'image/jpeg'}));
+  const decoded=document.createElement('canvas');
+  const pixels=decoded.getContext('2d');
+  pixels.drawImage(bitmap,0,0);bitmap.close();
+  check(pixels.getImageData(25,20,1,1).data[0]<5&&pixels.getImageData(120,80,1,1).data[0]>250);
+  click('stop');check(q('still').width===1&&q('review').hidden&&q('cover-grid').hidden);
   document.title='PASS voice and drafts';
-};
+  } finally { navigator.sendBeacon('/done'); }
+});
 </script>`;
-let apiCalls=0;
+let apiCalls=0,waiting,finished=false;
 const server=createServer((req,res)=>{
+  if(req.url==='/wait'){if(finished)res.end();else waiting=res;return;}
+  if(req.url==='/done'){finished=true;waiting?.end();res.end();return;}
   if(req.url.startsWith('/api/')) apiCalls++;
   const data=assets.get(req.url);
   if (!data) {res.writeHead(404).end();return;}
   const html=req.url.endsWith('.html');
   res.setHeader('Content-Type',(html?'text/html':req.url.endsWith('.css')?'text/css':'text/javascript')+';charset=utf-8');
-  res.end(html ? data.replace('<script type="module"',mocks+'<script type="module"') : data);
+  res.end(html ? data.replace('<script type="module"',mocks+'<script type="module"').replace('<main>','<img hidden src="/wait"><main>') : data);
 });
 server.listen(0,'127.0.0.1');
 await once(server,'listening');
 try {
   const profile=mkdtempSync(join(tmpdir(),'fly-edge-'));
   const {stdout}=await promisify(execFile)(browser,['--headless','--disable-gpu','--disable-background-networking',
-    '--no-first-run','--user-data-dir='+profile,'--virtual-time-budget=3000','--dump-dom',
+    '--no-first-run','--user-data-dir='+profile,'--dump-dom',
     'http://127.0.0.1:'+server.address().port+'/fly-high/index.html'],{windowsHide:true,timeout:30000});
   assert.ok(stdout.includes('<title>PASS voice and drafts</title>'),'Voice and draft workflow failed');
   assert.equal(apiCalls,0);
-  console.log('PASS draft isolation, floating voice revocation, background consent, completion, cancellation and Stop');
+  console.log('PASS draft isolation, floating voice revocation, background consent, cancellation, JPEG redaction and Stop');
 } finally { server.closeAllConnections();server.close(); }

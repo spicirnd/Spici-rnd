@@ -53,7 +53,12 @@
       <button id="freeze">Review screen image</button>
       <section id="review" hidden>
         <p>Check for personal details, credentials and private messages. Only this still and the question below will go to Spici and Google.</p>
-        <canvas id="still" aria-label="Frozen image for review"></canvas>
+        <div id="still-area">
+          <canvas id="still" aria-label="Frozen image for review"></canvas>
+          <div id="cover-grid" hidden role="group" aria-label="Select areas to black out"></div>
+        </div>
+        <button id="cover" aria-expanded="false" aria-controls="cover-grid">Cover private areas</button>
+        <small id="cover-help" hidden>Select tiles to black them out permanently on this copy. Finish editing to review it, or discard and capture again.</small>
         <p id="question"></p>
         <button id="locate">Share this image and ask</button>
         <button id="discard">Discard image</button>

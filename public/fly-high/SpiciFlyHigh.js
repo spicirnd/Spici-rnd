@@ -316,9 +316,35 @@ import {screenPreview} from './screen.mjs';
   let planner;
   const checkPlan=get('#check-plan');
   const still = get('#still'), review = get('#review');
+  const cover = get('#cover'), grid = get('#cover-grid');
+  function editingImage(editing) {
+    grid.hidden = get('#cover-help').hidden = !editing;
+    get('#locate').disabled = editing;
+    cover.setAttribute('aria-expanded',String(editing));
+    cover.textContent = editing ? 'Finish editing' : 'Cover private areas';
+  }
+  cover.onclick = ()=>editingImage(grid.hidden);
+  for (let row=0;row<4;row++) for (let col=0;col<6;col++) {
+    const tile = document.createElement('button');
+    tile.type = 'button';
+    tile.setAttribute('aria-label','Cover row '+(row+1)+', column '+(col+1));
+    tile.onclick = ()=>{
+      if (review.hidden || grid.hidden || cover.hidden) return;
+      const ctx = still.getContext('2d');
+      const w = still.width/6, h = still.height/4;
+      // Replace source pixels before JPEG encoding. Include a margin at tile edges.
+      ctx.fillStyle = '#000';
+      ctx.fillRect(Math.floor(col*w)-2,Math.floor(row*h)-2,Math.ceil(w)+5,Math.ceil(h)+5);
+      tile.disabled = true;
+    };
+    grid.append(tile);
+  }
   function resetAssistance() {
     proposed = [];
     still.width = still.height = 1;
+    editingImage(false);
+    cover.hidden = false;
+    for (const tile of grid.children) tile.disabled = false;
     get('#question').textContent = get('#translated').textContent = '';
     review.hidden = get('#use-plan').hidden = get('#translation').hidden = true;
     get('#locate').hidden = false;
@@ -580,6 +606,7 @@ import {screenPreview} from './screen.mjs';
     interrupt();
     still.width = preview.width;
     still.height = preview.height;
+    get('#still-area').style.width = Math.min(1000,55*still.width/still.height)+'vh';
     still.getContext('2d').drawImage(preview,0,0);
     stopScreen();
     get('#question').textContent = input.value.trim();
@@ -606,10 +633,11 @@ import {screenPreview} from './screen.mjs';
     if (!text) return report('Enter text first.');
     const body = {kind,text,language:lang.value};
     if (kind==='locate') {
-      if (review.hidden || get('#locate').hidden || request) return;
+      if (review.hidden || !grid.hidden || get('#locate').hidden || request) return;
       const image = still.toDataURL('image/jpeg',0.8);
       if (!image.startsWith('data:image/jpeg;base64,') || image.length>600020) return report('Frame too large. Try a smaller window.');
       body.jpeg = image.split(',')[1];
+      cover.hidden = true;
       get('#locate').hidden = true;
     } else {
       if (!confirm('Share this text with Spici and Google for '+(kind==='plan'?'planning':'translation')+'?\n\n'+text)) return;
