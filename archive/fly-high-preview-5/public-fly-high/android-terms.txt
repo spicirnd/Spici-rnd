@@ -1,0 +1,12 @@
+Spici Fly High Preview
+Android terms of service • Version 0.2.0
+
+This Android preview helps you dictate, edit and listen to short drafts. It is a standalone device tool. It does not send messages, access your contacts or operate other apps.
+
+Use the app only with permission to capture and process the speech involved. Respect other people’s privacy. Do not use the app for covert recording, fraud, impersonation, harassment or unlawful activity.
+
+Speech recognition can mishear names, amounts and commands. Review the text before using it. Do not rely on this preview for emergencies or safety-critical tasks. Use the on-screen or notification Stop control if a voice command is missed.
+
+Features depend on Android permissions, language packs and compatible speech engines. The draft is temporary. Save anything you need elsewhere before stopping or leaving the app.
+
+You can stop using the preview at any time. These terms do not limit rights you have under applicable law. Send questions and safety concerns to spicirnd@gmail.com. Do not send passwords, one-time codes or private recordings.
