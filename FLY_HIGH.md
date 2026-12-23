@@ -113,3 +113,9 @@ Run `python -B tests/fly-high/verify_android.py native/fly-high/android/out/0.2.
 Run `powershell.exe -NoProfile -NonInteractive -STA -File .\tests\fly-high\verify_windows.ps1` on Windows with the locally built 0.2.0 MSI. The hidden panel check covers extraction, initial microphone state, a pending Guide countdown, Stop, double Escape and eight target-eligibility combinations. It does not install the MSI or interact with live accessibility targets.
 
 Run `python -B native/fly-high/releases/package.py` after building the platform previews. The local ZIP includes the APK, unsigned AAB, MSI, AppImage, Apple sources with generated commands, unpacked tab guide, Android notices, device test instructions and SHA-256 manifest. Packaging verifies integrity only. No release key, user configuration or web server is included.
+
+## WhatsApp draft controls
+
+Use “draft message”, “వాట్సాప్ సందేశం” or “व्हाट्सएप संदेश” to open the editor. In a supported secure top-level browser, the [Contact Picker](https://developer.chrome.com/docs/capabilities/web-apis/contact-picker) requests only telephone numbers for one selected contact. Choose an international number or enter it manually. Draft dictation uses browser speech recognition and stays separate from online chat. Translation sends the approved text only. Drive requires another confirmation to open WhatsApp with the recipient and draft. The user sends manually. A link can remain in browser history after local clearing.
+
+Run `node tests/fly-high/draft-browser.mjs` with Edge installed on Windows. The loopback test substitutes synthetic contacts, dictation and handoff. Verify OS picker permissions, language recognition and WhatsApp app switching on actual devices before release.

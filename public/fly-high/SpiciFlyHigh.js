@@ -1,4 +1,4 @@
-import {intent,converse,plan,assist} from './core.mjs';
+import {intent,converse,plan,assist,internationalNumber} from './core.mjs';
 import {screenPreview} from './screen.mjs';
 (() => {
   const get = selector => document.querySelector(selector);
@@ -25,6 +25,56 @@ import {screenPreview} from './screen.mjs';
 
   const input = get('#command'), log = get('#log'), lang = get('#lang'), mode = get('#mode');
   const mic = get('#mic'), online = get('#online'), synth = window.speechSynthesis;
+  const draftMic = get('#draft-mic'), draft = get('#draft'), phone = get('#phone');
+  const contact = get('#contact'), numbers = get('#numbers'), composer = get('#composer');
+  let selection = 0, dictatingDraft = false;
+  contact.hidden = !(window.isSecureContext && window.top===window && navigator.contacts?.select);
+  function resetNumbers() {
+    selection++;
+    numbers.replaceChildren();
+    numbers.hidden = true;
+  }
+  function eraseDraft() {
+    resetNumbers();
+    phone.value = draft.value = '';
+    get('#translated').textContent = '';
+    get('#translation').hidden = true;
+  }
+  phone.oninput = resetNumbers;
+  composer.ontoggle = () => {
+    if (!composer.open) {
+      resetNumbers();
+      if (recognition && dictatingDraft) stopMic();
+    }
+  };
+  numbers.onchange = () => {
+    if (!numbers.value) return;
+    phone.value = numbers.value;
+    resetNumbers();
+    phone.focus();
+  };
+  contact.onclick = async () => {
+    if (paused || contact.hidden || !composer.open) return;
+    interrupt();
+    stopScreen();
+    resetNumbers();
+    phone.value = '';
+    const ticket = selection;
+    try {
+      const picked = await navigator.contacts.select(['tel'],{multiple:false});
+      if (ticket!==selection || paused || !composer.open) return;
+      const options = picked.length===1 && Array.isArray(picked[0].tel) ?
+        [...new Set(picked[0].tel.filter(n=>typeof n==='string' && n.trim().startsWith('+') && internationalNumber(n)))] : [];
+      if (!options.length) return report('Enter a number with its country code.');
+      numbers.add(new Option('Choose a number',''));
+      for (const value of options) numbers.add(new Option(value,value));
+      numbers.hidden = false;
+      numbers.focus();
+    } catch {
+      if (ticket===selection) report('No contact chosen. Enter a number manually.');
+    }
+  };
+  get('#erase-draft').onclick = () => { interrupt(); eraseDraft(); report('Draft cleared.'); };
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const report = text => { get('[role=status]').textContent = text; };
   const prefKey = 'fly-high.ui.v1';
@@ -222,6 +272,10 @@ import {screenPreview} from './screen.mjs';
     mic.disabled = !Recognition || paused;
     mic.textContent = recognition ? 'Stop listening' : 'Dictate';
     mic.setAttribute('aria-pressed',String(!!recognition));
+    draftMic.disabled = !Recognition || paused;
+    draftMic.textContent = recognition && dictatingDraft ? 'Stop listening' : 'Dictate draft';
+    draftMic.setAttribute('aria-pressed',String(!!recognition && dictatingDraft));
+    contact.disabled = paused;
     get('#screen').disabled = paused || !navigator.mediaDevices?.getDisplayMedia;
   }
   function stopMic() {
@@ -250,7 +304,8 @@ import {screenPreview} from './screen.mjs';
     issue.value = result.textContent = '';
     get('#safety').open = false;
     historyTurns = [];
-    get('#phone').value = get('#draft').value = '';
+    eraseDraft();
+    composer.open = false;
     input.value = '';
     log.replaceChildren();
     get('#actions').replaceChildren();
@@ -321,13 +376,16 @@ import {screenPreview} from './screen.mjs';
   };
   get('#pause').onclick = () => {
     paused = !paused;
-    if (paused) { interrupt(); stopScreen(); }
+    if (paused) { interrupt(); resetNumbers(); stopScreen(); }
     render();
     report(paused ? 'Paused. Active work cancelled.' : 'Ready');
   };
-  mic.onclick = () => {
+  mic.onclick = () => dictate(false);
+  draftMic.onclick = () => dictate(true);
+  function dictate(toDraft) {
     if (recognition) return stopMic();
     interrupt();
+    dictatingDraft = toDraft;
     try {
       const rec = recognition = new Recognition();
       rec.lang = locale();
@@ -335,7 +393,14 @@ import {screenPreview} from './screen.mjs';
         if (rec !== recognition) return;
         const text = event.results[0][0].transcript.trim().slice(0,800);
         const action = intent(text);
-        if (['stop','mute','pause','resume','language','mode','te','hi','en','guide','dry'].includes(action)) run(text);
+        if (action==='stop') return stop();
+        if (toDraft) {
+          const combined = [draft.value.trim(),text].filter(Boolean).join(' ');
+          if (combined.length>800) return report('Draft full. Shorten it before dictating again.');
+          draft.value = combined;
+          report('Review the draft. Nothing has been shared with WhatsApp.');
+        }
+        else if (['mute','pause','resume','language','mode','te','hi','en','guide','dry','compose'].includes(action)) run(text);
         else { input.value = text; report('Review the transcript, then press Run.'); }
       };
       rec.onend = () => { if (rec === recognition) { recognition = null; render(); } };
@@ -343,7 +408,7 @@ import {screenPreview} from './screen.mjs';
       rec.start();
       render();
     } catch { recognition = null; render(); report('Dictation unavailable.'); }
-  };
+  }
   const targets = new Map([['theme','#theme'],['screen','#screen'],['whatsapp','#whatsapp']]);
   get('#freeze').onclick = () => {
     const preview = get('canvas');
@@ -423,10 +488,12 @@ import {screenPreview} from './screen.mjs';
     }
   }
   get('#handoff').onclick = () => {
-    const number = get('#phone').value.trim().replace(/^\+/,'');
+    const number = internationalNumber(phone.value);
     const message = get('#draft').value.trim();
     if (paused || mode.value !== 'drive') return report('Select Drive and resume to share a draft.');
-    if (!/^[1-9]\d{6,14}$/.test(number) || !message) return report('Check the number and draft.');
+    if (!number || !message) return report('Check the number and draft.');
+    interrupt();
+    stopScreen();
     if (!confirm('Share this draft with WhatsApp for +' + number + '?\n\n' + message)) return;
     record('WhatsApp draft · handoff approved');
     window.open('https://wa.me/'+number+'?text='+encodeURIComponent(message),'_blank','noopener,noreferrer');
@@ -485,6 +552,11 @@ import {screenPreview} from './screen.mjs';
     }
     if (paused) return report('Resume first.');
     interrupt();
+    if (action==='compose') {
+      composer.open = true;
+      (phone.value ? draft : phone).focus();
+      return report('Choose a recipient and review your draft before sharing.');
+    }
     if (action === 'language' || action === 'mode') return (action === 'mode' ? mode : lang).focus();
     if (['en','te','hi'].includes(action)) { lang.value = action; return; }
     if (['dry','guide','drive','background'].includes(action)) { mode.value = action; render(); return; }

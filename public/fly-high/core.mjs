@@ -16,7 +16,8 @@ const phrases = {
   background: ['background','background mode'],
   theme: ['change theme','switch theme'],
   screen: ['share screen','screen preview'],
-  whatsapp: ['open whatsapp']
+  whatsapp: ['open whatsapp','వాట్సాప్ తెరువు','व्हाट्सएप खोलो'],
+  compose: ['draft message','whatsapp draft','వాట్సాప్ సందేశం','व्हाट्सएप संदेश']
 };
 const matches = new Map(Object.entries(phrases).flatMap(([id, words]) => words.map(word => [word,id])));
 export function localCommands(allowed) {
@@ -24,6 +25,12 @@ export function localCommands(allowed) {
 }
 export function intent(text) {
   return matches.get(text.trim().toLowerCase().replace(/[.!?।]+$/u,'').trim()) || 'chat';
+}
+
+export function internationalNumber(value) {
+  if (typeof value !== 'string' || value.length>32) return '';
+  const digits = value.trim().replace(/[ ()-]/g,'').replace(/^\+/,'');
+  return /^[1-9]\d{6,14}$/.test(digits) ? digits : '';
 }
 
 // Only display the voice route's public reply fields. No tool input comes from this stream.

@@ -59,10 +59,15 @@
       <button id="live">Start live voice</button>
     </div>
     <small>Browser dictation and speech may use online services. Review dictation before Run. The live preview stays local. Guide outlines the last changed region in teal.</small>
-    <details><summary>WhatsApp draft</summary>
-      <p>Use a country code. WhatsApp receives the number and draft in a link that may remain in browser history. Send manually there.</p>
-      <input type="tel" id="phone" autocomplete="off" aria-label="Recipient with country code" placeholder="+91…" maxlength="16">
+    <details id="composer"><summary>WhatsApp draft</summary>
+      <p>Use a country code. The optional picker requests phone numbers for one contact. Draft dictation may use your browser’s speech service. It stays out of chat.</p>
+      <p>After confirmation, WhatsApp receives the number and draft in a link that may remain in browser history. Send manually there.</p>
+      <button id="contact" hidden>Choose one contact</button>
+      <select id="numbers" hidden aria-label="Choose a number"></select>
+      <input type="tel" id="phone" autocomplete="off" aria-label="Recipient with country code" placeholder="+91…" maxlength="32">
       <textarea id="draft" autocomplete="off" aria-label="Message draft" maxlength="800" placeholder="Your message"></textarea>
+      <button id="draft-mic">Dictate draft</button>
+      <button id="erase-draft">Clear recipient and draft</button>
       <button id="translate" hidden>Translate to English</button>
       <div id="translation" hidden><p id="translated"></p><button id="accept-draft">Use translation</button></div>
       <button id="handoff">Review and open WhatsApp</button>

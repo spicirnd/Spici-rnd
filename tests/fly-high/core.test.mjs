@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { intent, converse } from '../../public/fly-high/core.mjs';
+import { intent, converse, internationalNumber } from '../../public/fly-high/core.mjs';
 import { screenPreview } from '../../public/fly-high/screen.mjs';
+
+test('draft commands and international handoff numbers',()=>{
+  for (const text of ['draft message','వాట్సాప్ సందేశం','व्हाट्सएप संदेश']) assert.equal(intent(text),'compose');
+  assert.equal(internationalNumber('+1 (202) 555-0123'),'12025550123');
+  for (const value of ['+123','0123456789','+12025550123?text=x','1-202-555-0123 ext 9','+12025550123123456',null]) {
+    assert.equal(internationalNumber(value),'');
+  }
+});
 
 test('exact local commands and latency',()=>{
   for (const text of [' Stop! ','రద్దు','रुको।','cancel']) assert.equal(intent(text),'stop');
