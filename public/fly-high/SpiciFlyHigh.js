@@ -97,6 +97,7 @@ import {screenPreview} from './screen.mjs';
   } catch { /* Storage is optional. */ }
   const stopScreen = screenPreview(get('#screen'),get('canvas'),report);
   let paused = false, muted = true, lastEscape = -Infinity, request, recognition;
+  let mutedBeforeLive = false;
   let historyTurns = [];
   let closeLive, liveState = '', checkLive;
   const live = get('#live');
@@ -207,6 +208,9 @@ import {screenPreview} from './screen.mjs';
     closePanel();
     closeLive?.();
     closeLive = null;
+    // Live voice unmutes for its replies only. Never clear a Mute or Stop made meanwhile.
+    muted ||= mutedBeforeLive;
+    mutedBeforeLive = false;
     liveState = '';
     caption.textContent = '';
     caption.hidden = true;
@@ -227,6 +231,7 @@ import {screenPreview} from './screen.mjs';
     try {
       const {startLive} = await import('./live.mjs');
       if (pending.signal.aborted) return;
+      mutedBeforeLive = muted;
       muted = false;
       closeLive = startLive({
         language:lang.value,hasHistory:!!historyTurns.length,ended,

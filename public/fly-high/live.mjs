@@ -16,9 +16,10 @@ export function startLive({language,hasHistory,answer,status,ended,command,capti
   const playing = new Set();
   let socket, ctx, stream, processor, turn, ready = false, cursor = 0;
   const timer = setTimeout(fail,20000);
-  let transcript = '', activeCall, deadline;
+  // heard: words checked for stop/pause/mute. It restarts while a reply is pending or starting.
+  let transcript = '', heard = '', activeCall, deadline;
   function clearCaption() {
-    transcript = '';
+    transcript = heard = '';
     caption('');
   }
   function flush() {
@@ -53,6 +54,7 @@ export function startLive({language,hasHistory,answer,status,ended,command,capti
     const audio = ctx.createBuffer(1,pcm.length,24000);
     const channel = audio.getChannelData(0);
     for (let i=0;i<pcm.length;i++) channel[i] = pcm[i]/32768;
+    if (!playing.size) heard = '';
     const source = ctx.createBufferSource();
     source.buffer = audio;
     source.connect(ctx.destination);
@@ -71,10 +73,12 @@ export function startLive({language,hasHistory,answer,status,ended,command,capti
   async function query(call) {
     const text = call?.args?.query?.trim();
     if (call?.name !== 'spici_langgraph_query' || typeof call.id !== 'string' ||
-        !text || text.length > 800 || turn) throw Error();
+        !text || text.length > 800) throw Error();
     if (command(text)) return;
+    if (turn) throw Error();
     const current = turn = new AbortController();
     activeCall = call.id;
+    heard = '';
     deadline = setTimeout(fail,30000);
     status('Thinking');
     try {
@@ -111,7 +115,8 @@ export function startLive({language,hasHistory,answer,status,ended,command,capti
       const fragment = content?.inputTranscription?.text;
       if (typeof fragment==='string' && fragment) {
         transcript = (transcript+fragment).slice(-800);
-        if (command(transcript.trim())) return;
+        heard = (heard+fragment).slice(-800);
+        if (command(heard.trim())) return;
         caption(transcript);
       }
       if (content?.interrupted || msg.toolCallCancellation) return;

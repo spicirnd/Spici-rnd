@@ -661,6 +661,7 @@ function detectLanguage(text, fallback = 'te') {
   function open() {
     // Prevent overlapping mic/audio with Spici Voice Mode.
     try { if (window.SpiciVoiceModal?.isOpen?.()) window.SpiciVoiceModal.close(); } catch { /* Optional bridge. */ }
+    try { if (window.SpiciLiveVoice?.isActive?.()) window.SpiciLiveVoice.stop(); } catch { /* Optional bridge. */ }
     silence();
     mount();
     haptic([18, 30, 28]);

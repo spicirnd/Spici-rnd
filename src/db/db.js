@@ -1606,7 +1606,15 @@ const sqliteApi = {
   markNotificationsRead(userId) {
     db.prepare('UPDATE notifications SET read = 1 WHERE user_id = ?').run(userId);
   },
-  sendDm(dmKey, fromId, text, timeLabel) {
+  getDmFile(filename) {
+    return db.prepare('SELECT mime_type, data FROM media_blobs WHERE filename = ?').get(filename);
+  },
+  sendDm(dmKey, fromId, text, timeLabel, file) {
+    if (file) return db.transaction(() => {
+      db.prepare('INSERT INTO media_blobs (filename, mime_type, data, size_bytes, created_ts) VALUES (?, ?, ?, ?, ?)')
+        .run(file.key, file.mimetype, file.buffer, file.buffer.length, Date.now());
+      this.sendDm(dmKey, fromId, text, timeLabel);
+    })();
     db.prepare('INSERT INTO dms (dm_key, from_id, text, time_label, created_ts) VALUES (?, ?, ?, ?, ?)')
       .run(dmKey, fromId, text, timeLabel || 'Just now', Date.now());
   },

@@ -4,6 +4,7 @@
  * community DB search, Wikipedia verification, math, and in-app actions.
  */
 const { Annotation, StateGraph, START, END } = require('@langchain/langgraph');
+const voiceLocales = require('../../public/js/voice-locales');
 const {
   SystemMessage,
   HumanMessage,
@@ -1450,7 +1451,8 @@ function buildAdaptiveModePromptBlock(adaptiveMode = 'GENERAL', { voiceMode = fa
       '- Start directly with a crisp 1-2 sentence overview.',
       '- ALWAYS output ALL FOUR of the following:',
       '  (a) [[MEDIA_LIST: {"title":"Top Picks","badge":"Must-Visit","items":[{"title":"Name","description":"Concise 1-2 line highlight.","tag":"Category","image":"","mapsUrl":"https://www.google.com/maps/search/?api=1&query=Name+City"}]}]] with 3-5 items. Never duplicate the same image URL across items; leave "image":"" if no unique verified URL is available.',
-      '  (b) A concise Markdown comparison table (e.g., | Spot | Best Time | Highlight |).',
+      '  For places include the city in each Maps search. Include numeric lat and lng only when available from reliable supplied location data. Never guess coordinates or ratings.',
+      '  (b) Compare options in short, conversational lines, one useful distinction per point. Use a table only when helpful.',
       '  (c) A `💡 Pro Tip:` callout.',
       '  (d) [[MCQ_FOLLOWUPS: [{"q":"Preference question 1?","options":["A","B","C","D"]},{"q":"Preference question 2?","options":["A","B","C","D"]}]]] (2-3 quick preference questions) AND/OR [[FOLLOWUPS: Question 1 | Question 2 | Question 3]].',
       '- NEVER output any [[EVIDENCE:...]] tag.'
@@ -1459,9 +1461,9 @@ function buildAdaptiveModePromptBlock(adaptiveMode = 'GENERAL', { voiceMode = fa
 
   return [
     'INTENT MODE — GENERAL (Coding, General Tech, Everyday Facts):',
-    openerRule,
-    '- Immediately after the opening prose, use this EXACT markdown heading on its own line:',
-    '**Key Breakdown**',
+    '- Start with the answer. Skip greetings and filler on follow-ups.',
+    '- Answer directly in plain conversational language. A simple question may need only one sentence.',
+    '- For several points use short bullets on separate lines, or numbered steps for instructions. Skip generic headings and repeated summaries.',
     '- Add **References** at the bottom ONLY if the question is research-heavy and you have genuine, verified sources; otherwise omit **References**.',
     '- Keep each section concise (2-4 sentences unless the user asks for a deep dive).',
     '- Never force spirituality, ancient texts, or unrelated disclaimers onto general tech or everyday questions.',
@@ -1614,7 +1616,11 @@ function buildSystemPrompt({ user, memories, userPrefs = null, styleRule, lang, 
         : `FOLLOW-UP TURN RULE (MANDATORY): This is an ongoing multi-turn conversation. STRICTLY FORBIDDEN: Do NOT repeat greetings or reset openers ("Namaste 🙏", "Hello", "Hi", "How can I help you?", "మీకు ఏదైనా సహాయపడగలను"). Start immediately with the answer prose, link to prior turns in a progressive step-by-step flow (Step 1 -> Step 2 -> Step 3), and resolve short follow-ups ("Next step", "Why?", "దాని తర్వాత?") seamlessly. NEVER output a "Direct Answer" heading.`;
 
   const resolvedStyle = spokenStyle || lang;
-  const langScriptDirective = resolvedStyle === 'tenglish'
+  const langScriptDirective = voiceMode && resolvedStyle === 'auto'
+    ? 'Mirror the spoken language in its native script, preserving natural code-switching.'
+    : voiceMode && voiceLocales.names[lang] && resolvedStyle === lang
+    ? 'Speak in ' + voiceLocales.names[lang] + ' using natural native script. Preserve code-switching and honor explicit language requests.'
+    : resolvedStyle === 'tenglish'
     ? 'CODE-SWITCHING RULE (Tenglish): The user is using natural Tenglish (Telugu + English mixed in Roman script). Reply in warm, natural conversational Tenglish—mirror their exact casual Telugu-English blend without stiff bookish translations or flipping into 100% pure Telugu script.'
     : resolvedStyle === 'hinglish'
       ? 'CODE-SWITCHING RULE (Hinglish): The user is using natural Hinglish (Hindi + English mixed in Roman script). Reply in warm, natural conversational Hinglish—mirror their exact casual Hindi-English blend without stiff bookish translations or flipping into 100% pure Devanagari.'
@@ -1629,7 +1635,7 @@ function buildSystemPrompt({ user, memories, userPrefs = null, styleRule, lang, 
         'VOICE MODE — PODCAST / FRIEND PERSONA (MANDATORY):',
         '- Speak like a sharp, warm friend on a podcast—never a textbook or bulleted list.',
         '- Keep default spoken replies crisp (~35-70 words, 2-4 natural spoken sentences, ~20-30s spoken) unless the user explicitly asks to go deep.',
-        '- Mirror the user\'s exact spoken language and code-switching (Tenglish, Hinglish, Telugu, Hindi, or English) naturally.',
+        '- Follow the selected language and mirror natural code-switching.',
         isFirstTurn
           ? '- Greet ONCE briefly only if appropriate for the opening turn, then answer directly.'
           : '- FOLLOW-UP CONTINUITY (MANDATORY): Never repeat "Namaste", "Hello", "How can I help you?", or "మీకు ఏదైనా సహాయపడగలను". Build directly on the prior turn in an organized step-by-step progression (Step 1 -> Step 2 -> Step 3) and seamlessly resolve short follow-ups ("Next step", "Why?", "దాని తర్వాత?").',
@@ -2475,8 +2481,9 @@ async function runSpiciAgent({
     }
     queryText = `Summarize today's top themes from these ${pulsePosts.length} live community posts in 3-4 concise bullet points:\n\n${pulsePosts.map((t, idx) => `${idx + 1}. ${t.slice(0, 220)}`).join('\n')}`;
   }
-  const lang = detectLanguage(rawQueryText || queryText, preferredLang);
-  const spokenStyle = detectSpokenStyle(rawQueryText || queryText, preferredLang);
+  const voiceLocale = voiceMode ? voiceLocales.normalize(preferredLang) : 'auto';
+  const lang = voiceLocale !== 'auto' ? voiceLocale : (voiceMode && voiceLocales.detect(rawQueryText || queryText)) || detectLanguage(rawQueryText || queryText, preferredLang);
+  const spokenStyle = voiceMode ? voiceLocale : detectSpokenStyle(rawQueryText || queryText, preferredLang);
   const isExplicitVoiceResearch = Boolean(
     voiceMode &&
     /\b(?:paper|study|studies|doi|arxiv|pubmed|research\s+paper|exact\s+verse|shloka|latest|news|weather|price|search\s+on\s+google)\b/i.test(rawQueryText || queryText)

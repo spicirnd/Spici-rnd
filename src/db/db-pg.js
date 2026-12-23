@@ -1918,7 +1918,19 @@ function createPgDb(connectionString) {
       await query('UPDATE notifications SET read = 1 WHERE user_id = $1', [userId]);
     },
 
-    async sendDm(dmKey, fromId, text, timeLabel) {
+    async getDmFile(filename) {
+      const result = await query('SELECT mime_type, data FROM media_blobs WHERE filename = $1', [filename]);
+      return result.rows[0];
+    },
+    async sendDm(dmKey, fromId, text, timeLabel, file) {
+      if (file) return query(
+        `WITH stored AS (
+           INSERT INTO media_blobs (filename, mime_type, data, size_bytes, created_ts)
+           VALUES ($6,$7,$8,$9,$5) RETURNING filename
+         ) INSERT INTO dms (dm_key, from_id, text, time_label, created_ts)
+           SELECT $1,$2,$3,$4,$5 FROM stored`,
+        [dmKey, fromId, text, timeLabel || 'Just now', Date.now(), file.key, file.mimetype, file.buffer, file.buffer.length]
+      );
       await query(
         'INSERT INTO dms (dm_key, from_id, text, time_label, created_ts) VALUES ($1,$2,$3,$4,$5)',
         [dmKey, fromId, text, timeLabel || 'Just now', Date.now()]

@@ -2,17 +2,8 @@
   if (window.__spiciVoiceLoaded) return;
   window.__spiciVoiceLoaded = true;
 
-  const MORE_INDIAN_LANGUAGES = [
-    { code: 'ta-IN', label: 'தமிழ் (Tamil)' },
-    { code: 'kn-IN', label: 'ಕನ್ನಡ (Kannada)' },
-    { code: 'ml-IN', label: 'മലയാളം (Malayalam)' },
-    { code: 'mr-IN', label: 'मराठी (Marathi)' },
-    { code: 'bn-IN', label: 'বাংলা (Bengali)' },
-    { code: 'gu-IN', label: 'ગુજરાતી (Gujarati)' },
-    { code: 'pa-IN', label: 'ਪੰਜਾਬੀ (Punjabi)' },
-    { code: 'or-IN', label: 'ଓଡ଼ିଆ (Odia)' },
-    { code: 'ur-IN', label: 'اردو (Urdu)' }
-  ];
+  const locales = window.SpiciLocales;
+  const moreLanguages = locales.codes.slice(3).map(code => ({ code, label: locales.names[code] }));
 
   const CSS = `
     #spici-voice-fab {
@@ -93,53 +84,6 @@
       display: flex;
       align-items: center;
       gap: 8px;
-    }
-    .sv-globe-btn {
-      background: rgba(255, 255, 255, 0.08);
-      color: #e2e8f0;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 9999px;
-      width: 32px;
-      height: 32px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 14px;
-      cursor: pointer;
-    }
-    .sv-lang-popover {
-      position: absolute;
-      top: 40px;
-      right: 0;
-      z-index: 20;
-      background: #16161d;
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      border-radius: 14px;
-      padding: 8px;
-      display: none;
-      flex-direction: column;
-      gap: 6px;
-      min-width: 190px;
-      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
-    }
-    .sv-lang-popover.open {
-      display: flex;
-    }
-    .sv-lang-select {
-      appearance: none;
-      -webkit-appearance: none;
-      background-color: #16161d !important;
-      color: #f3f4f6 !important;
-      border: 1px solid rgba(255, 255, 255, 0.22) !important;
-      border-radius: 999px !important;
-      padding: 6px 14px;
-      font-size: 13px;
-      outline: none;
-      cursor: pointer;
-    }
-    .sv-lang-select option {
-      background-color: #16161d !important;
-      color: #f3f4f6 !important;
     }
     .sv-center {
       flex: 1;
@@ -295,22 +239,21 @@
           <div class="sv-brand">@spici Voice</div>
           <div class="sv-header-actions">
             <button type="button" class="sv-transcript-toggle" id="sv-transcript-btn">Live Transcript</button>
-            <button type="button" class="sv-globe-btn" id="sv-globe-btn" title="Language" aria-label="Language">🌐</button>
-            <div class="sv-lang-popover" id="sv-lang-popover">
-              <select class="sv-lang-select" id="sv-more-langs" aria-label="Select Language">
-                <option value="auto">Auto-Detect (Default)</option>
-                <option value="te-IN">తెలుగు (Telugu)</option>
-                <option value="hi-IN">हिन्दी (Hindi)</option>
-                <option value="en-IN">English</option>
-                ${MORE_INDIAN_LANGUAGES.map((l) => `<option value="${l.code}">${l.label}</option>`).join('')}
-              </select>
-            </div>
           </div>
         </div>
       </div>
 
       <div class="sv-center">
         <div class="sv-orb-wrap" id="sv-orb-wrap" data-state="listening">
+          <svg class="sv-orbits" viewBox="-200 -130 400 260" fill="none" aria-hidden="true">
+            <g stroke="currentColor" stroke-width=".8">
+              <circle r="112" stroke-dasharray="1 5" opacity=".55"/>
+              <g class="agent-lotus" opacity=".42">
+                ${Array.from({ length: 16 }, (_, i) => `<path transform="rotate(${i * 22.5})" d="M0 0 Q-52 -50 0 -108 Q52 -50 0 0Z"/>`).join('')}
+              </g>
+              ${[-28, 0, 28].map((angle, i) => `<g transform="rotate(${angle})"><ellipse rx="148" ry="26" opacity=".55"/><g class="agent-satellites" style="--period:${17 + i * 4}s;--phase:-${i * 6}s"><circle r="2.6" fill="#99f6ff"/><circle r="2" fill="#ffcb74"/></g></g>`).join('')}
+            </g>
+          </svg>
           <div class="sv-orb"></div>
         </div>
         <div class="sv-transcript-box" id="sv-transcript-box"></div>
@@ -357,17 +300,13 @@
     const transcriptBox = document.getElementById('sv-transcript-box');
     const muteBtn = document.getElementById('sv-mute-btn');
     const endBtn = document.getElementById('sv-end-btn');
-    const globeBtn = document.getElementById('sv-globe-btn');
-    const langPopover = document.getElementById('sv-lang-popover');
-    const moreLangs = document.getElementById('sv-more-langs');
-
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
     const PREFERRED_LANG_KEY = 'spici_voice_preferred_lang';
 
     function getSavedPreferredLang() {
       try {
-        return localStorage.getItem(PREFERRED_LANG_KEY) || 'auto';
+        return locales.saved();
       } catch {
         return 'auto';
       }
@@ -384,57 +323,22 @@
       }
     }
 
-    function detectLangFromScript(text) {
-      const sample = String(text || '');
-      if (!sample.trim()) return '';
-      if (/[\u0C00-\u0C7F]/.test(sample)) return 'te-IN';
-      if (/[\u0900-\u097F]/.test(sample)) return 'hi-IN';
-      if (/[\u0B80-\u0BFF]/.test(sample)) return 'ta-IN';
-      if (/[\u0C80-\u0CFF]/.test(sample)) return 'kn-IN';
-      if (/[\u0D00-\u0D7F]/.test(sample)) return 'ml-IN';
-      if (/[\u0980-\u09FF]/.test(sample)) return 'bn-IN';
-      if (/[\u0A80-\u0AFF]/.test(sample)) return 'gu-IN';
-      if (/[\u0A00-\u0A7F]/.test(sample)) return 'pa-IN';
-      if (/[\u0B00-\u0B7F]/.test(sample)) return 'or-IN';
-      if (/[\u0600-\u06FF]/.test(sample)) return 'ur-IN';
-      if (/[A-Za-z]/.test(sample)) return 'en-IN';
-      return '';
-    }
-
-    function learnPreferredLangFromTurn(userText, replyText) {
-      const explicitLang = detectExplicitLangRequest(userText);
-      if (explicitLang) {
-        selectedLang = explicitLang;
-        recognitionLang = explicitLang;
-        consecutiveLang = explicitLang;
-        consecutiveCount = 2;
-        moreLangs.value = explicitLang;
-        savePreferredLang(explicitLang);
-        return;
-      }
-      const detectedLang = detectLangFromScript(replyText || userText);
-      if (!detectedLang) return;
-      if (selectedLang === 'auto') {
-        recognitionLang = detectedLang;
-      }
-      if (consecutiveLang === detectedLang) {
-        consecutiveCount += 1;
-      } else {
-        consecutiveLang = detectedLang;
-        consecutiveCount = 1;
-      }
-      if (consecutiveCount >= 2 && selectedLang !== detectedLang && selectedLang === 'auto') {
-        selectedLang = detectedLang;
-        moreLangs.value = detectedLang;
-        savePreferredLang(detectedLang);
-      }
+    function resolveVoiceTurn(text, providerLang = 'auto') {
+      const detected = locales.resolveTurn?.(text, providerLang, recognitionLang)
+        || locales.detect(text, providerLang) || 'auto';
+      const resolved = detectExplicitLangRequest(text) || detected;
+      if (resolved !== 'auto') recognitionLang = resolved;
+      return resolved;
     }
 
     function detectExplicitLangRequest(text) {
       const t = String(text || '').toLowerCase();
+      const requested = t.match(/\b(?:speak|talk|reply|answer|explain) in ([a-z]+)\b/)?.[1];
+      const match = requested && locales.codes.find(code => locales.names[code].toLowerCase() === requested || locales.names[code].toLowerCase().includes('(' + requested + ')'));
+      if (match) return match;
       if (/(?:తెలుగు|telugu)/i.test(t) && /(?:speak|talk|reply|మాట్లాడు|చెప్పు|matladu|bolo|in telugu)/i.test(t)) return 'te-IN';
       if (/(?:हिन्दी|हिंदी|hindi)/i.test(t) && /(?:speak|talk|reply|bolo|baat|in hindi)/i.test(t)) return 'hi-IN';
-      if (/(?:english)/i.test(t) && /(?:speak|talk|reply|please|in english)/i.test(t)) return 'en-IN';
+      if (/\b(?:speak|talk|reply|answer|explain)\s+(?:in\s+)?english\b/i.test(t)) return 'en-IN';
       if (/(?:தமிழ்|tamil|తమిళ్)/i.test(t) && /(?:speak|talk|reply|in tamil|మాట్లాడు|bolo)/i.test(t)) return 'ta-IN';
       if (/(?:ಕನ್ನಡ|kannada)/i.test(t) && /(?:speak|talk|reply|in kannada)/i.test(t)) return 'kn-IN';
       if (/(?:മലയാളം|malayalam)/i.test(t) && /(?:speak|talk|reply|in malayalam)/i.test(t)) return 'ml-IN';
@@ -452,9 +356,8 @@
     let isProcessing = false;
     let isSpeaking = false;
     let selectedLang = getSavedPreferredLang();
-    let recognitionLang = selectedLang !== 'auto' ? selectedLang : 'en-IN';
-    let consecutiveLang = '';
-    let consecutiveCount = 0;
+    const browserLang = locales.normalize(navigator.language) === 'auto' ? 'en-IN' : navigator.language;
+    let recognitionLang = selectedLang !== 'auto' ? selectedLang : browserLang;
     let recognition = null;
     let history = [];
     let callTurns = [];
@@ -471,6 +374,7 @@
     // Gemini Live WebSocket audio engine state & reusable Web Audio pipeline
     let voiceEngineMode = 'fallback'; // 'live' | 'fallback'
     let liveSessionGen = 0;
+    let voiceStartGen = 0;
     let liveWs = null;
     let liveAudioCtx = null;
     let sharedLiveAudioCtx = null;
@@ -624,6 +528,7 @@
           const src = ctx.createBufferSource();
           src.buffer = audioBuf;
           src.connect(ctx.destination);
+          observeOrbPlayback(src);
           greetingActiveSource = src;
           src.onended = finishGreeting;
           src.start(0);
@@ -975,7 +880,59 @@
       }
     }
 
+    let cancelLocal = null;
+    function playWithFallback(audio, text, lang, advance) {
+      let failed = false, cancelled = false;
+      const stopPrevLocal = () => {
+        if (cancelLocal) { try { cancelLocal(); } catch {} cancelLocal = null; }
+      };
+      const showText = () => {
+        if (cancelled || activeFallbackTtsAudio !== audio) return;
+        cancelled = true;
+        stopPrevLocal();
+        transcriptBox.classList.add('visible');
+        advance();
+      };
+      const retrySpeech = async () => {
+        if (cancelled || activeFallbackTtsAudio !== audio) return;
+        stopPrevLocal();
+        const controller = new AbortController();
+        let url;
+        cancelLocal = () => {
+          cancelled = true;
+          controller.abort();
+          if (url) URL.revokeObjectURL(url);
+        };
+        try {
+          const res = await fetch('/api/ai/tts', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text, language: lang }), signal: controller.signal
+          });
+          if (cancelled || !res.ok || !res.headers.get('content-type')?.startsWith('audio/')) return showText();
+          const blob = await res.blob();
+          if (cancelled || activeFallbackTtsAudio !== audio || controller.signal.aborted) return;
+          url = URL.createObjectURL(blob);
+          audio.onerror = showText;
+          audio.src = url;
+          await audio.play();
+        } catch { showText(); }
+      };
+      const fallback = () => {
+        if (cancelled || failed || activeFallbackTtsAudio !== audio) return;
+        failed = true;
+        try { audio.pause(); } catch {}
+        clearSpeechFallback();
+        speechFallbackTimer = setTimeout(advance, Math.max(12000, text.length * 240));
+        const stop = locales.speakLocal(text, lang, advance, retrySpeech);
+        if (stop) cancelLocal = () => { cancelled = true; stop(); };
+      };
+      audio.onerror = fallback;
+      audio.play().catch(fallback);
+    }
+
     function stopSpeech() {
+      cancelLocal?.();
+      cancelLocal = null;
       isSpeaking = false;
       clearSpeechFallback();
       if (speechResumeTimer) {
@@ -1006,6 +963,8 @@
     let bargeInSource = null;
 
     function stopActiveFallbackAudio() {
+      cancelLocal?.();
+      cancelLocal = null;
       if (activeFallbackTtsAudio) {
         try {
           activeFallbackTtsAudio.onended = null;
@@ -1084,7 +1043,7 @@
               }
               setOrbState('listening');
               setTimeout(() => {
-                if (isOpen && !isMuted && !isProcessing && !isSpeaking) {
+                if (isOpen && voiceEngineMode === 'fallback' && !isMuted && !isProcessing && !isSpeaking) {
                   startListening();
                 }
               }, 90);
@@ -1107,11 +1066,12 @@
     }
 
     function startListening() {
-      if (!isOpen || isMuted || isProcessing || isSpeaking) return;
+      if (!isOpen || voiceEngineMode !== 'fallback' || isMuted || isProcessing || isSpeaking) return;
       if (recognition) return;
       if (!SpeechRecognition) {
         setOrbState('muted');
-        console.error('[spici-voice] Speech recognition is not supported in this browser.');
+        transcriptBox.classList.add('visible');
+        appendTranscript('assistant', 'Voice input unavailable here. Use the chat microphone for dictation.');
         return;
       }
 
@@ -1132,8 +1092,12 @@
         }
       };
 
+      rec.onspeechstart = () => {
+        if (recognition === rec && !isMuted && !isSpeaking) updateOrbVolumeGlow(.1);
+      };
       rec.onresult = (event) => {
         if (!isOpen || isMuted || isSpeaking || isProcessing) return;
+        updateOrbVolumeGlow(.075);
 
         let interim = '';
         for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -1175,20 +1139,23 @@
 
       rec.onerror = (event) => {
         if (!isOpen || isMuted) return;
-        if (event?.error === 'not-allowed' || event?.error === 'service-not-allowed') {
+        if (['not-allowed', 'service-not-allowed', 'language-not-supported', 'audio-capture'].includes(event?.error)) {
+          rec.onend = null;
+          recognition = null;
+          transcriptBox.classList.add('visible');
+          appendTranscript('assistant', 'Voice input unavailable. Check microphone access, select another language or use chat dictation.');
           setOrbState('muted');
-          console.error('[spici-voice] Microphone permission denied.');
           return;
         }
         recognition = null;
-        if (!isProcessing && !isSpeaking) {
+        if (voiceEngineMode === 'fallback' && !isProcessing && !isSpeaking) {
           setTimeout(() => startListening(), 450);
         }
       };
 
       rec.onend = () => {
         recognition = null;
-        if (isOpen && !isMuted && !isProcessing && !isSpeaking) {
+        if (isOpen && voiceEngineMode === 'fallback' && !isMuted && !isProcessing && !isSpeaking) {
           setTimeout(() => startListening(), 250);
         }
       };
@@ -1196,7 +1163,13 @@
       recognition = rec;
       try {
         rec.start();
-      } catch {}
+      } catch {
+        recognition = null;
+        rec.onend = null;
+        setOrbState('muted');
+        transcriptBox.classList.add('visible');
+        appendTranscript('assistant', 'Could not start voice input. Choose another language or use chat dictation.');
+      }
     }
 
     function ensureSharedAudioCtx() {
@@ -1333,8 +1306,9 @@
       startBargeInMonitor(mySpeakGen);
 
       const cleanForTts = sanitizeTextForTtsClient(text);
-      const chunks = splitSentences(cleanForTts);
-      const targetLang = String(langCode || selectedLang || 'en-IN').trim() || 'en-IN';
+      const chunks = splitSentences(cleanForTts).flatMap(locales.chunks);
+      const baseLang = locales.normalize(langCode) === 'auto' ? recognitionLang : locales.normalize(langCode);
+      const targetLang = locales.detect(cleanForTts, baseLang) || recognitionLang;
       let idx = 0;
 
       const finishSpeaking = () => {
@@ -1346,7 +1320,7 @@
         if (isOpen && !isMuted) {
           speechResumeTimer = setTimeout(() => {
             speechResumeTimer = null;
-            if (isOpen && !isMuted && !isProcessing && !isSpeaking && mySpeakGen === modal._speakGen) {
+            if (isOpen && voiceEngineMode === 'fallback' && !isMuted && !isProcessing && !isSpeaking && mySpeakGen === modal._speakGen) {
               startListening();
             }
           }, 350);
@@ -1362,7 +1336,7 @@
         }
         clearSpeechFallback();
         stopActiveFallbackAudio();
-        const chunkText = String(chunks[idx++] || '').trim().slice(0, 200);
+        const chunkText = String(chunks[idx++] || '').trim();
         if (!chunkText) {
           speakNext();
           return;
@@ -1387,8 +1361,7 @@
           speechFallbackTimer = setTimeout(advance, playCapMs);
         };
         audio.onended = advance;
-        audio.onerror = advance;
-        audio.play().catch(advance);
+        playWithFallback(audio, chunkText, targetLang, advance);
       };
 
       speakNext();
@@ -1409,13 +1382,7 @@
       appendTranscript('user', text);
       scheduleMicroAckPulse(370);
 
-      const explicitLang = detectExplicitLangRequest(text);
-      if (explicitLang) {
-        selectedLang = explicitLang;
-        recognitionLang = explicitLang;
-        moreLangs.value = explicitLang;
-        savePreferredLang(explicitLang);
-      }
+      const turnLang = resolveVoiceTurn(text);
 
       history.push({ role: 'user', content: text });
       if (history.length > 32) history = history.slice(-32);
@@ -1447,7 +1414,7 @@
           setOrbState('listening');
           speechResumeTimer = setTimeout(() => {
             speechResumeTimer = null;
-            if (isOpen && !isMuted && !isProcessing && !isSpeaking && mySpeakGen === modal._speakGen) {
+            if (isOpen && voiceEngineMode === 'fallback' && !isMuted && !isProcessing && !isSpeaking && mySpeakGen === modal._speakGen) {
               startListening();
             }
           }, 300);
@@ -1471,7 +1438,7 @@
           startBargeInMonitor(mySpeakGen);
         }
         const entry = clauseQueue.shift();
-        const audioUrl = `/api/agent/tts?text=${encodeURIComponent(entry.text.slice(0, 200))}&lang=${encodeURIComponent(entry.lang)}`;
+        const audioUrl = `/api/agent/tts?text=${encodeURIComponent(entry.text)}&lang=${encodeURIComponent(entry.lang)}`;
         const audio = new Audio(audioUrl);
         activeFallbackTtsAudio = audio;
         let settled = false;
@@ -1490,8 +1457,7 @@
           speechFallbackTimer = setTimeout(advance, Math.max(10000, entry.text.length * 220));
         };
         audio.onended = advance;
-        audio.onerror = advance;
-        audio.play().catch(advance);
+        playWithFallback(audio, entry.text, entry.lang, advance);
       };
 
       try {
@@ -1500,8 +1466,8 @@
           headers: { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' },
           body: JSON.stringify({
             message: text,
-            language: selectedLang,
-            preferredLanguage: selectedLang,
+            language: turnLang,
+            preferredLanguage: 'auto',
             sessionId: voiceSessionId,
             conversationId: voiceSessionId,
             history: history.slice(-17, -1)
@@ -1529,8 +1495,10 @@
               if (cleanClause) {
                 streamedTextSoFar = streamedTextSoFar ? `${streamedTextSoFar} ${cleanClause}` : cleanClause;
                 updateLivePreviewLine('assistant', streamedTextSoFar, turnId);
-                const cLang = parsed.lang || (selectedLang === 'auto' ? recognitionLang : selectedLang);
-                clauseQueue.push({ text: cleanClause, lang: cLang });
+                const clauseLocale = locales.normalize(parsed.lang);
+                const cLang = locales.detect(cleanClause, clauseLocale !== 'auto' ? clauseLocale : turnLang)
+                  || recognitionLang || browserLang;
+                for (const text of locales.chunks(cleanClause)) clauseQueue.push({ text, lang: cLang });
                 if (!playingClause && mySpeakGen === modal._speakGen) {
                   playNextQueuedClause();
                 }
@@ -1559,17 +1527,7 @@
           const reply = stripThinkingFromTranscript(finalPayload?.reply || streamedTextSoFar);
           if (!reply) throw new Error('Empty reply from @spici.');
 
-          const detectedLang = finalPayload?.detectedLang || (selectedLang === 'auto' ? recognitionLang : selectedLang);
-          if (selectedLang === 'auto' && detectedLang) {
-            recognitionLang = detectedLang;
-            if (consecutiveLang === detectedLang) consecutiveCount += 1;
-            else { consecutiveLang = detectedLang; consecutiveCount = 1; }
-            if (consecutiveCount >= 2) {
-              selectedLang = detectedLang;
-              moreLangs.value = detectedLang;
-              savePreferredLang(detectedLang);
-            }
-          }
+          const detectedLang = finalPayload?.detectedLang || (turnLang === 'auto' ? recognitionLang : turnLang);
           if (finalPayload?.sessionId) voiceSessionId = finalPayload.sessionId;
           history.push({ role: 'assistant', content: reply });
           if (history.length > 32) history = history.slice(-32);
@@ -1591,17 +1549,7 @@
         const reply = stripThinkingFromTranscript(data?.reply);
         if (!reply) throw new Error('Empty reply from @spici.');
 
-        const detectedLang = data.detectedLang || (selectedLang === 'auto' ? recognitionLang : selectedLang);
-        if (selectedLang === 'auto' && detectedLang) {
-          recognitionLang = detectedLang;
-          if (consecutiveLang === detectedLang) consecutiveCount += 1;
-          else { consecutiveLang = detectedLang; consecutiveCount = 1; }
-          if (consecutiveCount >= 2) {
-            selectedLang = detectedLang;
-            moreLangs.value = detectedLang;
-            savePreferredLang(detectedLang);
-          }
-        }
+        const detectedLang = data.detectedLang || (turnLang === 'auto' ? recognitionLang : turnLang);
         isProcessing = false;
         if (!isOpen) return;
         if (data?.sessionId) voiceSessionId = data.sessionId;
@@ -1615,23 +1563,52 @@
         if (err?.name === 'AbortError' || !isOpen) return;
         console.error('[spici-voice] chat error:', err);
         setOrbState(isMuted ? 'muted' : 'listening');
-        if (!isMuted) startListening();
+        if (!isMuted && voiceEngineMode === 'fallback') startListening();
       }
     }
 
+    let orbMeter, orbSamples, orbFrame, orbLastTime, micTime;
+    let micLevel = 0, orbLevel = 0;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+    // Tap decoded audio in parallel. The original connection to the speakers stays intact.
+    function observeOrbPlayback(source) {
+      if (reducedMotion.matches) return;
+      try {
+        if (orbMeter?.context !== source.context) {
+          orbMeter = source.context.createAnalyser();
+          orbMeter.fftSize = 1024;
+          orbSamples = new Float32Array(orbMeter.fftSize);
+        }
+        source.connect(orbMeter);
+        updateOrbVolumeGlow(0);
+      } catch { /* State-based animation remains available without Web Audio metering. */ }
+    }
+
     function updateOrbVolumeGlow(rms) {
-      const orbEl = orbWrap ? orbWrap.querySelector('.sv-orb') : null;
-      if (!orbEl) return;
-      const clamped = Math.min(1, Math.max(0, (rms || 0) * 6));
-      if (clamped > 0.02) {
-        const scale = (1 + clamped * 0.14).toFixed(3);
-        const spread = Math.round(28 + clamped * 44);
-        orbEl.style.transform = `scale(${scale})`;
-        orbEl.style.boxShadow = `0 0 ${spread}px rgba(139, 92, 246, ${(0.45 + clamped * 0.4).toFixed(2)}), 0 0 ${spread + 14}px rgba(6, 182, 212, ${(0.25 + clamped * 0.35).toFixed(2)})`;
-      } else {
-        orbEl.style.transform = '';
-        orbEl.style.boxShadow = '';
+      if (!isOpen || reducedMotion.matches) return;
+      micLevel = rms;
+      micTime = performance.now();
+      if (!orbFrame) orbFrame = requestAnimationFrame(drawOrb);
+    }
+
+    function drawOrb(now) {
+      orbFrame = null;
+      if (!isOpen || reducedMotion.matches) return;
+      const playing = orbMeter && (liveActiveSources.length || isGreetingPlaying);
+      let rms = now - micTime < 130 ? micLevel : 0;
+      if (playing) {
+        orbMeter.getFloatTimeDomainData(orbSamples);
+        let sum = 0;
+        for (const sample of orbSamples) sum += sample * sample;
+        rms = Math.sqrt(sum / orbSamples.length);
       }
+      const target = isMuted ? 0 : Math.min(1, Math.sqrt(Math.max(0, rms - .008) * 7));
+      const dt = Math.min(80, now - (orbLastTime || now - 16));
+      orbLastTime = now;
+      orbLevel += (target - orbLevel) * (1 - Math.exp(-dt / (target > orbLevel ? 60 : 240)));
+      orbWrap.style.setProperty('--sv-level', orbLevel.toFixed(3));
+      if (playing || target || orbLevel > .002) orbFrame = requestAnimationFrame(drawOrb);
     }
 
     function clearLivePlaybackQueue() {
@@ -1701,14 +1678,21 @@
         appendTranscript('assistant', aiTxt);
       }
       if (userTxt || aiTxt) {
-        learnPreferredLangFromTurn(userTxt, aiTxt);
+        const userLang = userTxt ? resolveVoiceTurn(userTxt) : 'auto';
+        if (userLang === 'auto' && aiTxt) resolveVoiceTurn(aiTxt);
       }
     }
 
     function stopLiveMode(opts = {}) {
       const preserveGreeting = Boolean(opts && opts.preserveGreeting);
       modal._liveSetupReady = false;
+      modal._liveToolPending = false;
       liveSessionGen += 1;
+      stopRecognition();
+      if (speechResumeTimer) {
+        clearTimeout(speechResumeTimer);
+        speechResumeTimer = null;
+      }
       cancelMicroAckPulse();
       flushLiveTranscriptTurns();
       if (preserveGreeting) {
@@ -1805,6 +1789,7 @@
 
     function playLivePcm24k(base64Data) {
       if (!liveAudioCtx || !isOpen) return;
+      if (isGreetingPlaying || greetingActiveSource || greetingFallbackAudio) stopGreetingPlayback();
       cancelMicroAckPulse();
       if (liveAudioCtx.state === 'suspended') {
         liveAudioCtx.resume().catch(() => {});
@@ -1819,14 +1804,9 @@
       if (!int16.length) return;
 
       const float32 = new Float32Array(int16.length);
-      let sumSq = 0;
       for (let i = 0; i < int16.length; i++) {
-        const v = int16[i] / 32768;
-        float32[i] = v;
-        sumSq += v * v;
+        float32[i] = int16[i] / 32768;
       }
-      const rms = Math.sqrt(sumSq / float32.length);
-      updateOrbVolumeGlow(rms);
 
       const audioBuf = liveAudioCtx.createBuffer(1, float32.length, 24000);
       audioBuf.getChannelData(0).set(float32);
@@ -1834,6 +1814,7 @@
       const src = liveAudioCtx.createBufferSource();
       src.buffer = audioBuf;
       src.connect(liveAudioCtx.destination);
+      observeOrbPlayback(src);
 
       const now = liveAudioCtx.currentTime;
       if (liveNextPlayTime < now) {
@@ -1882,12 +1863,25 @@
       let handledClose = false;
       modal._liveSetupReady = false;
 
+      const closeWsSafely = (sock) => {
+        if (!sock) return;
+        try {
+          sock.onopen = null;
+          sock.onmessage = null;
+          sock.onerror = null;
+          sock.onclose = null;
+          if (sock.readyState === WebSocket.OPEN || sock.readyState === WebSocket.CONNECTING) sock.close();
+        } catch {}
+      };
+      if (liveWs) { closeWsSafely(liveWs); liveWs = null; }
       const ws = new WebSocket(wsUrl);
       liveWs = ws;
 
       const handleConnectFailure = () => {
-        if (handledClose || !isOpen || gen !== liveSessionGen) return;
+        if (handledClose || ws !== liveWs || !isOpen || gen !== liveSessionGen) return;
         handledClose = true;
+        closeWsSafely(ws);
+        liveWs = null;
         if (!sessionData.fromLiveToken && allowFallbackModel && sessionData.fallbackModel && sessionData.fallbackModel !== modelName) {
           connectLiveWebSocket(sessionData, sessionData.fallbackModel, false, gen);
         } else {
@@ -1896,8 +1890,8 @@
       };
 
       ws.onopen = async () => {
-        if (!isOpen || gen !== liveSessionGen) {
-          try { ws.close(); } catch {}
+        if (ws !== liveWs || !isOpen || gen !== liveSessionGen) {
+          closeWsSafely(ws);
           return;
         }
         const setupPayload = sessionData.fromLiveToken
@@ -1925,7 +1919,7 @@
       };
 
       ws.onmessage = async (ev) => {
-        if (!isOpen || gen !== liveSessionGen) return;
+        if (ws !== liveWs || !isOpen || gen !== liveSessionGen) return;
         let msg = null;
         try {
           const raw = ev.data instanceof Blob ? await ev.data.text() : ev.data;
@@ -1949,57 +1943,60 @@
         if (msg.toolCall && Array.isArray(msg.toolCall.functionCalls)) {
           setOrbState('thinking');
           scheduleMicroAckPulse(370);
-          for (const fc of msg.toolCall.functionCalls) {
-            if (fc.name === 'spici_langgraph_query') {
-              const q = String(fc.args?.query || liveUserTurnBuffer || '').trim();
-              const qLang = String(fc.args?.language || selectedLang || 'auto').trim();
-              if (q) {
-                liveUserTurnBuffer = '';
-                if (liveUserPreviewEl) {
-                  liveUserPreviewEl.remove();
-                  liveUserPreviewEl = null;
-                }
-                appendTranscript('user', q);
-                callTurns.push({ role: 'user', content: q });
-              }
-              let spokenReply = '';
-              try {
-                const r = await fetch('/api/voice/chat', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    message: q,
-                    language: qLang,
-                    preferredLanguage: selectedLang,
-                    sessionId: voiceSessionId,
-                    conversationId: voiceSessionId,
-                    history: callTurns
-                      .filter((m) => m && (m.content || m.text))
-                      .map((m) => ({
-                        role: m.role === 'user' ? 'user' : 'assistant',
-                        content: String(m.content || m.text || '').trim()
-                      }))
-                      .slice(-16)
-                  })
-                });
-                const d = await r.json().catch(() => ({}));
-                spokenReply = String(d?.spokenSummary || d?.reply || '').trim();
-                if (spokenReply) {
-                  callTurns.push({ role: 'assistant', content: spokenReply });
-                }
-              } catch {}
-              if (ws.readyState === WebSocket.OPEN) {
-                ws.send(JSON.stringify({
-                  toolResponse: {
-                    functionResponses: [{
-                      id: fc.id,
-                      name: fc.name,
-                      response: { reply: spokenReply || 'Could not process right now.' }
-                    }]
+          modal._liveToolPending = true;
+          try {
+            for (const fc of msg.toolCall.functionCalls) {
+              if (fc.name === 'spici_langgraph_query') {
+                const q = String(fc.args?.query || liveUserTurnBuffer || '').trim();
+                const qLang = resolveVoiceTurn(liveUserTurnBuffer || q, fc.args?.language);
+                if (q) {
+                  liveUserTurnBuffer = '';
+                  if (liveUserPreviewEl) {
+                    liveUserPreviewEl.remove();
+                    liveUserPreviewEl = null;
                   }
-                }));
+                  appendTranscript('user', q);
+                }
+                let spokenReply = '';
+                try {
+                  const r = await fetch('/api/voice/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined,
+                    body: JSON.stringify({
+                      message: q,
+                      language: qLang,
+                      preferredLanguage: qLang !== 'auto' ? qLang : 'auto',
+                      languageHint: recognitionLang,
+                      sessionId: voiceSessionId,
+                      conversationId: voiceSessionId,
+                      history: callTurns
+                        .filter((m) => m && (m.content || m.text))
+                        .map((m) => ({
+                          role: m.role === 'user' ? 'user' : 'assistant',
+                          content: String(m.content || m.text || '').trim()
+                        }))
+                        .slice(-16)
+                    })
+                  });
+                  const d = await r.json().catch(() => ({}));
+                  spokenReply = String(d?.spokenSummary || d?.reply || '').trim();
+                } catch {}
+                if (ws === liveWs && isOpen && gen === liveSessionGen && ws.readyState === WebSocket.OPEN) {
+                  ws.send(JSON.stringify({
+                    toolResponse: {
+                      functionResponses: [{
+                        id: fc.id,
+                        name: fc.name,
+                        response: { reply: spokenReply || 'Could not process right now.' }
+                      }]
+                    }
+                  }));
+                }
               }
             }
+          } finally {
+            if (ws === liveWs && gen === liveSessionGen) modal._liveToolPending = false;
           }
         }
 
@@ -2049,6 +2046,7 @@
       };
 
       ws.onerror = (err) => {
+        if (ws !== liveWs) return;
         console.warn('[spici-voice] Live WS error:', err?.message || err?.type || err);
         if (!setupCompleted) {
           handleConnectFailure();
@@ -2056,11 +2054,14 @@
       };
 
       ws.onclose = (ev) => {
+        if (ws !== liveWs) return;
         modal._liveSetupReady = false;
+        modal._liveToolPending = false;
         console.warn('[spici-voice] Live WS closed:', ev?.code, ev?.reason || '(no reason)', 'setupCompleted=', setupCompleted);
         if (!setupCompleted) {
           handleConnectFailure();
         } else if (isOpen && gen === liveSessionGen) {
+          liveWs = null;
           flushLiveTranscriptTurns();
           // Automatic WebSocket reconnect + token refresh
           setTimeout(() => {
@@ -2076,6 +2077,10 @@
       const preservedCtx = prewarmed?.ctx || null;
       const preservedStream = prewarmed?.stream || null;
       const preservedWorklet = Boolean(prewarmed?.workletReady);
+      stopBargeInMonitor();
+      stopActiveFallbackAudio();
+      if (activeRequestController) { activeRequestController.abort(); activeRequestController = null; }
+      isProcessing = false;
       stopLiveMode({ preserveGreeting: true });
       voiceEngineMode = 'live';
       liveSessionGen += 1;
@@ -2109,6 +2114,7 @@
         let pcmQueue = [];
         let pcmSampleCount = 0;
         let liveBargeInFrames = 0;
+        let greetingBargeInFrames = 0;
         let pcmChunksSent = 0;
         let maxRmsSeen = 0;
         const CHUNK_SAMPLES_16K = 1600; // ~100ms at 16kHz
@@ -2116,11 +2122,6 @@
         const handleMicFloat32 = (inputData) => {
           if (!isOpen || gen !== liveSessionGen || isMuted) return;
           if (!liveWs || liveWs.readyState !== WebSocket.OPEN || !modal._liveSetupReady) return;
-          if (isGreetingPlaying) {
-            pcmQueue = [];
-            pcmSampleCount = 0;
-            return;
-          }
           if (modal._liveToolPending) {
             pcmQueue = [];
             pcmSampleCount = 0;
@@ -2132,6 +2133,30 @@
             sumSq += inputData[i] * inputData[i];
           }
           const rms = Math.sqrt(sumSq / inputData.length);
+
+          if (isGreetingPlaying) {
+            if (rms > 0.05) {
+              greetingBargeInFrames += 1;
+              if (greetingBargeInFrames >= 2) {
+                greetingBargeInFrames = 0;
+                stopGreetingPlayback();
+                isSpeaking = false;
+                updateOrbVolumeGlow(rms);
+                setOrbState('listening');
+              } else {
+                pcmQueue = [];
+                pcmSampleCount = 0;
+                return;
+              }
+            } else {
+              greetingBargeInFrames = 0;
+              pcmQueue = [];
+              pcmSampleCount = 0;
+              return;
+            }
+          } else {
+            greetingBargeInFrames = 0;
+          }
 
           // Real-time barge-in while suppressing low-level speaker echo
           if (liveActiveSources.length > 0 || Date.now() < livePlaybackCooldownUntil) {
@@ -2238,7 +2263,7 @@
         window.SpiciVoiceSessionBridge.hasExistingMessages()
       );
       try {
-        const liveRes = await fetchWithTimeout('/api/ai/live-token', { language: selectedLang, hasExistingMessages }, 3200);
+        const liveRes = await fetchWithTimeout('/api/ai/live-token', { language: selectedLang || 'auto', hasExistingMessages }, 5000);
         const liveData = await liveRes.json().catch(() => null);
         if (liveRes.ok && liveData && liveData.token) {
           const cleanModel = String(liveData.model || 'gemini-4-live').replace(/^models\//, '');
@@ -2254,8 +2279,8 @@
       } catch {}
       try {
         const res = await fetchWithTimeout('/api/voice/session', {
-          language: selectedLang,
-          preferredLanguage: selectedLang,
+          language: 'auto',
+          preferredLanguage: 'auto',
           hasExistingMessages
         }, 2800);
         const data = await res.json().catch(() => null);
@@ -2267,6 +2292,7 @@
     }
 
     async function startVoiceSession() {
+      const startGen = ++voiceStartGen;
       const ctx = ensureSharedAudioCtx();
       const prewarmPromise = (async () => {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -2286,7 +2312,7 @@
         prewarmPromise
       ]);
 
-      if (!isOpen) {
+      if (!isOpen || startGen !== voiceStartGen) {
         if (prewarmed?.stream) {
           try { prewarmed.stream.getTracks().forEach((tr) => tr.stop()); } catch {}
         }
@@ -2305,6 +2331,16 @@
     }
 
     function openModal() {
+      // Single active voice session: close Fly High overlay, SpiciLiveVoice, and cancel leftover speech.
+      try { if (window.spiciFlyHighOverlay?.isOpen?.()) window.spiciFlyHighOverlay.close(); } catch {}
+      try { if (window.SpiciLiveVoice?.isActive?.()) window.SpiciLiveVoice.stop(); } catch {}
+      try { window.speechSynthesis?.cancel(); } catch {}
+      selectedLang = getSavedPreferredLang();
+      const navLangs = Array.isArray(navigator.languages) ? navigator.languages : [];
+      const fallbackIndianLang = navLangs.find((l) => /^(?:te|hi)(?:-|$)/i.test(String(l || '')));
+      recognitionLang = selectedLang === 'auto'
+        ? (fallbackIndianLang ? locales.normalize(fallbackIndianLang) : browserLang)
+        : selectedLang;
       const ctx = ensureSharedAudioCtx();
       try {
         if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
@@ -2366,6 +2402,11 @@
     function closeModal() {
       if (!isOpen && !modal.classList.contains('open')) return;
       isOpen = false;
+      voiceStartGen += 1;
+      cancelAnimationFrame(orbFrame);
+      orbFrame = orbLastTime = orbMeter = orbSamples = null;
+      micLevel = orbLevel = 0;
+      orbWrap.style.removeProperty('--sv-level');
       isProcessing = false;
       clearGuestTrialTimer();
       if (activeRequestController) {
@@ -2454,24 +2495,16 @@
       }
     });
 
-    globeBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      langPopover.classList.toggle('open');
-    });
-
-    moreLangs.value = selectedLang;
-    moreLangs.addEventListener('change', () => {
-      selectedLang = moreLangs.value || 'auto';
+    document.addEventListener('change', event => {
+      if (!['bot-mic-lang-select', 'spici-settings-voice-lang'].includes(event.target.id)) return;
+      selectedLang = locales.normalize(event.target.value);
       savePreferredLang(selectedLang);
-      if (selectedLang !== 'auto') {
-        recognitionLang = selectedLang;
-      }
-      langPopover.classList.remove('open');
+      recognitionLang = selectedLang === 'auto' ? browserLang : selectedLang;
       if (isOpen && !isMuted && !isProcessing && !isSpeaking && voiceEngineMode !== 'live') {
         stopRecognition();
         startListening();
       }
-    });
+    }, true);
 
     function injectVoiceSettingsRow() {
       const settingsContainer =
@@ -2483,27 +2516,19 @@
       row.className = 'flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5';
       row.innerHTML = `
         <div>
-          <div class="text-xs font-semibold text-slate-900">Preferred Voice Language (Voice Mode only)</div>
-          <div class="text-[11px] text-slate-500">Applies only to @spici Voice calls</div>
+          <div class="text-xs font-semibold text-slate-900">Voice recognition hint</div>
+          <div class="text-[11px] text-slate-500">Used when automatic speech recognition is unavailable.</div>
         </div>
         <select id="spici-settings-voice-lang" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800">
           <option value="auto">Auto-detect</option>
           <option value="te-IN">తెలుగు (Telugu)</option>
           <option value="hi-IN">हिन्दी (Hindi)</option>
           <option value="en-IN">English</option>
-          ${MORE_INDIAN_LANGUAGES.map((l) => `<option value="${l.code}">${l.label}</option>`).join('')}
+          ${moreLanguages.map((l) => `<option value="${l.code}">${l.label}</option>`).join('')}
         </select>
       `;
       const sel = row.querySelector('#spici-settings-voice-lang');
       sel.value = getSavedPreferredLang();
-      sel.addEventListener('change', () => {
-        selectedLang = sel.value || 'auto';
-        moreLangs.value = selectedLang;
-        savePreferredLang(selectedLang);
-        if (selectedLang !== 'auto') {
-          recognitionLang = selectedLang;
-        }
-      });
       settingsContainer.appendChild(row);
     }
 

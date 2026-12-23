@@ -167,51 +167,27 @@ router.get('/greeting', async (req, res) => {
   }
 });
 
-const LANGUAGE_NAMES = {
-  auto: 'the same language the user spoke (Telugu, Tenglish, Hindi, Hinglish, English, or any Indian language)',
-  'te-IN': 'Telugu (తెలుగు)',
-  'hi-IN': 'Hindi (हिन्दी)',
-  'en-IN': 'English',
-  'ta-IN': 'Tamil (தமிழ்)',
-  'kn-IN': 'Kannada (ಕನ್ನಡ)',
-  'ml-IN': 'Malayalam (മലയാളം)',
-  'mr-IN': 'Marathi (मराठी)',
-  'bn-IN': 'Bengali (বাংলা)',
-  'gu-IN': 'Gujarati (ગુજરાતી)',
-  'pa-IN': 'Punjabi (ਪੰਜਾਬੀ)',
-  'or-IN': 'Odia (ଓଡ଼ିଆ)',
-  'ur-IN': 'Urdu (اردو)'
-};
+const locales = require('../../public/js/voice-locales');
+const LANGUAGE_NAMES = { ...locales.names, auto: 'the spoken language' };
 
-function detectLanguageCode(text, requestedLang) {
-  if (requestedLang && requestedLang !== 'auto') {
-    return requestedLang;
-  }
+function detectLanguageCode(text, providerLang, hint) {
+  const locale = locales.resolveTurn(text, providerLang, hint);
+  if (locale !== 'auto') return locale;
   const sample = String(text || '');
-  if (/[\u0C00-\u0C7F]/.test(sample)) return 'te-IN';
-  if (/[\u0900-\u097F]/.test(sample)) return 'hi-IN';
-  if (/[\u0B80-\u0BFF]/.test(sample)) return 'ta-IN';
-  if (/[\u0C80-\u0CFF]/.test(sample)) return 'kn-IN';
-  if (/[\u0D00-\u0D7F]/.test(sample)) return 'ml-IN';
-  if (/[\u0980-\u09FF]/.test(sample)) return 'bn-IN';
-  if (/[\u0A80-\u0AFF]/.test(sample)) return 'gu-IN';
-  if (/[\u0A00-\u0A7F]/.test(sample)) return 'pa-IN';
-  if (/[\u0B00-\u0B7F]/.test(sample)) return 'or-IN';
-  if (/[\u0600-\u06FF]/.test(sample)) return 'ur-IN';
   if (/\b(?:namaskaram|ela|elaga|enti|emiti|evaru|ekkada|eppudu|enduku|nuvvu|meeru|nenu|naaku|neeku|cheppu|cheppandi|matladu|unnavu|unnaru|undhi|undi|ledu|kaadu|avunu|kavali|gurinchi|kosam|dhyanam|devudu|dharmam|telugu)\b|\btelugu\s+lo\b/i.test(sample)) {
     return 'te-IN';
   }
   if (/\b(?:kya|kaise|batao|hindi|kyon|bhagwan|samjhao|kaun|kahan|kab|kaisa|kyunki|dhyan|vigyan|sambandh|namaste\s+spicy)\b/i.test(sample)) {
     return 'hi-IN';
   }
-  return 'en-IN';
+  return 'auto';
 }
 
 function buildVoiceSystemInstruction(effectiveLang, isFollowUpTurn = false, firstName = '') {
   const langLabel = LANGUAGE_NAMES[effectiveLang] || LANGUAGE_NAMES.auto;
   const langRule =
     effectiveLang === 'auto'
-      ? 'Automatically mirror the user\'s exact spoken language and natural code-switching (Tenglish, Hinglish, Telugu, Hindi, English, Tamil, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Odia, Urdu)—matching casual Tenglish/Hinglish effortlessly without stiff bookish translations.'
+      ? 'Automatically mirror any spoken language and natural code-switching—matching casual Tenglish/Hinglish effortlessly without stiff bookish translations.'
       : `The user's preferred voice language is ${langLabel}. Respond fluently and naturally in ${langLabel}, mirroring natural Tenglish/Hinglish code-switching whenever the user mixes English with Indian languages.`;
 
   const turnRule = isFollowUpTurn
@@ -233,10 +209,7 @@ function buildVoiceSystemInstruction(effectiveLang, isFollowUpTurn = false, firs
 router.post('/session', async (req, res) => {
   try {
     const { language = 'auto', preferredLanguage = 'auto' } = req.body || {};
-    const effectiveLang =
-      preferredLanguage && preferredLanguage !== 'auto'
-        ? preferredLanguage
-        : language;
+    const effectiveLang = locales.normalize(preferredLanguage !== 'auto' ? preferredLanguage : language);
 
     const freeLlm = getFreeLlmConfig();
     if (!freeLlm.voiceTokenUrl) {
@@ -299,10 +272,10 @@ router.post('/chat', async (req, res) => {
     }
     const activeSessionId = String(sessionId || conversationId || '').trim() || `vs-${Date.now()}`;
 
-    const effectiveLang =
-      preferredLanguage && preferredLanguage !== 'auto'
-        ? preferredLanguage
-        : language;
+    const preference = locales.normalize(preferredLanguage);
+    const effectiveLang = preference !== 'auto'
+      ? preference : detectLanguageCode(userText, language, req.body.languageHint);
+    const speechLanguage = text => effectiveLang !== 'auto' ? effectiveLang : detectLanguageCode(text, 'auto');
 
     const mappedHistory = Array.isArray(history)
       ? history
@@ -317,13 +290,21 @@ router.post('/chat', async (req, res) => {
     const isFollowUpTurn = mappedHistory.length > 0;
     let entitlements = null;
     if (req.session && req.session.userUuid) {
-      const user = await db.findByUuid(req.session.userUuid);
-      if (user && user.is_active) {
-        const activeAddOns = typeof db.getActiveUserAddOns === 'function'
-          ? await db.getActiveUserAddOns(user.uuid)
-          : [];
-        entitlements = plansCfg.getEffectiveEntitlements(user, activeAddOns);
-      }
+      try {
+        const user = await Promise.race([
+          db.findByUuid(req.session.userUuid).catch(() => null),
+          new Promise((resolve) => setTimeout(() => resolve(null), 1200))
+        ]);
+        if (user && user.is_active) {
+          const activeAddOns = typeof db.getActiveUserAddOns === 'function'
+            ? await Promise.race([
+                db.getActiveUserAddOns(user.uuid).catch(() => []),
+                new Promise((resolve) => setTimeout(() => resolve([]), 800))
+              ])
+            : [];
+          entitlements = plansCfg.getEffectiveEntitlements(user, activeAddOns);
+        }
+      } catch {}
     }
     const agentBadge = entitlements ? entitlements.agentBadge : null;
 
@@ -340,12 +321,11 @@ router.post('/chat', async (req, res) => {
         } catch {}
       };
       let clauseIndex = 0;
-      const clauseLang = detectLanguageCode(userText, effectiveLang);
       const clauseSplitter = createVoiceClauseSplitter((clauseText) => {
         sendSse('clause', {
           index: clauseIndex++,
           text: clauseText,
-          lang: detectLanguageCode(clauseText, clauseLang)
+          lang: speechLanguage(clauseText)
         });
       });
       const agentRes = await spiciAgent.runSpiciAgent({
@@ -362,7 +342,7 @@ router.post('/chat', async (req, res) => {
       });
       clauseSplitter.flush();
       const reply = sanitizeSpiciOutput(agentRes.reply || '', { isVoice: true, isFollowUpTurn });
-      const detectedLang = detectLanguageCode(reply || userText, effectiveLang);
+      const detectedLang = speechLanguage(reply || userText);
       sendSse('done', {
         reply,
         spokenSummary: reply,
@@ -392,7 +372,7 @@ router.post('/chat', async (req, res) => {
       throw new Error('Empty reply from Voice LLM.');
     }
 
-    const detectedLang = detectLanguageCode(reply || userText, effectiveLang);
+    const detectedLang = speechLanguage(reply || userText);
     return res.json({
       reply,
       spokenSummary: reply,
