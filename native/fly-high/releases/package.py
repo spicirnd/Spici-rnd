@@ -8,12 +8,12 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 base = Path(__file__).resolve().parents[1]
 repo = base.parents[1]
-android = base/'android/out/0.2.0'
-output = base/'releases/out/Spici-Fly-High-preview.zip'
+android = base/'android/out/turn-consent'
+output = base/'releases/out/Spici-Fly-High-preview-2.zip'
 files = {
     'README.md': base/'releases/README.md',
-    'Windows/SpiciFlyHigh-0.2.0.msi': base/'windows/out/SpiciFlyHigh-0.2.0.msi',
-    'Linux/SpiciFlyHigh-x86_64.AppImage': base/'linux/out/SpiciFlyHigh-x86_64.AppImage',
+    'Windows/SpiciFlyHigh-0.3.0.msi': base/'windows/out/0.3.0/SpiciFlyHigh-Preview.msi',
+    'Linux/SpiciFlyHigh-x86_64.AppImage': base/'linux/out/Spici-Fly-High-draft-preview.AppImage',
     'Android/SpiciFlyHigh-debug.apk': android/'SpiciFlyHigh-debug.apk',
     'Android/SpiciFlyHigh-unsigned.aab': android/'SpiciFlyHigh-unsigned.aab',
     'Android/android-privacy.txt': repo/'public/fly-high/android-privacy.txt',
@@ -54,9 +54,16 @@ def build():
                 hashes[name] = digest(data)
             add(bundle,'SHA256SUMS',''.join(f'{value}  {key}\n' for key,value in hashes.items()).encode())
         with ZipFile(archive) as bundle:
-            if bundle.testzip() or set(bundle.namelist()) != set(hashes) | {'SHA256SUMS'}:
+            if (bundle.testzip() or len(bundle.namelist()) != len(hashes)+1
+                    or set(bundle.namelist()) != set(hashes) | {'SHA256SUMS'}):
                 raise ValueError('Archive validation failed')
+            checks = bundle.read('SHA256SUMS').decode().splitlines()
+            if checks != [f'{hashes[name]}  {name}' for name in sorted(hashes)]:
+                raise ValueError('Checksum inventory mismatch')
             for name, value in hashes.items():
+                mode = bundle.getinfo(name).external_attr >> 16
+                if mode != (0o100755 if name.endswith('.AppImage') else 0o100644):
+                    raise ValueError('Unexpected file permissions for '+name)
                 if digest(bundle.read(name)) != value:
                     raise ValueError(name)
         if output.exists() and output.read_bytes()!=archive.read_bytes():
