@@ -17,6 +17,12 @@ export function startLive(options) {
 }`);
 const mocks = `<script>
 let active,release,opens=0,calls=0;
+let notification,closed=0;
+window.Notification=class {
+  static async requestPermission(){return 'granted';}
+  constructor(title,opts){notification={title,...opts};}
+  close(){closed++;}
+};
 const check=b=>{if(!b)throw Error('fixture check failed')};
 window.SpeechRecognition=class { start(){active=this} abort(){} };
 Object.defineProperty(navigator,'contacts',{value:{
@@ -71,6 +77,35 @@ window.onload=async()=>{
   await q('pin-live').onclick();
   for(let i=0;i<2;i++)panel.document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
   check(window.voiceStops===2&&panel.closed&&q('preview').hidden);
+  click('start');click('online');q('mode').value='background';q('mode').onchange();
+  await q('notify-ready').onclick();
+  let taskSignal,resolveReply,requests=0;
+  window.fetch=(url,opts)=>{
+    check(url==='/api/voice/chat?stream=1');
+    requests++;
+    taskSignal=opts.signal;
+    return new Promise(resolve=>{resolveReply=resolve;});
+  };
+  const ask=()=>{q('command').value='Private question';document.querySelector('form').requestSubmit();};
+  const reply=text=>new Response('event: done\\ndata: '+JSON.stringify({reply:text})+'\\n\\n',
+    {headers:{'content-type':'text/event-stream'}});
+  window.confirm=()=>false;ask();check(requests===0);
+  window.confirm=()=>true;ask();check(!q('task').hidden&&requests===1);
+  hidden=true;document.dispatchEvent(new Event('visibilitychange'));
+  check(!taskSignal.aborted&&!document.title.includes('Private'));
+  resolveReply(reply('Synthetic result'));
+  await new Promise(resolve=>setTimeout(resolve,30));
+  check(q('task').hidden&&q('log').textContent.includes('Synthetic result')&&document.title.includes('Reply ready'));
+  check(notification.body==='Your reply is ready.'&&notification.silent);
+  hidden=false;document.dispatchEvent(new Event('visibilitychange'));
+  check(closed===1);
+  ask();click('cancel-task');check(taskSignal.aborted&&q('task').hidden);
+  resolveReply(reply('Stale response'));
+  await new Promise(resolve=>setTimeout(resolve,30));
+  check(!q('log').textContent.includes('Stale response')&&!q('actions').textContent.includes('Private'));
+  ask();click('pause');check(taskSignal.aborted);click('pause');
+  ask();click('stop');check(taskSignal.aborted&&!q('log').children.length);
+  check(q('notify-ready').getAttribute('aria-pressed')==='false');
   document.title='PASS voice and drafts';
 };
 </script>`;
@@ -92,5 +127,5 @@ try {
     'http://127.0.0.1:'+server.address().port+'/fly-high/index.html'],{windowsHide:true,timeout:30000});
   assert.ok(stdout.includes('<title>PASS voice and drafts</title>'),'Voice and draft workflow failed');
   assert.equal(apiCalls,0);
-  console.log('PASS draft isolation, consent, Stop, late picker cancellation, floating voice visibility and revocation');
+  console.log('PASS draft isolation, floating voice revocation, background consent, completion, cancellation and Stop');
 } finally { server.closeAllConnections();server.close(); }

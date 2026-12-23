@@ -100,6 +100,60 @@ import {screenPreview} from './screen.mjs';
   let historyTurns = [];
   let closeLive, liveState = '', checkLive;
   const live = get('#live');
+  const pageTitle = document.title;
+  let backgroundTask;
+  const notifyReady = get('#notify-ready');
+  let notice, permissionRequest = 0;
+  notifyReady.hidden = !window.isSecureContext || !window.Notification?.requestPermission;
+  function dismissNotice() {
+    notice?.close();
+    notice = null;
+  }
+  function disableNotices() {
+    permissionRequest++;
+    dismissNotice();
+    notifyReady.disabled = false;
+    notifyReady.setAttribute('aria-pressed','false');
+    notifyReady.textContent = 'Notify when a reply is ready';
+  }
+  notifyReady.onclick = async () => {
+    if (notifyReady.getAttribute('aria-pressed')==='true') return disableNotices();
+    const id = ++permissionRequest;
+    notifyReady.disabled = true;
+    try {
+      const permission = await Notification.requestPermission();
+      if (id!==permissionRequest) return;
+      if (permission!=='granted') return report('Notifications off. Check the tab for progress.');
+      notifyReady.setAttribute('aria-pressed','true');
+      notifyReady.textContent = 'Turn off reply notifications';
+    } catch {
+      if (id===permissionRequest) report('Notifications unavailable. Check the tab for progress.');
+    } finally {
+      if (id===permissionRequest) notifyReady.disabled = false;
+    }
+  };
+  function finishTask(controller, state) {
+    if (backgroundTask !== controller) return;
+    backgroundTask = null;
+    get('#task').hidden = true;
+    get('#task-state').textContent = '';
+    document.title = document.hidden ? state+' · '+pageTitle : pageTitle;
+    if (document.hidden && state==='Reply ready' && notifyReady.getAttribute('aria-pressed')==='true') {
+      try {
+        notice = new Notification('Spici Fly High',{body:'Your reply is ready.',silent:true});
+        notice.onclick = ()=>{ window.focus(); dismissNotice(); };
+      } catch {
+        disableNotices();
+        notifyReady.hidden = true;
+      }
+    }
+    record('Background reply · '+state);
+  }
+  get('#cancel-task').onclick = () => {
+    if (!backgroundTask) return;
+    interrupt();
+    report('Cancelled on this device.');
+  };
   const caption = get('#caption');
   const pinLive = get('#pin-live');
   let floating, pinGeneration = 0;
@@ -350,6 +404,7 @@ import {screenPreview} from './screen.mjs';
     render();
   }
   function interrupt() {
+    if (backgroundTask) finishTask(backgroundTask,'Cancelled');
     resetAssistance();
     endLive();
     queue = [];
@@ -378,6 +433,7 @@ import {screenPreview} from './screen.mjs';
     get('#history').open = false;
   }
   function stop() {
+    disableNotices();
     planner=null;
     checkPlan.hidden=true;
     get('#assist').hidden = get('#translate').hidden = true;
@@ -390,6 +446,7 @@ import {screenPreview} from './screen.mjs';
     mode.value = 'dry';
     lastEscape = -Infinity;
     clear();
+    document.title = pageTitle;
     get('#preview').hidden = true;
     get('#welcome').hidden = false;
     get('#start').focus();
@@ -405,9 +462,12 @@ import {screenPreview} from './screen.mjs';
   document.addEventListener('visibilitychange',()=>{
     if (document.hidden) {
       if (closeLive && panelVisible()) stopMic();
-      else if (mode.value === 'background' && speech) stopMic();
+      else if (mode.value === 'background' && (speech || backgroundTask)) stopMic();
       else interrupt();
       stopScreen();
+    } else {
+      dismissNotice();
+      if (!backgroundTask) document.title = pageTitle;
     }
   });
   function escapeStop(event) {
@@ -418,6 +478,7 @@ import {screenPreview} from './screen.mjs';
   }
   document.addEventListener('keydown',escapeStop);
   online.onchange = async () => {
+    disableNotices();
     planner=null;
     checkPlan.hidden=true;
     interrupt();
@@ -441,7 +502,8 @@ import {screenPreview} from './screen.mjs';
       if (res.ok && (await res.json()).live === true && !signal.aborted) get('#live-panel').hidden = false;
     } catch { /* Text and dictation remain available. */ }
   };
-  mode.onchange = lang.onchange = interrupt;
+  mode.onchange = ()=>{disableNotices(); interrupt();};
+  lang.onchange = interrupt;
   get('#clear').onclick = clear;
   get('#mute').onclick = () => {
     if (closeLive) { muted = true; endLive(); return; }
@@ -626,7 +688,7 @@ import {screenPreview} from './screen.mjs';
     report('Select the highlighted control · '+target.textContent);
   }
   function present(steps) {
-    if (mode.value === 'background') return report('Background supports reading replies only.');
+    if (mode.value === 'background') return report('Choose Guide or Drive for actions. Background only handles replies.');
     const target = get(targets.get(steps[0]));
     if (target.disabled) return report('Unavailable in this browser.');
     const label = steps.map(step=>get(targets.get(step)).textContent).join(' → ');
@@ -656,27 +718,52 @@ import {screenPreview} from './screen.mjs';
     }
     if (action === 'language' || action === 'mode') return (action === 'mode' ? mode : lang).focus();
     if (['en','te','hi'].includes(action)) { lang.value = action; return; }
-    if (['dry','guide','drive','background'].includes(action)) { mode.value = action; render(); return; }
+    if (['dry','guide','drive','background'].includes(action)) { disableNotices(); mode.value = action; render(); return; }
     const steps = plan(text);
     if (steps.length) return present(steps);
     if (!online.checked) return report('Unknown local command. Enable online chat to ask Spici AI.');
+    const background = mode.value === 'background';
+    if (background && !confirm('Send this question and recent online context to Spici AI and continue while this tab is hidden?\n\n'+text)) {
+      input.value = text;
+      return report('Question not sent.');
+    }
     const current = request = new AbortController();
+    let timeout;
+    if (background) {
+      stopScreen();
+      backgroundTask = current;
+      get('#task-state').textContent = 'Waiting for a reply…';
+      get('#task').hidden = false;
+      document.title = 'Working · '+pageTitle;
+      record('Background reply · approved');
+      timeout = setTimeout(()=>{
+        if (request!==current) return;
+        finishTask(current,'Timed out');
+        current.abort();
+        request = null;
+        report('Reply timed out. Try again.');
+      },120000);
+    }
     append(text);
     const row = append('…');
     report('Waiting for Spici AI…');
     try {
       const reply = await converse(text,historyTurns,lang.value,current.signal,count=>{
         if (request === current) row.textContent = 'Receiving reply… ' + count;
+        if (backgroundTask === current) get('#task-state').textContent = 'Receiving reply · '+count;
       });
       if (request !== current) return;
       row.textContent = reply;
       log.scrollTop = log.scrollHeight;
       historyTurns = [...historyTurns,{role:'user',text},{role:'assistant',text:reply}].slice(-8);
       report('Ready');
-      if (mode.value !== 'background') speak(reply);
+      if (background) finishTask(current,'Reply ready');
+      else speak(reply);
     } catch {
+      if (background) finishTask(current,'Unavailable');
       if (request === current) { row.textContent = 'Chat unavailable.'; report('Try again or use local commands.'); }
     } finally {
+      clearTimeout(timeout);
       if (request === current) request = null;
       else if (row.isConnected) row.textContent = 'Cancelled';
     }

@@ -18,11 +18,16 @@
   <section id="preview" hidden>
     <h1>Fly High</h1>
     <div class="row">
-      <select aria-label="Mode" id="mode"><option value="dry">Dry-run</option><option value="guide">Guide</option><option value="drive">Drive · limited</option><option value="background">Background · read aloud</option></select>
+      <select aria-label="Mode" id="mode"><option value="dry">Dry-run</option><option value="guide">Guide</option><option value="drive">Drive · limited</option><option value="background">Background</option></select>
       <select aria-label="Language" id="lang"><option value="en">English</option><option value="te">తెలుగు</option><option value="hi">हिन्दी</option></select>
     </div>
     <div id="reading" hidden>
-      <p>Read the last online reply while this tab stays open. Your browser may suspend playback.</p>
+      <p>Approve one online reply at a time while you use another tab. Keep this page open. Your browser may suspend the task.</p>
+      <button id="notify-ready" hidden aria-pressed="false">Notify when a reply is ready</button>
+      <div id="task" hidden>
+        <output id="task-state"></output>
+        <button id="cancel-task">Cancel task</button>
+      </div>
       <button id="read">Read last reply</button>
     </div>
     <details><summary>Language and theme preferences</summary>
