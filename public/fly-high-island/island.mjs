@@ -1,12 +1,11 @@
-import { ACTIONS, matchCommand, loadLearned, clearLearned, spokenReply } from './commands.mjs?v=8';
-import { changedRegion } from '../fly-high/screen.mjs?v=8';
+import { ACTIONS, matchCommand, loadLearned, clearLearned, spokenReply } from './commands.mjs?v=9';
+import { changedRegion } from '../fly-high/screen.mjs?v=9';
 
 (() => {
   const $ = s => document.querySelector(s);
   const island = $('#island');
   const orbBtn = $('#orb-btn');
-  const menuToggle = $('#menu-toggle');
-  const menu = $('#menu');
+  const backSpici = $('#back-spici');
   const orb = $('.orb');
   const statusEl = $('#status');
   const stopBtn = $('#stop');
@@ -23,11 +22,9 @@ import { changedRegion } from '../fly-high/screen.mjs?v=8';
   }
 
   const IDLE_LABEL = 'Feel the vibes';
-  const SPEED_DELAY = { '1': 400, '1.25': 300, '1.5': 200, '1.75': 100, '2': 0 };
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const synth = window.speechSynthesis;
 
-  // Detect spoken language automatically (Telugu / Hindi / English) like Gemini.
   function detectLanguage(text, fallback = 'te') {
     if (/[\u0C00-\u0C7F]/u.test(text)) return 'te';
     if (/[\u0900-\u097F]/u.test(text)) return 'hi';
@@ -35,8 +32,7 @@ import { changedRegion } from '../fly-high/screen.mjs?v=8';
     return fallback;
   }
 
-  let lang = /^hi/i.test(navigator.language) ? 'hi' : /^te/i.test(navigator.language) ? 'te' : 'te';
-  let speed = '1';
+  let lang = /^hi/i.test(navigator.language) ? 'hi' : 'te';
   let learned = loadLearned(safeStorage());
   let muted = false;
   let paused = false;
@@ -58,24 +54,12 @@ import { changedRegion } from '../fly-high/screen.mjs?v=8';
   function syncLayout() {
     const hasPop = !transcriptEl.hidden || !confirmCard.hidden;
     pop.hidden = !hasPop;
-    island.classList.toggle('expanded', hasPop || !menu.hidden);
-    menuToggle.setAttribute('aria-expanded', String(!menu.hidden));
-  }
-
-  function setMenuOpen(open) {
-    menu.hidden = !open;
-    syncLayout();
+    island.classList.toggle('expanded', hasPop);
   }
 
   function setState(state, message = IDLE_LABEL) {
     island.dataset.state = state;
     statusEl.textContent = message;
-    const active = state === 'listening' || state === 'speaking' || state === 'confirm' || !!screenStream;
-    stopBtn.hidden = !active;
-  }
-
-  function syncSpeed() {
-    document.querySelectorAll('[data-speed]').forEach(b => b.classList.toggle('active', b.dataset.speed === speed));
   }
 
   function scheduleIdle(ms = 2400) {
@@ -99,7 +83,6 @@ import { changedRegion } from '../fly-high/screen.mjs?v=8';
     silence();
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = `${lang}-IN`;
-    utter.rate = Number(speed) || 1;
     utter.onstart = () => { if (!recognition && !paused) setState('speaking', statusEl.textContent); };
     utter.onend = utter.onerror = () => {
       if (!recognition && !pendingConfirm && !paused) setState('idle', IDLE_LABEL);
@@ -220,35 +203,30 @@ import { changedRegion } from '../fly-high/screen.mjs?v=8';
     }
 
     const label = lang === 'te' ? action.labelTe : action.label;
-    const delay = SPEED_DELAY[speed] ?? 200;
 
-    setTimeout(() => {
-      if (paused) return;
-      if (action.external || actionId === 'spici') {
-        pendingConfirm = action;
-        confirmText.textContent = spokenReply(lang, 'confirm', label);
-        confirmCard.hidden = false;
-        syncLayout();
-        setState('confirm', label);
-        speak(confirmText.textContent);
-        $('#confirm-yes').focus({ preventScroll: true });
-        return;
-      }
-      if (actionId === 'theme') {
-        document.documentElement.classList.toggle('light');
-        const msg = spokenReply(lang, 'done', label);
-        setState('idle', msg);
-        speak(msg);
-        scheduleIdle();
-      }
-    }, delay);
+    if (action.external || actionId === 'spici') {
+      pendingConfirm = action;
+      confirmText.textContent = spokenReply(lang, 'confirm', label);
+      confirmCard.hidden = false;
+      syncLayout();
+      setState('confirm', label);
+      speak(confirmText.textContent);
+      $('#confirm-yes').focus({ preventScroll: true });
+      return;
+    }
+    if (actionId === 'theme') {
+      document.documentElement.classList.toggle('light');
+      const msg = spokenReply(lang, 'done', label);
+      setState('idle', msg);
+      speak(msg);
+      scheduleIdle();
+    }
   }
 
   function handleCommand(raw) {
     clearTimeout(resetTimer);
     const text = String(raw || '').trim().slice(0, 120);
     if (!text) return;
-    // Automatically mirror the user's detected language.
     lang = detectLanguage(text, lang);
     document.documentElement.lang = lang;
     transcriptEl.textContent = text;
@@ -280,7 +258,6 @@ import { changedRegion } from '../fly-high/screen.mjs?v=8';
     stopScreen();
     silence();
     closeConfirm();
-    setMenuOpen(false);
     paused = false;
     transcriptEl.hidden = true;
     transcriptEl.textContent = '';
@@ -356,16 +333,8 @@ import { changedRegion } from '../fly-high/screen.mjs?v=8';
     startMic();
     if (turningOn && !screenStream) requestScreen();
   };
-  menuToggle.onclick = () => setMenuOpen(menu.hidden);
+  backSpici.onclick = () => stopAll();
   stopBtn.onclick = stopAll;
-  $('#stop-menu').onclick = stopAll;
-
-  document.querySelectorAll('[data-speed]').forEach(btn => {
-    btn.onclick = () => {
-      speed = btn.dataset.speed;
-      syncSpeed();
-    };
-  });
 
   $('#confirm-yes').onclick = () => {
     const action = pendingConfirm;
@@ -395,7 +364,6 @@ import { changedRegion } from '../fly-high/screen.mjs?v=8';
   });
 
   document.addEventListener('pointerdown', event => {
-    if (!menu.hidden && !island.contains(event.target)) { setMenuOpen(false); return; }
     if (recognition || paused || pendingConfirm || island.contains(event.target)) return;
     startMic();
   }, { passive: true });
@@ -405,7 +373,6 @@ import { changedRegion } from '../fly-high/screen.mjs?v=8';
     if (document.hidden) { stopMic(); stopScreen(); silence(); }
   });
 
-  syncSpeed();
   syncLayout();
   startMic();
 })();

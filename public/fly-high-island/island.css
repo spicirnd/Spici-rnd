@@ -155,6 +155,7 @@ button:focus-visible, a:focus-visible, select:focus-visible {
   border: 0;
   background: transparent;
   color: inherit;
+  text-decoration: none;
   text-align: left;
   cursor: pointer;
   display: flex;
