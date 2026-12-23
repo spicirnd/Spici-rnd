@@ -9,7 +9,7 @@ struct FlyHigh: App {
     }
 }
 
-final class VoiceTurn: ObservableObject {
+final class VoiceTurn: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     @Published var text = ""
     @Published var language = "en"
     @Published var status = "Ready"
@@ -22,6 +22,35 @@ final class VoiceTurn: ObservableObject {
     private var task: SFSpeechRecognitionTask?
     private var recognizer: SFSpeechRecognizer?
     private let speaker = AVSpeechSynthesizer()
+    private var playback: AVSpeechUtterance?
+    static let limit = 800
+    var tooLong: Bool { text.count > Self.limit }
+
+    override init() {
+        super.init()
+        speaker.delegate = self
+    }
+
+    func edit(_ value: String) {
+        if playback != nil { cancel() }
+        text = value
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        endPlayback(utterance, status: "Ready")
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        endPlayback(utterance, status: "Playback stopped")
+    }
+
+    private func endPlayback(_ utterance: AVSpeechUtterance, status: String) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.playback === utterance else { return }
+            self.playback = nil
+            self.status = status
+        }
+    }
     private let commands: [String:String] = {
         guard let url = Bundle.main.url(forResource: "commands", withExtension: "json"),
               let bytes = try? Data(contentsOf: url),
@@ -42,6 +71,7 @@ final class VoiceTurn: ObservableObject {
         task = nil
         request = nil
         recognizer = nil
+        playback = nil
         speaker.stopSpeaking(at: .immediate)
         #if os(iOS)
         if listening {
@@ -70,19 +100,29 @@ final class VoiceTurn: ObservableObject {
             if text == input { text = "" }
         } else {
             cancel()
-            text = String(input.prefix(800))
+            guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                status = "No text detected. Draft unchanged."
+                return
+            }
+            guard input.count <= Self.limit else {
+                status = "Over 800 characters. Draft unchanged."
+                return
+            }
+            text = input
         }
     }
 
     func read() {
         cancel()
-        guard !muted, !paused, !text.isEmpty else { return }
+        guard !muted, !paused, !tooLong, !text.isEmpty else { return }
         guard let voice = AVSpeechSynthesisVoice(language: language + "-IN") else {
             status = "Install a voice for this language."
             return
         }
-        let message = AVSpeechUtterance(string: String(text.prefix(800)))
+        let message = AVSpeechUtterance(string: text)
         message.voice = voice
+        playback = message
+        status = "Reading aloud"
         speaker.speak(message)
     }
 
@@ -154,22 +194,53 @@ final class VoiceTurn: ObservableObject {
 struct VoicePanel: View {
     @StateObject private var turn = VoiceTurn()
     @Environment(\.scenePhase) private var scene
+    #if os(macOS)
+    @State private var lastEscape: TimeInterval?
+    #endif
     var body: some View {
+        ScrollView {
+            controls.padding()
+        }
+        .safeAreaInset(edge: .bottom) {
+            Button("Stop and clear",role: .destructive) { turn.apply("stop") }
+                .buttonStyle(.borderedProminent).tint(.red).padding()
+        }
+        #if os(macOS)
+        .onExitCommand {
+            let now = ProcessInfo.processInfo.systemUptime
+            if let previous = lastEscape, now - previous < 0.6 {
+                lastEscape = nil
+                turn.apply("stop")
+            } else {
+                lastEscape = now
+            }
+        }
+        #endif
+        .onChange(of: scene) { phase in
+            if phase == .background { turn.cancel() }
+        }
+        .onDisappear { turn.cancel() }
+    }
+
+    private var controls: some View {
         VStack(spacing: 16) {
             Text("Spici Fly High").font(.headline)
             Text("Feel the vibes").font(.largeTitle.bold())
             Text(turn.paused ? "Paused" : turn.status)
-            Picker("Language", selection: $turn.language) {
+            Picker("Language", selection: Binding(get: { turn.language }, set: { turn.apply($0) })) {
                 Text("English").tag("en")
                 Text("తెలుగు").tag("te")
                 Text("हिन्दी").tag("hi")
             }.pickerStyle(.segmented).disabled(turn.listening)
-            TextField("Draft or command", text: $turn.text, axis: .vertical)
+            TextField("Draft or command", text: Binding(get: { turn.text }, set: turn.edit), axis: .vertical)
                 .lineLimit(2...5).textFieldStyle(.roundedBorder).disabled(turn.listening)
+            if turn.tooLong {
+                Text("Shorten the draft to 800 characters before applying or reading it.")
+            }
             HStack {
                 Button("Apply") { turn.submit(turn.text) }.disabled(turn.paused || turn.listening)
                 Button("Read aloud") { turn.read() }.disabled(turn.paused || turn.muted || turn.listening)
-            }
+            }.disabled(turn.tooLong)
             Button(turn.listening ? "Cancel listening" : "Dictate one turn") {
                 if turn.listening { turn.cancel() } else { turn.dictate() }
             }.buttonStyle(.borderedProminent).disabled(turn.paused)
@@ -177,13 +248,6 @@ struct VoicePanel: View {
                 Button(turn.muted ? "Unmute" : "Mute") { turn.apply(turn.muted ? "unmute" : "mute") }
                 Button(turn.paused ? "Resume" : "Pause") { turn.apply(turn.paused ? "resume" : "pause") }
             }
-            Button("Stop and clear",role: .destructive) { turn.apply("stop") }
-                .buttonStyle(.borderedProminent).tint(.red)
         }
-        .padding()
-        .onChange(of: scene) { phase in
-            if phase == .background { turn.cancel() }
-        }
-        .onDisappear { turn.cancel() }
     }
 }

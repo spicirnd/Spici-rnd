@@ -4,7 +4,14 @@ import {execFileSync} from 'node:child_process';
 import {mkdtempSync, readFileSync, unlinkSync, rmdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {intent} from '../../public/fly-high/core.mjs';
+import {intent, localCommands} from '../../public/fly-high/core.mjs';
+
+test('Apple companion ships the current offline command set only',()=>{
+  const commands=JSON.parse(readFileSync('native/fly-high/apple/commands.json','utf8'));
+  const allowed=['stop','pause','resume','mute','unmute','clear','te','en','hi'];
+  assert.deepEqual(commands,localCommands(allowed));
+  for (const phrase of ['stop','ఆపు','रुको']) assert.equal(commands[phrase],'stop');
+});
 
 test('Android build exports only local commands in all three languages',()=>{
   const dir=mkdtempSync(join(tmpdir(),'fly-commands-'));
