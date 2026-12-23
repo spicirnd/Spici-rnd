@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 const browser = process.argv[2] || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const files = ['index.html','SpiciFlyHigh.js','core.mjs','screen.mjs','style.css'];
 const assets = new Map(files.map(name=>['/fly-high/'+name,readFileSync('public/fly-high/'+name,'utf8')]));
+assets.set('/fly-high-island/bridge.mjs',readFileSync('public/fly-high-island/bridge.mjs','utf8'));
 assets.set('/fly-high/live.mjs',`
 export function startLive(options) {
   window.testVoice=options;
@@ -40,7 +41,17 @@ window.open=(url,target,flags)=>{
 window.addEventListener('DOMContentLoaded',async()=>{
   try {
   const q=id=>document.getElementById(id), click=id=>q(id).click();
-  click('start');q('online').click();
+  click('start');
+  window.confirm=()=>true;
+  click('wake');
+  check(active.continuous);
+  active.onresult({results:[[{transcript:'Take a note'}]]});
+  check(!q('notes').open);
+  active.onresult({results:[[{transcript:'Hey Fly High, take a note.'}]]});
+  check(q('notes').open&&q('mic-state').textContent==='Mic off');
+  active.onresult({results:[[{transcript:'Hey Fly High, find a video'}]]});
+  check(!q('videos').open);
+  q('online').click();
   q('command').value='व्हाट्सएप संदेश';document.querySelector('form').requestSubmit();
   check(q('composer').open&&!q('contact').hidden);
   await q('contact').onclick();
@@ -68,7 +79,30 @@ window.addEventListener('DOMContentLoaded',async()=>{
     return panel;
   }}});
   click('start');click('online');q('live-panel').hidden=false;
+  const network=window.fetch;
+  const desktopCalls=[];
+  window.fetch=async (url,opts)=>{
+    if(url!=='http://127.0.0.1:47831/v1/action')return network(url,opts);
+    const data=JSON.parse(opts.body);
+    desktopCalls.push(data);
+    return Response.json({ok:true,platform:'windows',desktop:true,steps:2});
+  };
+  q('pair-code').value='ab'.repeat(16);
+  await q('pair').onclick();
+  check(!q('pair-code').value&&!q('desktop-drive').disabled);
+  click('desktop-drive');
+  check(q('mode').value==='drive');
   await q('live').onclick();window.testVoice.status('Listening');
+  const voiceTask=(text,heard,steps)=>window.testVoice.answer(text,new AbortController().signal,'en',heard,steps);
+  const task='Desktop, open Notepad and put it on the right.';
+  check(window.testVoice.desktopDrive);
+  await voiceTask(task,task,['open notepad','snap right']);
+  check(desktopCalls.length===2&&desktopCalls[1].text==='open notepad then snap right');
+  await voiceTask(task,task,['open notepad','type forged text']);
+  await voiceTask('open calculator','open notepad');
+  check(desktopCalls.length===2);
+  await voiceTask('maximize window then restore window','Maximize window then restore window.');
+  check(desktopCalls.length===3&&desktopCalls[2].action==='desktop_task');
   check(!q('pin-controls').hidden);
   await q('pin-live').onclick();
   hidden=true;document.dispatchEvent(new Event('visibilitychange'));
@@ -78,6 +112,8 @@ window.addEventListener('DOMContentLoaded',async()=>{
   await q('pin-live').onclick();
   for(let i=0;i<2;i++)panel.document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
   check(window.voiceStops===2&&panel.closed&&q('preview').hidden);
+  check(desktopCalls.at(-1).action==='stop'&&q('desktop-drive').disabled);
+  window.fetch=network;
   click('start');click('online');q('mode').value='background';q('mode').onchange();
   await q('notify-ready').onclick();
   let taskSignal,resolveReply,requests=0;
@@ -139,11 +175,12 @@ let apiCalls=0,waiting,finished=false;
 const server=createServer((req,res)=>{
   if(req.url==='/wait'){if(finished)res.end();else waiting=res;return;}
   if(req.url==='/done'){finished=true;waiting?.end();res.end();return;}
+  if(req.url==='/api/fly-high/live-ready') return res.writeHead(404).end();
   if(req.url.startsWith('/api/')) apiCalls++;
-  const data=assets.get(req.url);
+  const data=assets.get(req.url.split('?')[0]);
   if (!data) {res.writeHead(404).end();return;}
   const html=req.url.endsWith('.html');
-  res.setHeader('Content-Type',(html?'text/html':req.url.endsWith('.css')?'text/css':'text/javascript')+';charset=utf-8');
+  res.setHeader('Content-Type',(html?'text/html':req.url.includes('.css')?'text/css':'text/javascript')+';charset=utf-8');
   res.end(html ? data.replace('<script type="module"',mocks+'<script type="module"').replace('<main>','<img hidden src="/wait"><main>') : data);
 });
 server.listen(0,'127.0.0.1');

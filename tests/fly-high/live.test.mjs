@@ -32,6 +32,7 @@ test('the microphone worklet emits exact 40 ms frames and clips samples',async t
 test('accepts only supported Live models and temporary token names',()=>{
   for (const model of ['models/gemini-4-live','models/gemini-3.8-live']) {
     assert.equal(validateSession({model,token:'authTokens/test'}).model,model);
+    assert.equal(validateSession({model,token:'auth_tokens/test'}).model,model);
     assert.throws(()=>validateSession({model,token:'not-ephemeral'}));
   }
   assert.throws(()=>validateSession({model:'other',token:'authTokens/test'}));

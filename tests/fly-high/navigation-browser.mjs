@@ -10,6 +10,9 @@ import assert from 'node:assert/strict';
 const browser = process.argv[2] || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const files = ['index.html','SpiciFlyHigh.js','core.mjs','screen.mjs','style.css','live.mjs'];
 const assets = new Map(files.map(name=>['/fly-high/'+name,readFileSync('public/fly-high/'+name,'utf8')]));
+for (const file of ['overlay.mjs','commands.mjs','bridge.mjs']) {
+  assets.set('/fly-high-island/'+file,readFileSync('public/fly-high-island/'+file,'utf8'));
+}
 import {createReadStream} from 'node:fs';
 import {createInterface} from 'node:readline';
 
@@ -38,13 +41,32 @@ async function exercise(){
   };
   const log=()=>find('#log').textContent;
   try {
-    await wait(()=>find('[popovertarget]'),'header');
+    await wait(()=>find('[popovertarget]') && frame.contentWindow.spiciFlyHighOverlay,'header and overlay');
     find('[popovertarget]').click();
     check(find(':popover-open'),'menu');
     find('#fly-high-switch a').click();
     await wait(()=>find('#start')?.onclick,'load');
-    check(find('h1').textContent==='Feel the vibes' && !find('#online').checked,'welcome');
-    find('#start').click();
+    check(find('h1').textContent==='What shall we do today?' && !find('#online').checked && !find('#preview').hidden,'home');
+    const doc=frame.contentDocument;
+    check(doc.documentElement.scrollWidth<=frame.clientWidth,'mobile width');
+    find('#menu').click();
+    find('[data-page="settings"]').click();
+    find('[data-theme="dark"]').click();
+    check(!doc.documentElement.classList.contains('light') && !find('[data-view="settings"]').hidden,'settings');
+    find('[data-theme="light"]').click();
+    check(doc.documentElement.classList.contains('light'),'light theme');
+    const toggle=()=>doc.dispatchEvent(new frame.contentWindow.KeyboardEvent('keydown',{code:'Space',ctrlKey:true}));
+    toggle(); check(find('#dock').hidden,'hide bar');
+    toggle(); check(!find('#dock').hidden,'show bar');
+    find('#ask').value='take a note';
+    find('#ask').dispatchEvent(new frame.contentWindow.KeyboardEvent('keydown',{key:'Enter'}));
+    check(find('#notes').open && doc.activeElement===find('#note-text'),'note');
+    find('#note-text').value='Private note';
+    send('guide');
+    send('change theme');
+    check(find('#theme .guide-wing') && !find('[data-view="settings"]').hidden,'guide');
+    send('home');
+    check(!find('.guide-wing'),'cancel guide');
     send('offline question');
     check(!log(),'offline');
     find('#online').click();
@@ -61,8 +83,8 @@ async function exercise(){
     await wait(()=>log().includes('timed out'),'timeout');
     send('cancel this');
     await wait(()=>log().includes('Receiving reply'),'second stream');
-    for(let i=0;i<2;i++) win.document.dispatchEvent(new win.KeyboardEvent('keydown',{key:'Escape'}));
-    check(!log() && !find('#online').checked && !find('#welcome').hidden,'reset');
+    win.document.dispatchEvent(new win.KeyboardEvent('keydown',{key:'Escape'}));
+    check(!log() && !find('#note-text').value && !find('#online').checked && !find('#welcome').hidden,'reset');
     frame.width=1200;
     find('#start').click();
     find('#online').click();
@@ -80,7 +102,7 @@ let waiting,finished=false,closed=0;
 const server=createServer(async(req,res)=>{
   const html=body=>res.writeHead(200,{'Content-Type':'text/html;charset=utf-8'}).end(body);
   if(req.url==='/') return html(`<!doctype html><title>pending</title><img hidden src="/wait"><iframe width="375" height="750" src="/ai"></iframe><script>(${exercise})()</script>`);
-  if(req.url==='/ai') return html(menu);
+  if(req.url==='/ai') return html(menu+'<script type="module" src="/fly-high-island/overlay.mjs"></script>');
   if(req.url==='/wait'){if(finished)res.end();else waiting=res;return}
   if(req.url==='/done'){finished=true;waiting?.end();res.end();return}
   if(req.url==='/api/voice/chat?stream=1'){
@@ -94,10 +116,10 @@ const server=createServer(async(req,res)=>{
     else res.on('close',()=>closed++);
     return;
   }
-  const data=assets.get(req.url);
+  const data=assets.get(req.url.split('?')[0]);
   if(!data) return res.writeHead(404).end();
   if(req.url.endsWith('.html')) return html(data);
-  res.writeHead(200,{'Content-Type':req.url.endsWith('.css')?'text/css':'text/javascript'}).end(data);
+  res.writeHead(200,{'Content-Type':req.url.includes('.css')?'text/css':'text/javascript'}).end(data);
 });
 server.listen(0,'127.0.0.1');
 await once(server,'listening');
@@ -110,5 +132,5 @@ try {
   assert.deepEqual(calls.map(c=>c.message),['hello','follow up','cancel this','fresh']);
   assert.deepEqual(calls.map(c=>c.history.length),[0,2,2,0]);
   assert.equal(closed,2);
-  console.log('PASS menu, consent, SSE, timeout, double Esc, history reset and return');
+  console.log('PASS menu, mobile, themes, floating bar, note, Guide, consent, SSE, timeout, Esc, reset and return');
 } finally {server.closeAllConnections();server.close()}

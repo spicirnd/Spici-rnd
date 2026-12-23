@@ -36,3 +36,7 @@ tmp/
 *.bak*
 
 data/voice-greetings/*.wav
+
+# Native App Build Outputs
+dist-installers/
+mobile/android/

@@ -722,25 +722,12 @@ function detectLanguage(text, fallback = 'te') {
       top: `${Math.round(btnRect.bottom + 4)}px`,
       left: `${Math.round(wordRect.left)}px`,
       transform: 'none',
-      background: 'transparent',
-      border: '0',
-      padding: '0',
-      boxShadow: 'none'
+      background: isLight ? '#fff' : '#0f172a',
+      padding: '4px',
+      boxShadow: '0 6px 20px #0002'
     });
-    const btn = popEl.querySelector('#shift-fly-high');
-    if (btn) {
-      btn.style.padding = '2px 0';
-      btn.style.background = 'transparent';
+    for (const btn of popEl.querySelectorAll('a,button')) {
       btn.style.color = isLight ? '#0f172a' : '#f8fafc';
-      const accent = btn.querySelector('span');
-      if (accent) {
-        accent.style.backgroundImage = isLight
-          ? 'linear-gradient(90deg, #92400e 0%, #b45309 55%, #be185d 100%)'
-          : 'linear-gradient(90deg, #fde68a 0%, #f5b041 55%, #fb7185 100%)';
-        accent.style.webkitBackgroundClip = 'text';
-        accent.style.backgroundClip = 'text';
-        accent.style.color = 'transparent';
-      }
     }
   }
 
@@ -751,7 +738,7 @@ function detectLanguage(text, fallback = 'te') {
       if (popEl) syncDropdownTheme(switcher, popEl);
       return;
     }
-    const trigger = event.target?.closest?.('#shift-fly-high, a[href^="/fly-high-island/"], a[href="/fly-high/index.html"]');
+    const trigger = event.target?.closest?.('#shift-fly-high, a[href^="/fly-high-island/"]');
     if (!trigger) return;
     event.preventDefault();
     if (host && !host.hidden) close();

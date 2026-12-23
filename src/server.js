@@ -11,6 +11,7 @@ const mailer = require('./services/mailer');
 const authRoutes = require('./routes/auth');
 const apiRoutes = require('./routes/api');
 const billingRoutes = require('./routes/billing');
+const appReleaseRoutes = require('./routes/appRelease');
 const routines = require('./agent/routines');
 
 const app = express();
@@ -88,6 +89,8 @@ function ensureDbReady() {
   }
   return dbInitPromise;
 }
+
+app.use(appReleaseRoutes);
 
 app.use(async (req, res, next) => {
   if (req.path === '/api/health') return next();

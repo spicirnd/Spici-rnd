@@ -1,20 +1,30 @@
 import {intent,converse,plan,assist,internationalNumber,connectPlanner} from './core.mjs';
 import {screenPreview} from './screen.mjs';
+import {validBridgeToken,sendBridgeAction} from '../fly-high-island/bridge.mjs?v=2';
 (() => {
   const get = selector => document.querySelector(selector);
   const orb = get('.orb');
-  for (const height of [6,14,25,17,36,48,28,39,20,26,12,6]) {
+  for (const height of [33,66,100,66,33]) {
     const bar = document.createElement('i');
     bar.style.height = height + '%';
     bar.style.animationDelay = -height / 20 + 's';
     orb.append(bar);
   }
-  function theme(light) {
+  const scheme = matchMedia('(prefers-color-scheme: light)');
+  let appearance = 'auto';
+  function theme(choice) {
+    appearance = choice;
+    const light = choice === 'auto' ? scheme.matches : choice === 'light';
     document.documentElement.classList.toggle('light', light);
     get('#theme').textContent = light ? 'Dark theme' : 'Light theme';
+    for (const button of document.querySelectorAll('[data-theme]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.theme === choice));
+    }
   }
-  theme(matchMedia('(prefers-color-scheme: light)').matches);
-  get('#theme').onclick = () => theme(!document.documentElement.classList.contains('light'));
+  theme(appearance);
+  scheme.addEventListener('change',()=>theme(appearance));
+  get('#theme').onclick = () => theme(document.documentElement.classList.contains('light') ? 'dark' : 'light');
+  for (const button of document.querySelectorAll('[data-theme]')) button.onclick=()=>theme(button.dataset.theme);
   get('#back').onclick = event => {
     if (document.referrer && new URL(document.referrer).origin === location.origin && history.length > 1) {
       event.preventDefault();
@@ -27,6 +37,55 @@ import {screenPreview} from './screen.mjs';
   const mic = get('#mic'), online = get('#online'), synth = window.speechSynthesis;
   const draftMic = get('#draft-mic'), draft = get('#draft'), phone = get('#phone');
   const contact = get('#contact'), numbers = get('#numbers'), composer = get('#composer');
+  const form=get('form'), askBar=get('#ask'), menu=get('#menu');
+  function navigation(open) {
+    get('#sidebar').classList.toggle('open',open);
+    menu.setAttribute('aria-expanded',String(open));
+    get('#shade').hidden=!open;
+  }
+  menu.onclick=()=>navigation(true);
+  get('#shade').onclick=()=>navigation(false);
+  function show(page) {
+    navigation(false);
+    for (const view of document.querySelectorAll('[data-view]')) view.hidden=view.dataset.view!==page;
+    for (const button of document.querySelectorAll('#sidebar [data-page]')) {
+      if (button.dataset.page===page) button.setAttribute('aria-current','page');
+      else button.removeAttribute('aria-current');
+    }
+    const slot=get(page==='tasks' ? '#task-entry' : '#home-entry');
+    if (form.parentNode!==slot) {
+      slot.before(log);
+      slot.append(form);
+    }
+    get('#workspace').scrollTop=0;
+    if (page==='home' || page==='tasks') log.scrollTop=log.scrollHeight;
+    if (page==='activity') get('#history').open=true;
+  }
+  for (const button of document.querySelectorAll('[data-page]')) button.onclick=()=>show(button.dataset.page);
+  function openTask(id,field) {
+    show('tasks');
+    get(id).open=true;
+    get(field).focus();
+  }
+  get('#note').onclick=()=>openTask('#notes','#note-text');
+  get('#video').onclick=()=>openTask('#videos','#search');
+  get('#search-video').onclick=()=>{
+    const query=get('#search').value.trim();
+    if (!query) return get('#search').focus();
+    window.open('https://www.youtube.com/results?search_query='+encodeURIComponent(query),'_blank','noopener,noreferrer');
+    record('Video search · opened');
+  };
+  get('#search').onkeydown=event=>{ if (event.key==='Enter' && !event.isComposing) get('#search-video').click(); };
+  function download(name,text) {
+    if (!text.trim()) return report('Nothing to download yet.');
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
+    link.download=name;
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+  }
+  get('#save-note').onclick=()=>download('Fly High note.txt',get('#note-text').value);
+  get('#download').onclick=()=>download('Fly High activity.txt',Array.from(get('#actions').children,item=>item.textContent).join('\n'));
   let selection = 0, dictatingDraft = false;
   contact.hidden = !(window.isSecureContext && window.top===window && navigator.contacts?.select);
   function resetNumbers() {
@@ -77,6 +136,88 @@ import {screenPreview} from './screen.mjs';
   get('#erase-draft').onclick = () => { interrupt(); eraseDraft(); report('Draft cleared.'); };
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const report = text => { get('[role=status]').textContent = text; };
+  const pairing=get('#pair'), code=get('#pair-code'), drive=get('#desktop-drive');
+  let windowsKey='', pairingRequest, desktopRequest;
+  get('#site-origin').textContent=location.origin;
+  drive.checked=false;
+  function cancelDesktop() {
+    if (!desktopRequest) return;
+    desktopRequest.abort();
+    desktopRequest=null;
+    if (windowsKey) sendBridgeAction(windowsKey,'cancel_task').catch(()=>{});
+  }
+  function disconnect(stopWindows=false) {
+    pairingRequest?.abort();
+    pairingRequest=null;
+    cancelDesktop();
+    if (stopWindows && windowsKey) sendBridgeAction(windowsKey,'stop').catch(()=>{});
+    code.value=windowsKey='';
+    pairing.disabled=drive.checked=code.hidden=false;
+    drive.disabled=true;
+    pairing.textContent='Connect Windows';
+    get('#pair-status').textContent='Disconnected';
+    render();
+  }
+  pairing.onclick=async ()=>{
+    if (windowsKey) return disconnect();
+    const key=code.value.trim();
+    code.value='';
+    if (!validBridgeToken(key)) return report('Enter the pairing token shown in the Windows app.');
+    const current=pairingRequest=new AbortController();
+    pairing.disabled=true;
+    try {
+      const state=await sendBridgeAction(key,'ping',{},{signal:current.signal,timeoutMs:12000});
+      if (current.signal.aborted) return;
+      if (!state.ok || state.platform!=='windows' || !state.desktop) throw Error();
+      windowsKey=key;
+      code.hidden=true;
+      drive.disabled=false;
+      pairing.textContent='Disconnect';
+      get('#pair-status').textContent='Connected to Fly High for Windows';
+      report('Connected. Enable desktop steps and select Drive in Windows.');
+      render();
+    } catch {
+      if (!current.signal.aborted) report('Check the Windows app, pairing token, site origin and local network permission.');
+    } finally {
+      if (current===pairingRequest) { pairing.disabled=false; pairingRequest=null; }
+    }
+  };
+  drive.onchange=()=>{
+    cancelDesktop();
+    if (drive.checked) { mode.value='drive'; mode.onchange(); }
+    report(drive.checked ? 'Desktop Drive enabled for this connection.' : 'Desktop Drive disabled.');
+  };
+  function desktopCommand(text) {
+    return /^(?:(?:please|desktop|windows)[ ,:]+)*(?:(?:open|start|launch|switch to) (?:notepad|calculator|whatsapp)\b|(?:type|enter text|click|press|focus|scroll|snap|tile) |(?:maximize|minimize|restore)(?: window)?\b|(?:నోట్‌ప్యాడ్|నోట్ ప్యాడ్|క్యాలిక్యులేటర్|नोटपैड|कैलकुलेटर) |(?:టైప్|క్లిక్|टाइप|क्लिक) )/iu.test(text.trim());
+  }
+  const desktopEnabled=()=>windowsKey && drive.checked && mode.value==='drive' && !paused;
+  const planningPrefix=/^(?:desktop|డెస్క్‌టాప్|डेस्कटॉप)[ ,:]+/iu;
+  const ordinarySteps=new Set(['open notepad','open calculator','switch to notepad','switch to calculator',
+    'maximize window','minimize window','restore window','snap left','snap right','scroll up','scroll down']);
+  async function executeDesktop(text,signal) {
+    if (!desktopEnabled() || signal?.aborted || desktopRequest) return 'Desktop Drive is unavailable or busy.';
+    const task=desktopRequest=new AbortController();
+    const cancel=()=>{ if (task===desktopRequest) cancelDesktop(); };
+    signal?.addEventListener('abort',cancel,{once:true});
+    report('Running on Windows…');
+    try {
+      const result=await sendBridgeAction(windowsKey,'desktop_task',{text},{signal:task.signal});
+      if (task.signal.aborted) return 'Cancelled.';
+      const label=result.ok ? 'Windows completed '+Number(result.steps)+' step(s).' :
+        ({drive:'Select Drive in Windows first.',target:'Select a Windows target or open an app first.',busy:'A desktop task is in progress.',cancelled:'Desktop task cancelled.',unsupported:'Unsupported desktop command. No steps started.',blocked:'The requested control is unavailable or protected.'})[result.reason] || 'Windows stopped the task.';
+      record(result.ok ? 'Desktop · completed' : 'Desktop · stopped');
+      report(label);
+      return label;
+    } catch {
+      if (task.signal.aborted) return 'Cancelled.';
+      disconnect();
+      report('Windows disconnected. Check progress there before retrying.');
+      return 'Windows disconnected.';
+    } finally {
+      signal?.removeEventListener('abort',cancel);
+      if (desktopRequest===task) desktopRequest=null;
+    }
+  }
   const prefKey = 'fly-high.ui.v1';
   get('#forget').onclick = () => {
     try { localStorage.removeItem(prefKey); report('Saved preferences removed.'); }
@@ -84,7 +225,7 @@ import {screenPreview} from './screen.mjs';
   };
   get('#remember').onclick = () => {
     try {
-      localStorage.setItem(prefKey,JSON.stringify({lang:lang.value,light:document.documentElement.classList.contains('light'),expires:Date.now()+604800000}));
+      localStorage.setItem(prefKey,JSON.stringify({lang:lang.value,appearance,expires:Date.now()+604800000}));
       report('Theme and language saved for seven days.');
     } catch { report('Storage unavailable.'); }
   };
@@ -92,11 +233,11 @@ import {screenPreview} from './screen.mjs';
     const saved = JSON.parse(localStorage.getItem(prefKey));
     if (saved && saved.expires > Date.now() && ['en','hi','te'].includes(saved.lang)) {
       lang.value = saved.lang;
-      theme(saved.light === true);
+      theme(['auto','light','dark'].includes(saved.appearance) ? saved.appearance : saved.light ? 'light' : 'dark');
     } else if (saved) localStorage.removeItem(prefKey);
   } catch { /* Storage is optional. */ }
   const stopScreen = screenPreview(get('#screen'),get('canvas'),report);
-  let paused = false, muted = true, lastEscape = -Infinity, request, recognition;
+  let paused = false, muted = true, request, recognition, wakeMode = false;
   let mutedBeforeLive = false;
   let historyTurns = [];
   let closeLive, liveState = '', checkLive;
@@ -229,12 +370,12 @@ import {screenPreview} from './screen.mjs';
       report('Live voice unavailable. Use text or dictation.');
     };
     try {
-      const {startLive} = await import('./live.mjs');
+      const {startLive} = await import('./live.mjs?v=2');
       if (pending.signal.aborted) return;
       mutedBeforeLive = muted;
       muted = false;
       closeLive = startLive({
-        language:lang.value,hasHistory:!!historyTurns.length,ended,
+        language:lang.value,hasHistory:!!historyTurns.length,ended,desktopDrive:!!desktopEnabled(),
         caption:text=>{
           caption.textContent = text;
           caption.hidden = !text;
@@ -246,7 +387,21 @@ import {screenPreview} from './screen.mjs';
           run(text);
           return true;
         },
-        answer:async (text,signal,detected)=>{
+        answer:async (text,signal,detected,heard='',steps)=>{
+          if (desktopEnabled() && (planningPrefix.test(heard) || desktopCommand(text) || desktopCommand(heard))) {
+            // A tool call alone cannot authorize a desktop task.
+            const normalize=value=>value.toLowerCase().replace(/[.,!?।]/gu,'').replace(/\s+/g,' ').trim();
+            if (normalize(text)!==normalize(heard))
+              return 'The voice transcript did not match. Please repeat or type the command.';
+            if (planningPrefix.test(heard)) {
+              if (!Array.isArray(steps) || !steps.length || steps.length>8 || !steps.every(s=>ordinarySteps.has(s)))
+                return 'No complete supported desktop plan. No action taken.';
+              append('Desktop · '+steps.join(' → '));
+              return executeDesktop(steps.join(' then '),signal);
+            }
+            if (!desktopCommand(heard)) return 'Please repeat or type the desktop command.';
+            return executeDesktop(heard,signal);
+          }
           const selected = get('#follow-language').checked ? detected : lang.value;
           const reply = await converse(text,historyTurns,selected,signal,()=>{});
           if (signal.aborted) return;
@@ -287,11 +442,32 @@ import {screenPreview} from './screen.mjs';
   };
   const bubble = get('#bubble'), dock = get('#dock');
   let drag, moved = false;
+  const barToggle=get('#toggle-bar');
+  function toggleBar() {
+    dock.hidden=!dock.hidden;
+    barToggle.setAttribute('aria-checked',String(!dock.hidden));
+    get('#quick').hidden=true;
+    bubble.setAttribute('aria-expanded','false');
+    if (!dock.hidden) askBar.focus();
+  }
+  barToggle.onclick=get('#shortcut').onclick=toggleBar;
+  document.addEventListener('keydown',event=>{
+    if (!get('#preview').hidden && event.ctrlKey && event.code==='Space' && !event.repeat) {
+      event.preventDefault();
+      toggleBar();
+    }
+  });
+  askBar.onkeydown=event=>{
+    if (event.key!=='Enter' || event.isComposing || !askBar.value.trim()) return;
+    const text=askBar.value.trim();
+    askBar.value='';
+    run(text);
+  };
   bubble.onpointerdown = event => {
     if (!event.isPrimary || event.button !== 0) return;
     moved = false;
     const rect = dock.getBoundingClientRect();
-    drag = {x:event.clientX,y:event.clientY,right:innerWidth-rect.right,bottom:innerHeight-rect.bottom};
+    drag = {x:event.clientX,y:event.clientY,left:rect.left,top:rect.top};
     bubble.setPointerCapture(event.pointerId);
   };
   bubble.onpointermove = event => {
@@ -299,23 +475,25 @@ import {screenPreview} from './screen.mjs';
     const dx = drag.x-event.clientX, dy = drag.y-event.clientY;
     if (!moved && Math.hypot(dx,dy)<6) return;
     moved = true;
-    dock.style.right = Math.max(8,Math.min(innerWidth-dock.offsetWidth-8,drag.right+dx))+'px';
-    dock.style.bottom = Math.max(8,Math.min(innerHeight-dock.offsetHeight-8,drag.bottom+dy))+'px';
+    dock.style.transform='none';
+    dock.style.left = Math.max(8,Math.min(innerWidth-dock.offsetWidth-8,drag.left-dx))+'px';
+    dock.style.top = Math.max(8,Math.min(innerHeight-dock.offsetHeight-8,drag.top-dy))+'px';
     get('#quick').hidden = true;
     bubble.setAttribute('aria-expanded','false');
   };
   bubble.onlostpointercapture = () => { drag = null; };
-  window.addEventListener('resize',()=>{ dock.style.right = dock.style.bottom = ''; });
+  function resetDock() { dock.style.left = dock.style.top = dock.style.transform = ''; }
+  window.addEventListener('resize',resetDock);
   bubble.onclick = event => {
     if (moved && event.detail) return;
-    dock.style.right = dock.style.bottom = '';
+    resetDock();
     const panel = get('#quick');
     panel.hidden = !panel.hidden;
     get('#bubble').setAttribute('aria-expanded',String(!panel.hidden));
   };
   get('#sound').onclick = () => get('#mute').click();
   get('#hold').onclick = () => get('#pause').click();
-  get('#open').onclick = () => { get('#bubble').click(); input.focus(); };
+  get('#open').onclick = () => { get('#bubble').click(); show('home'); input.focus(); };
   let queue = [];
   let proposed = [];
   let planner;
@@ -401,7 +579,13 @@ import {screenPreview} from './screen.mjs';
     get('#history').hidden = false;
   }
   function render() {
-    orb.classList.toggle('quiet', paused);
+    orb.classList.toggle('active',!!(recognition || speech || closeLive));
+    get('#provider span').textContent=closeLive ? 'Gemini Live' : online.checked ? 'Spici AI' : 'Local commands';
+    get('#mic-state').textContent=closeLive ? liveState : recognition ? 'Mic on' : 'Mic off';
+    get('#controller').textContent=paused ? 'Paused · Resume ›' : windowsKey ? 'Windows controller ready ›' : 'Browser controls ready ›';
+    get('#controller').onclick=()=>paused ? get('#pause').click() : show('tasks');
+    get('#live-help').hidden=!get('#live-panel').hidden;
+    get('#live-help').textContent=online.checked ? 'Live voice is unavailable here. Check HTTPS, sign-in and model access.' : 'Enable online chat in Connections to check availability over HTTPS.';
     get('#mute').textContent = muted ? 'Unmute' : 'Mute';
     get('#mute').disabled = !synth && !closeLive;
     get('#pause').textContent = paused ? 'Resume' : 'Pause';
@@ -419,9 +603,17 @@ import {screenPreview} from './screen.mjs';
     get('#activity').textContent = liveState || (paused ? 'Paused' : recognition ? 'Listening' : speech ? 'Speaking' : 'Ready');
     get('#bubble').classList.toggle('active',!!(recognition || speech || closeLive));
     get('#reading').hidden = mode.value !== 'background';
-    mic.disabled = !Recognition || paused;
-    mic.textContent = recognition ? 'Stop listening' : 'Dictate';
-    mic.setAttribute('aria-pressed',String(!!recognition));
+    for (const button of [mic,get('#bar-mic'),get('#voice-dictate')]) {
+      button.disabled = !Recognition || paused;
+      button.title = recognition ? 'Stop listening' : Recognition ? 'Dictate' : 'Dictation unavailable in this browser';
+      button.setAttribute('aria-label',button.title);
+      button.setAttribute('aria-pressed',String(!!recognition));
+    }
+    get('#voice-dictate').textContent=mic.title;
+    for (const button of [get('#wake'),get('#wake-voice')]) {
+      button.disabled=!Recognition || paused;
+      button.textContent=!Recognition ? 'Hands-free unavailable' : wakeMode ? 'Stop listening for “Hey Fly High”' : 'Enable “Hey Fly High”';
+    }
     draftMic.disabled = !Recognition || paused;
     draftMic.textContent = recognition && dictatingDraft ? 'Stop listening' : 'Dictate draft';
     draftMic.setAttribute('aria-pressed',String(!!recognition && dictatingDraft));
@@ -430,11 +622,13 @@ import {screenPreview} from './screen.mjs';
   }
   function stopMic() {
     const active = recognition;
+    wakeMode=false;
     recognition = null;
     active?.abort();
     render();
   }
   function interrupt() {
+    cancelDesktop();
     if (backgroundTask) finishTask(backgroundTask,'Cancelled');
     resetAssistance();
     endLive();
@@ -444,7 +638,7 @@ import {screenPreview} from './screen.mjs';
     request = null;
     silence();
     stopMic();
-    get('.highlight')?.classList.remove('highlight');
+    clearHighlight();
     report('');
   }
   function clear() {
@@ -457,13 +651,15 @@ import {screenPreview} from './screen.mjs';
     historyTurns = [];
     eraseDraft();
     composer.open = false;
-    input.value = '';
+    input.value = askBar.value = get('#note-text').value = get('#search').value = '';
+    get('#notes').open = get('#videos').open = false;
     log.replaceChildren();
     get('#actions').replaceChildren();
     get('#history').hidden = true;
     get('#history').open = false;
   }
   function stop() {
+    disconnect(true);
     disableNotices();
     planner=null;
     checkPlan.hidden=true;
@@ -475,8 +671,8 @@ import {screenPreview} from './screen.mjs';
     paused = online.checked = false;
     muted = true;
     mode.value = 'dry';
-    lastEscape = -Infinity;
     clear();
+    show('home');
     document.title = pageTitle;
     get('#preview').hidden = true;
     get('#welcome').hidden = false;
@@ -503,9 +699,7 @@ import {screenPreview} from './screen.mjs';
   });
   function escapeStop(event) {
     if (event.key !== 'Escape' || event.repeat || get('#preview').hidden) return;
-    const now=performance.now();
-    if (now - lastEscape < 600) stop();
-    else lastEscape = now;
+    stop();
   }
   document.addEventListener('keydown',escapeStop);
   online.onchange = async () => {
@@ -517,12 +711,13 @@ import {screenPreview} from './screen.mjs';
     checkLive?.abort();
     get('#live-panel').hidden = true;
     get('#assist').hidden = get('#translate').hidden = true;
-    if (!online.checked || location.protocol !== 'https:') return;
+    render();
+    if (!online.checked || !window.isSecureContext) return;
     const {signal} = checkLive = new AbortController();
-    connectPlanner(signal).then(check=>{
+    if (location.protocol==='https:') connectPlanner(signal).then(check=>{
       if (!signal.aborted) { planner=check; checkPlan.hidden=false; }
     }).catch(()=>{});
-    fetch('/api/fly-high/assist',{signal,cache:'no-store'}).then(async res=>{
+    if (location.protocol==='https:') fetch('/api/fly-high/assist',{signal,cache:'no-store'}).then(async res=>{
       if (res.ok && (await res.json()).available === true && !signal.aborted) {
         get('#assist').hidden = get('#translate').hidden = false;
       }
@@ -531,6 +726,7 @@ import {screenPreview} from './screen.mjs';
     try {
       const res = await fetch('/api/fly-high/live-ready',{signal,cache:'no-store'});
       if (res.ok && (await res.json()).live === true && !signal.aborted) get('#live-panel').hidden = false;
+      render();
     } catch { /* Text and dictation remain available. */ }
   };
   mode.onchange = ()=>{disableNotices(); interrupt();};
@@ -548,18 +744,33 @@ import {screenPreview} from './screen.mjs';
     render();
     report(paused ? 'Paused. Active work cancelled.' : 'Ready');
   };
-  mic.onclick = () => dictate(false);
+  mic.onclick = get('#bar-mic').onclick = get('#voice-dictate').onclick = () => dictate(false);
+  get('#wake').onclick = get('#wake-voice').onclick = () => {
+    if (recognition) return stopMic();
+    if (confirm('Listen for “Hey Fly High” in this tab? Your browser may send audio to its speech service.')) dictate(false,true);
+  };
   draftMic.onclick = () => dictate(true);
-  function dictate(toDraft) {
+  function dictate(toDraft,wake=false) {
     if (recognition) return stopMic();
     interrupt();
     dictatingDraft = toDraft;
     try {
       const rec = recognition = new Recognition();
       rec.lang = locale();
+      wakeMode=rec.continuous=wake;
+      let heardWake=false;
       rec.onresult = event => {
         if (rec !== recognition) return;
-        const text = event.results[0][0].transcript.trim().slice(0,800);
+        let text = event.results[event.resultIndex || 0][0].transcript.trim().slice(0,800);
+        if (wake) {
+          if (intent(text)==='stop') return stop();
+          const phrase=/^hey[ ,]+fly\s*high\b[ ,.!?]*/i;
+          if (!heardWake && !phrase.test(text)) return;
+          heardWake=true;
+          text=text.replace(phrase,'').trim();
+          if (!text) return report('Listening for a task…');
+          stopMic();
+        }
         const action = intent(text);
         if (action==='stop') return stop();
         if (toDraft) {
@@ -568,14 +779,16 @@ import {screenPreview} from './screen.mjs';
           draft.value = combined;
           report('Review the draft. Nothing has been shared with WhatsApp.');
         }
-        else if (['mute','pause','resume','language','mode','te','hi','en','guide','dry','compose'].includes(action)) run(text);
-        else { input.value = text; report('Review the transcript, then press Run.'); }
+        else if (desktopEnabled() && desktopCommand(text)) { stopMic(); run(text); }
+        else if (['mute','pause','resume','language','mode','te','hi','en','guide','dry','compose'].includes(action) ||
+          /^(take a note|show controls|find a video|home)[.!?]*$/i.test(text)) run(text);
+        else { show('home'); input.value = text; input.focus(); report('Review the transcript, then press Enter.'); }
       };
-      rec.onend = () => { if (rec === recognition) { recognition = null; render(); } };
+      rec.onend = () => { if (rec === recognition) { recognition = null; wakeMode=false; render(); } };
       rec.onerror = () => { if (rec === recognition) report('Dictation unavailable. Try typing.'); };
       rec.start();
       render();
-    } catch { recognition = null; render(); report('Dictation unavailable.'); }
+    } catch { recognition = null; wakeMode=false; render(); report('Dictation unavailable.'); }
   }
   const targets = new Map([['theme','#theme'],['screen','#screen'],['whatsapp','#whatsapp']]);
   function offerSteps(steps) {
@@ -706,17 +919,37 @@ import {screenPreview} from './screen.mjs';
     if (queue.length) next.textContent = 'Next · '+get(targets.get(queue[0])).textContent;
     append('Requested · '+target.textContent);
     record(id+' · approved');
+    if (id==='screen') show('tasks');
     target.click();
   };
-  function guideNext() {
+  function clearHighlight() {
     get('.highlight')?.classList.remove('highlight');
+    get('.guide-wing')?.remove();
+  }
+  function guideNext() {
+    clearHighlight();
     const id = queue.shift();
     const target = get(targets.get(id));
     next.hidden = !queue.length;
     if (queue.length) next.textContent = 'Guide next · '+get(targets.get(queue[0])).textContent;
     if (target.disabled) return report('Control unavailable in this browser.');
+    show(target.closest('[data-view]').dataset.view);
     target.classList.add('highlight');
     target.focus();
+    const wing=get('#back svg').cloneNode(true);
+    wing.classList.add('guide-wing');
+    wing.setAttribute('aria-hidden','true');
+    target.append(wing);
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const origin=(dock.hidden ? get('#provider') : bubble).getBoundingClientRect();
+      const end=wing.getBoundingClientRect();
+      const dx=origin.left-end.left, dy=origin.top-end.top;
+      wing.animate([
+        {transform:'translate('+dx+'px,'+dy+'px) rotate(-30deg)',opacity:0},
+        {transform:'translate('+(dx*.32)+'px,'+(dy*.55)+'px) rotate(20deg)',opacity:1},
+        {transform:'none'}
+      ],{duration:490,easing:'ease-out'});
+    }
     record(id+' · highlighted');
     report('Select the highlighted control · '+target.textContent);
   }
@@ -725,7 +958,7 @@ import {screenPreview} from './screen.mjs';
     const target = get(targets.get(steps[0]));
     if (target.disabled) return report('Unavailable in this browser.');
     const label = steps.map(step=>get(targets.get(step)).textContent).join(' → ');
-    if (mode.value === 'dry') return append('Preview · '+label);
+    if (mode.value === 'dry') { show('home'); return append('Preview · '+label); }
     queue = steps;
     if (mode.value === 'guide') return guideNext();
     return next.click();
@@ -743,23 +976,51 @@ import {screenPreview} from './screen.mjs';
       return;
     }
     if (paused) return report('Resume first.');
+    if (planningPrefix.test(text) && desktopEnabled()) {
+      if (closeLive?.planDesktop?.(text)) return report('Planning with Gemini Live…');
+      input.value=text;
+      show('voice');
+      return report('Start Live voice with desktop steps enabled, then submit the request again.');
+    }
+    if (desktopCommand(text) && desktopEnabled()) return executeDesktop(text);
+    if (desktopCommand(text) && intent(text)!=='whatsapp') {
+      show('connections');
+      input.value=text;
+      return report('Connect Windows and enable desktop steps in Drive. The task was not sent.');
+    }
     interrupt();
+    switch (text.trim().toLowerCase().replace(/[.!?]+$/,'')) {
+      case 'take a note': return get('#note').click();
+      case 'find a video': return get('#video').click();
+      case 'show controls': return show('tasks');
+      case 'home': return show('home');
+    }
     if (action==='compose') {
+      show('tasks');
       composer.open = true;
       (phone.value ? draft : phone).focus();
       return report('Choose a recipient and review your draft before sharing.');
     }
-    if (action === 'language' || action === 'mode') return (action === 'mode' ? mode : lang).focus();
+    if (action === 'language' || action === 'mode') {
+      show(action==='mode' ? 'tasks' : 'voice');
+      return (action === 'mode' ? mode : lang).focus();
+    }
     if (['en','te','hi'].includes(action)) { lang.value = action; return; }
-    if (['dry','guide','drive','background'].includes(action)) { disableNotices(); mode.value = action; render(); return; }
+    if (['dry','guide','drive','background'].includes(action)) { disableNotices(); mode.value = action; render(); show('tasks'); return; }
     const steps = plan(text);
     if (steps.length) return present(steps);
-    if (!online.checked) return report('Unknown local command. Enable online chat to ask Spici AI.');
+    if (!online.checked) {
+      show('home');
+      input.value=text;
+      input.select();
+      return report('Unknown command. Try “show controls” or enable online chat in Connections.');
+    }
     const background = mode.value === 'background';
     if (background && !confirm('Send this question and recent online context to Spici AI and continue while this tab is hidden?\n\n'+text)) {
       input.value = text;
       return report('Question not sent.');
     }
+    show(background ? 'tasks' : 'home');
     const current = request = new AbortController();
     if (background) {
       stopScreen();
@@ -803,10 +1064,11 @@ import {screenPreview} from './screen.mjs';
       else if (row.isConnected && !timedOut) row.textContent = 'Cancelled';
     }
   }
-  get('form').onsubmit = event => {
+  form.onsubmit = event => {
     event.preventDefault();
     const text = input.value.trim();
     input.value = '';
     if (text) run(text);
   };
+  render();
 })();

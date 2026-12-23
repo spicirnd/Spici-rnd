@@ -1,7 +1,7 @@
 const models = new Set(['models/gemini-4-live','models/gemini-3.8-live']);
 export function validateSession(session) {
   if (!models.has(session?.model) || typeof session.token !== 'string' ||
-      !/^authTokens\/[^\s]{1,8192}$/.test(session.token)) throw Error();
+      !/^(?:authTokens|auth_tokens)\/[^\s]{1,8192}$/.test(session.token)) throw Error();
   return session;
 }
 
@@ -10,20 +10,21 @@ export function turnLanguage(tag, fallback) {
   return tag.slice(0,2).toLowerCase();
 }
 
-export function startLive({language,hasHistory,answer,status,ended,command,caption=()=>{}}) {
+export function startLive({language,hasHistory,answer,status,ended,command,caption=()=>{},desktopDrive=false}) {
   const lifecycle = new AbortController();
   const {signal} = lifecycle;
   const playing = new Set();
   let socket, ctx, stream, processor, turn, ready = false, cursor = 0;
   const timer = setTimeout(fail,20000);
   // heard: words checked for stop/pause/mute. It restarts while a reply is pending or starting.
-  let transcript = '', heard = '', activeCall, deadline;
+  let transcript = '', heard = '', activeCall, deadline, typedTask='';
   function clearCaption() {
     transcript = heard = '';
     caption('');
   }
   function flush() {
     clearTimeout(deadline);
+    typedTask='';
     activeCall = null;
     clearCaption();
     turn?.abort();
@@ -79,10 +80,14 @@ export function startLive({language,hasHistory,answer,status,ended,command,capti
     const current = turn = new AbortController();
     activeCall = call.id;
     heard = '';
-    deadline = setTimeout(fail,30000);
+    clearTimeout(deadline);
+    deadline = setTimeout(fail,desktopDrive ? 55000 : 30000);
     status('Thinking');
     try {
-      const reply = await answer(text,current.signal,turnLanguage(call.args.language,language));
+      const original=typedTask || transcript.trim();
+      typedTask='';
+      const reply = await answer(text,current.signal,turnLanguage(call.args.language,language),original,
+        desktopDrive ? call.args.desktopSteps : undefined);
       if (current.signal.aborted) return;
       clearCaption();
       send({toolResponse:{functionResponses:[{id:call.id,name:call.name,response:{reply}}]}});
@@ -142,7 +147,7 @@ export function startLive({language,hasHistory,answer,status,ended,command,capti
     if (signal.aborted) { stream.getTracks().forEach(track=>track.stop()); return; }
     stream.getAudioTracks()[0].onended = fail;
     const res = await fetch('/api/ai/live-token',{method:'POST',signal,cache:'no-store',
-      headers:{'Content-Type':'application/json'},body:JSON.stringify({language,hasExistingMessages:hasHistory})});
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({language,hasExistingMessages:hasHistory,flyHighDrive:desktopDrive})});
     if (!res.ok) throw Error();
     const {token,model} = validateSession(await res.json());
     if (signal.aborted) return;
@@ -159,5 +164,13 @@ export function startLive({language,hasHistory,answer,status,ended,command,capti
     };
   }
   connect().catch(fail);
+  close.planDesktop=text=>{
+    if (!desktopDrive || !ready || turn || typedTask || signal.aborted || socket?.readyState!==1 || !text || text.length>800) return false;
+    typedTask=text;
+    deadline=setTimeout(fail,20000);
+    send({realtimeInput:{text}});
+    status('Planning');
+    return true;
+  };
   return close;
 }

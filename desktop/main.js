@@ -1,0 +1,300 @@
+const { app, BrowserWindow, ipcMain, shell, systemPreferences, session } = require('electron');
+const fs = require('fs');
+const path = require('path');
+
+const UPDATE_INTERVAL_MS = 4 * 60 * 60 * 1000;
+const PROTOCOL_SCHEME = 'spicirnd';
+
+let mainWindow = null;
+let updateTimer = null;
+let autoUpdater = null;
+
+function loadAppUrl() {
+  const envUrl = String(process.env.SPICI_APP_URL || '').trim();
+  if (envUrl) return envUrl;
+  try {
+    const cfgPath = path.join(__dirname, 'config.json');
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    if (cfg && typeof cfg.appUrl === 'string' && cfg.appUrl.trim()) {
+      return cfg.appUrl.trim();
+    }
+  } catch {
+    /* fallback below */
+  }
+  return 'https://spicirnd.up.railway.app';
+}
+
+const APP_URL = loadAppUrl();
+let APP_ORIGIN = '';
+try {
+  APP_ORIGIN = new URL(APP_URL).origin;
+} catch {
+  APP_ORIGIN = 'https://spicirnd.up.railway.app';
+}
+
+function getPrefsPath() {
+  return path.join(app.getPath('userData'), 'prefs.json');
+}
+
+function readPrefs() {
+  try {
+    return JSON.parse(fs.readFileSync(getPrefsPath(), 'utf8')) || {};
+  } catch {
+    return {};
+  }
+}
+
+function writePrefs(nextPrefs) {
+  try {
+    fs.mkdirSync(app.getPath('userData'), { recursive: true });
+    fs.writeFileSync(getPrefsPath(), JSON.stringify(nextPrefs, null, 2), 'utf8');
+  } catch {
+    /* ignore write error */
+  }
+}
+
+function isTrustedOrigin(rawUrl) {
+  if (!rawUrl) return false;
+  try {
+    return new URL(rawUrl).origin === APP_ORIGIN;
+  } catch {
+    return false;
+  }
+}
+
+function emitUpdateEvent(payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('spici:update-event', payload);
+  }
+}
+
+function handleDeepLink(rawLink) {
+  if (!rawLink || !String(rawLink).startsWith(`${PROTOCOL_SCHEME}://`)) return;
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.focus();
+  mainWindow.webContents.send('spici:deep-link', String(rawLink));
+  try {
+    const parsed = new URL(rawLink);
+    const routePath = `/${parsed.hostname}${parsed.pathname}${parsed.search}`.replace(/\/+/g, '/');
+    if (routePath.startsWith('/') && !routePath.startsWith('//')) {
+      mainWindow.loadURL(`${APP_ORIGIN}${routePath}`);
+    }
+  } catch {
+    /* ignore malformed deep link */
+  }
+}
+
+function setupPermissions() {
+  const defaultSession = session.defaultSession;
+  defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin) => {
+    const origin = requestingOrigin || (webContents && webContents.getURL()) || '';
+    if (!isTrustedOrigin(origin)) return false;
+    return permission === 'media' || permission === 'notifications';
+  });
+  defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+    const url = (webContents && webContents.getURL()) || '';
+    if (isTrustedOrigin(url) && (permission === 'media' || permission === 'notifications')) {
+      return callback(true);
+    }
+    return callback(false);
+  });
+}
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1280,
+    height: 820,
+    minWidth: 960,
+    minHeight: 640,
+    title: 'Spici R&D',
+    backgroundColor: '#0f172a',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: true
+    }
+  });
+
+  const ua = `${mainWindow.webContents.getUserAgent()} SpiciRnDDesktop/${app.getVersion()}`;
+  mainWindow.webContents.setUserAgent(ua);
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (isTrustedOrigin(url)) {
+      return { action: 'allow' };
+    }
+    if (/^https?:\/\//i.test(url)) {
+      shell.openExternal(url).catch(() => {});
+    }
+    return { action: 'deny' };
+  });
+
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (url.startsWith('file://')) return;
+    if (!isTrustedOrigin(url) && /^https?:\/\//i.test(url)) {
+      event.preventDefault();
+      shell.openExternal(url).catch(() => {});
+    }
+  });
+
+  mainWindow.webContents.on('did-fail-load', (event, errorCode, _desc, validatedURL, isMainFrame) => {
+    if (!isMainFrame || errorCode === -3) return;
+    if (validatedURL && validatedURL.startsWith('file://')) return;
+    mainWindow.loadFile(path.join(__dirname, 'offline.html'), {
+      query: { url: APP_URL }
+    }).catch(() => {});
+  });
+
+  mainWindow.loadURL(APP_URL).catch(() => {
+    mainWindow.loadFile(path.join(__dirname, 'offline.html'), {
+      query: { url: APP_URL }
+    }).catch(() => {});
+  });
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+}
+
+function registerIpc() {
+  ipcMain.handle('spici:get-version', () => app.getVersion());
+
+  ipcMain.handle('spici:get-pref', (_event, key) => {
+    if (typeof key !== 'string' || !key) return null;
+    const prefs = readPrefs();
+    return Object.prototype.hasOwnProperty.call(prefs, key) ? prefs[key] : null;
+  });
+
+  ipcMain.handle('spici:set-pref', (_event, key, value) => {
+    if (typeof key !== 'string' || !key) return false;
+    const prefs = readPrefs();
+    prefs[key] = value;
+    writePrefs(prefs);
+    return true;
+  });
+
+  ipcMain.handle('spici:check-accessibility', () => {
+    if (process.platform === 'darwin') {
+      return {
+        supported: true,
+        granted: systemPreferences.isTrustedAccessibilityClient(false)
+      };
+    }
+    return { supported: process.platform === 'win32', granted: false };
+  });
+
+  ipcMain.handle('spici:open-accessibility', async () => {
+    if (process.platform === 'darwin') {
+      const granted = systemPreferences.isTrustedAccessibilityClient(true);
+      await shell.openExternal(
+        'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'
+      );
+      return { supported: true, granted };
+    }
+    if (process.platform === 'win32') {
+      await shell.openExternal('ms-settings:easeofaccess');
+      return { supported: true, granted: false };
+    }
+    return { supported: false, granted: false };
+  });
+
+  ipcMain.handle('spici:check-for-updates', async () => {
+    if (!autoUpdater || !app.isPackaged) return { checked: false };
+    try {
+      await autoUpdater.checkForUpdates();
+      return { checked: true };
+    } catch (err) {
+      return { checked: false, error: err && err.message ? err.message : 'Update check failed' };
+    }
+  });
+
+  ipcMain.handle('spici:install-update', () => {
+    if (autoUpdater && app.isPackaged) {
+      autoUpdater.quitAndInstall();
+      return true;
+    }
+    return false;
+  });
+
+  ipcMain.handle('spici:retry-load', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.loadURL(APP_URL).catch(() => {});
+    }
+  });
+}
+
+function setupAutoUpdater() {
+  if (!app.isPackaged) return;
+  try {
+    ({ autoUpdater } = require('electron-updater'));
+  } catch {
+    return;
+  }
+
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+
+  autoUpdater.on('checking-for-update', () => emitUpdateEvent({ type: 'checking' }));
+  autoUpdater.on('update-available', (info) =>
+    emitUpdateEvent({ type: 'available', version: info && info.version })
+  );
+  autoUpdater.on('download-progress', (progress) =>
+    emitUpdateEvent({ type: 'progress', percent: Math.round((progress && progress.percent) || 0) })
+  );
+  autoUpdater.on('update-downloaded', (info) =>
+    emitUpdateEvent({ type: 'downloaded', version: info && info.version })
+  );
+  autoUpdater.on('error', (err) =>
+    emitUpdateEvent({ type: 'error', message: err && err.message ? err.message : 'Update error' })
+  );
+
+  const runCheck = () => autoUpdater.checkForUpdates().catch(() => {});
+  setTimeout(runCheck, 8000);
+  updateTimer = setInterval(runCheck, UPDATE_INTERVAL_MS);
+}
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  if (process.defaultApp && process.argv.length >= 2) {
+    app.setAsDefaultProtocolClient(PROTOCOL_SCHEME, process.execPath, [path.resolve(process.argv[1])]);
+  } else {
+    app.setAsDefaultProtocolClient(PROTOCOL_SCHEME);
+  }
+
+  app.on('second-instance', (_event, argv) => {
+    const deepLink = argv.find((arg) => String(arg).startsWith(`${PROTOCOL_SCHEME}://`));
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+    if (deepLink) handleDeepLink(deepLink);
+  });
+
+  app.on('open-url', (event, url) => {
+    event.preventDefault();
+    handleDeepLink(url);
+  });
+
+  app.whenReady().then(() => {
+    setupPermissions();
+    registerIpc();
+    createWindow();
+    setupAutoUpdater();
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  });
+
+  app.on('before-quit', () => {
+    if (updateTimer) clearInterval(updateTimer);
+  });
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+  });
+}

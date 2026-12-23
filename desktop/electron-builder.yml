@@ -1,0 +1,50 @@
+appId: com.spicirnd.app
+productName: SpiciRnD
+copyright: Copyright © 2026 Spici R&D
+directories:
+  output: ../dist-installers
+files:
+  - main.js
+  - preload.js
+  - offline.html
+  - config.json
+  - package.json
+extraMetadata:
+  main: main.js
+protocols:
+  - name: Spici R&D
+    schemes:
+      - spicirnd
+publish:
+  - provider: github
+    owner: spicirnd
+    repo: Spici-rnd
+mac:
+  category: public.app-category.social-networking
+  icon: ../public/spici-icon-512.png
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: entitlements.mac.plist
+  entitlementsInherit: entitlements.mac.plist
+  extendInfo:
+    NSMicrophoneUsageDescription: Spici R&D uses your microphone for @spici Voice Mode.
+  target:
+    - target: dmg
+      arch:
+        - universal
+dmg:
+  title: Spici R&D
+  artifactName: SpiciRnD-macOS.dmg
+win:
+  icon: ../public/spici-icon-512.png
+  target:
+    - target: msi
+      arch:
+        - x64
+msi:
+  oneClick: false
+  perMachine: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  runAfterFinish: true
+  artifactName: SpiciRnD-Setup.msi

@@ -50,10 +50,27 @@ try {
             foreach ($word in $words) {
                 if ($recognizer.EmulateRecognize($word).Text -ne $word) {throw 'Recognition mismatch'}
             }
+            if ($culture.TwoLetterISOLanguageName -eq 'en') {
+                $recognizer.UnloadAllGrammars()
+                $recognizer.LoadGrammar($type.GetMethod('WakeGrammar',$static).Invoke($null,@($culture)))
+                if ($recognizer.EmulateRecognize('hey fly high show controls').Text -ne 'hey fly high show controls') {throw 'Wake command missing'}
+                if ($recognizer.EmulateRecognize('show controls')) {throw 'Missing wake gate'}
+            }
             Write-Output "PASS offline speech emulation $($culture.Name)"
         } finally { $recognizer.Dispose() }
     }
     $null = $first.Handle
+    $run = $type.GetMethod('RunCommand',$flags)
+    $run.Invoke($first,@('drive'))
+    $run.Invoke($first,@('click'))
+    if ((Get-PanelValue $first 'status').Text -notmatch 'guide to a button') {throw 'Unguarded click'}
+    $run.Invoke($first,@('take a note'))
+    if (!(Get-PanelValue $first 'tabs')[3].Selected) {throw 'Note navigation'}
+    (Get-PanelValue $first 'quick').Text='private floating command'
+    (Get-PanelValue $first 'search').Text='private search'
+    $run.Invoke($first,@('stop'))
+    if ((Get-PanelValue $first 'quick').TextLength -or (Get-PanelValue $first 'search').TextLength -or !(Get-PanelValue $first 'tabs')[0].Selected) {throw 'Dashboard reset'}
+    'PASS Drive guard, note navigation and dashboard reset'
     $draft = Get-PanelValue $first 'draft'
     $read = Get-PanelValue $first 'read'
     $play = $type.GetMethod('ReadDraft',$flags)

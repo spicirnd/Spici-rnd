@@ -1,0 +1,19 @@
+{
+  "name": "spici-rnd-desktop",
+  "version": "1.0.0",
+  "description": "Spici R&D native desktop app (macOS & Windows)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:mac": "electron-builder --mac dmg --universal --config electron-builder.yml --config.directories.output=../dist-installers/macos",
+    "build:win": "electron-builder --win msi --x64 --config electron-builder.yml --config.directories.output=../dist-installers/windows",
+    "build:all": "npm run build:mac && npm run build:win"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  }
+}

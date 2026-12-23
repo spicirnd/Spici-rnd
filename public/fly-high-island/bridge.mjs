@@ -1,7 +1,7 @@
 // Opt-in loopback bridge client for the standalone Windows companion (127.0.0.1:47831).
 // Never scans ports, never connects automatically, and never sends secrets off-device.
 export const BRIDGE_URL = 'http://127.0.0.1:47831';
-const ALLOWED_ACTIONS = new Set(['ping', 'status', 'stop', 'pause', 'resume', 'guide_point', 'open_app']);
+const ALLOWED_ACTIONS = new Set(['ping', 'status', 'stop', 'pause', 'resume', 'guide_point', 'open_app', 'desktop_task', 'cancel_task']);
 const ALLOWED_APPS = new Set(['whatsapp', 'notepad']);
 
 export function validBridgeToken(token) {
@@ -14,13 +14,18 @@ export async function sendBridgeAction(token, action, params = {}, options = {})
     throw new Error('Invalid bridge request');
   }
   const body = { action };
+  if (action === 'desktop_task') {
+    if (typeof params.text !== 'string' || !params.text.trim() || params.text.length>800) throw Error('Invalid task');
+    body.text=params.text;
+  }
   if (action === 'open_app') {
     if (!ALLOWED_APPS.has(params.app)) throw new Error('App not allowlisted');
     body.app = params.app;
   }
   const fetchImpl = options.fetchImpl || globalThis.fetch;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), options.timeoutMs || 2500);
+  if (options.signal?.aborted) throw new Error('Cancelled');
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs || (action==='desktop_task' ? 55000 : 2500));
   if (options.signal) options.signal.addEventListener('abort', () => controller.abort(), { once: true });
   try {
     const res = await fetchImpl(`${BRIDGE_URL}/v1/action`, {

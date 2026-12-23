@@ -1,5 +1,7 @@
 # Fly High browser preview
 
+In the Spici AI menu, choose **Spici Fly High** for the dashboard or **Floating controls** for the compact overlay. Home accepts text immediately. Ctrl + Space toggles the command bar. Tasks contains the mode selector, session note, video search, screen preview and WhatsApp draft. Activity exports action labels only. Esc stops and clears the browser session. The opt-in “Hey Fly High” listener uses browser speech recognition for one task and ends when the tab is hidden.
+
 Run `node --test tests/fly-high/core.test.mjs tests/fly-high/live.test.mjs tests/fly-high/platform.test.mjs tests/fly-high/assist.test.mjs` from the repository root. Serve the existing public directory through Spici and open /fly-high/index.html over localhost or HTTPS. Test from the signed-in AI header before launch. No new dependencies or secrets.
 
 ## Capability boundaries
@@ -18,7 +20,11 @@ Validate native adapters and emergency stop on each target before producing a Wi
 
 ## Windows prototype
 
-Run .\native\fly-high\windows\build.ps1 from PowerShell on Windows with .NET Framework 4.x and System.Speech. The script prints the executable path. Launch manually for device testing. The standalone panel has no connection to the web session. Read aloud uses an installed Windows voice matching the selected playback language. Starting playback disables microphone capture. Mute audio preserves the draft. Stop clears it. Drafts above 800 characters must be shortened before playback. Select an installed English, Telugu or Hindi recognizer for local Guide, Mute and Stop commands. Guide requests one UI Automation control type and bounds after a three-second countdown. It skips password, disabled, offscreen and same-process controls. For 12 seconds, a supported control offers a single focus or downward scroll request. Each button rechecks accessibility state and bounds. Stop invalidates pending results but cannot recall a call already accepted by Windows. Double Esc requires panel focus. The optional Ctrl+Alt+Shift+F10 shortcut can stop the panel from another window. Each Guide selection allows one request, with an independent 12-second deadline. Test microphone denial, multiple DPI settings and accessible controls before distribution.
+Run `.\native\fly-high\windows\build.ps1` in Windows PowerShell with .NET Framework 4.x and System.Speech. Launch the executable it prints. Ctrl + Space toggles the draggable bar while Fly High is running. If the shortcut is taken, use it inside the app. The optional localhost bridge does not share the web session. Double Esc in either window stops the session. Settings offers Ctrl + Alt + Shift + F10 for emergency Stop from another app.
+
+Use an installed English, Telugu or Hindi recognizer for Guide, Mute and Stop. English also supports “Hey Fly High” and the commands listed under Voice. Read aloud uses an installed voice and disables microphone capture. Mute preserves the note. Playback accepts up to 800 characters. Stop clears the note, command fields and activity.
+
+In Tasks choose a mode and then Guide pointer. Move to another app within three seconds. Guide skips password, disabled, offscreen and same-process controls. Drive offers one focus, downward scroll or confirmed button click for 12 seconds. It rechecks eligibility and bounds. Click also verifies the original point and Windows Invoke support. Stop invalidates pending results but cannot undo a call already accepted by Windows. Test microphone denial, DPI changes and accessible controls before distribution.
 
 ## Read-only planning endpoint
 
@@ -148,7 +154,7 @@ Run `node tests/fly-high/draft-browser.mjs` with Edge installed on Windows. The 
 
 When Live is enabled, Follow language uses the current voice tool’s English, Telugu or Hindi language hint. The selected language is the fallback. Turn off Follow language to keep the selection fixed. Live microphone captions are temporary and clear on interruption, completion or Stop. A 30-second limit cancels a stalled answer.
 
-On browsers with [Document Picture-in-Picture](https://developer.chrome.com/docs/web-platform/document-picture-in-picture), start Live and choose Float live voice controls. The panel shows microphone state and offers Mute, Pause and Stop. Closing or hiding the panel ends Live. No new session starts automatically. Normal browser permission and lifecycle restrictions apply. Double Escape works when either Fly High window has focus.
+On browsers with [Document Picture-in-Picture](https://developer.chrome.com/docs/web-platform/document-picture-in-picture), start Live and choose Float live voice controls. The panel shows microphone state and offers Mute, Pause and Stop. Closing or hiding the panel ends Live. No new session starts automatically. Normal browser permission and lifecycle restrictions apply. Escape stops the session when either browser window has focus.
 
 The synthetic checks cover PCM frame size, multilingual turn hints, interruption, late answers, split commands and panel revocation. The Edge fixture uses a simulated window and voice service. Real provider playback, OS window visibility, browser suspension and microphone indicators still require device validation.
 

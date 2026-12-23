@@ -69,11 +69,13 @@ if (process.env.FLY_HIGH_MCP_ORIGIN) {
   router.all('/fly-high/mcp', planner.guard, requireAuth, planner.handle);
 }
 
-if (process.env.FLY_HIGH_LIVE === '1') {
+if (process.env.FLY_HIGH_LIVE !== '0') {
   router.get('/fly-high/live-ready', requireAuth, (req, res) => {
     res.set('Cache-Control', 'no-store');
-    if (!req.secure) return res.sendStatus(403);
-    res.json({ live: true });
+    const local = ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress) &&
+      ['localhost','127.0.0.1','[::1]'].includes(req.hostname);
+    if (!req.secure && !local) return res.sendStatus(403);
+    res.json({ live: Boolean(String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim()) });
   });
 }
 
@@ -672,12 +674,21 @@ router.post('/ai/live-token', async (req, res) => {
     const expireTime = new Date(nowMs + 30 * 60 * 1000).toISOString();
     const newSessionExpireTime = new Date(nowMs + 2 * 60 * 1000).toISOString();
     const preferredVoice = locales.names[locales.normalize(req.body?.language)];
+    const desktopDrive = req.body?.flyHighDrive === true;
+    const desktopSteps = desktopDrive ? {
+      desktopSteps: {
+        type: 'ARRAY', description: 'Ordered, complete plan only for an explicit Desktop request. Omit for normal conversation or unsupported tasks.',
+        items: { type: 'STRING', enum: ['open notepad','open calculator','switch to notepad','switch to calculator',
+          'maximize window','minimize window','restore window','snap left','snap right','scroll up','scroll down'] }
+      }
+    } : {};
     const systemText = [
       preferredVoice ? 'Use ' + preferredVoice + ' for spoken replies unless the user changes language. Follow the language of each tool result.' : 'Mirror any spoken language and code switching. Follow the language of each tool result.',
       'You are Spici AI, a warm, sharp podcast-style voice friend for Spirituality, Science, and everyday conversation.',
       noDoubleGreeting,
       'MANDATORY RELAY RULE: NEVER answer any user question independently from your own memory.',
       'Detect the spoken language independently on EVERY turn, including when the user switches languages. Immediately call `spici_langgraph_query` with the original native-script question and its BCP-47 language tag. Preserve code-switching and explicit requests to reply in another language.',
+      desktopDrive ? 'For a request beginning with Desktop, డెస్క్‌టాప్ or डेस्कटॉप, copy the utterance verbatim including the prefix into query. Also supply desktopSteps for up to eight supported app, layout or scroll actions. Only the opened, switched or already selected window can be controlled. Never invent missing actions or return a partial plan. Never assume success. Relay the actual tool result.' : '',
       'Once `spici_langgraph_query` returns the synthesized answer, speak ONLY that synthesized answer naturally—preserving its language and code-switching in 2-4 crisp conversational sentences (~35-70 words) with zero markdown or headings.',
       'Never reveal third-party APIs, providers, or model names; always identify only as Spici AI.'
     ].join(' ');
@@ -716,6 +727,7 @@ router.post('/ai/live-token', async (req, res) => {
                       parameters: {
                         type: 'OBJECT',
                         properties: {
+                          ...desktopSteps,
                           query: {
                             type: 'STRING',
                             description: 'The user question or utterance in its original language'

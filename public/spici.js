@@ -7794,7 +7794,8 @@
                     <span class="text-sm sm:text-base font-extrabold tracking-tight text-slate-900">Spici <span class="text-sky-600">AI</span> ▾</span>
                   </button>
                   <div popover id="fly-high-switch" class="pointer-events-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-xl" style="margin:0;padding:4px">
-                    <button type="button" id="shift-fly-high" class="flex items-center justify-center gap-1 whitespace-nowrap rounded-lg px-4 py-2 text-sm sm:text-base font-extrabold tracking-tight text-[var(--text)] hover:bg-sky-500/10 transition" onclick="window.spiciFlyHighOverlay && window.spiciFlyHighOverlay.open()">Spici <span class="text-sky-500">Fly High</span></button>
+                    <a href="/fly-high/index.html" aria-label="Shift to Spici Fly High" class="block whitespace-nowrap rounded-lg px-4 py-2 font-bold text-[var(--text)] hover:bg-sky-500/10">Fly High</a>
+                    <button type="button" id="shift-fly-high" class="block whitespace-nowrap rounded-lg px-4 py-2 text-sm text-[var(--text)] hover:bg-sky-500/10">Floating controls</button>
                   </div>
                   ${renderPlanBadgeHTML(state.entitlements || getCurrentUser(), 'agent')}
                 </div>
@@ -13661,6 +13662,7 @@
     saveState();
     if (pendingHash) {
       syncFromBackend({ initialHash: pendingHash });
+      if (window.SpiciAppOnboarding) window.SpiciAppOnboarding.showPostLoginPrompt();
       return;
     }
     pushNavHistory();
@@ -13669,6 +13671,7 @@
     const centerSec = document.getElementById('app-center-section');
     if (centerSec) centerSec.scrollTop = 0;
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (window.SpiciAppOnboarding) window.SpiciAppOnboarding.showPostLoginPrompt();
   }
 
   // Mobile X-style auto-hide navigation on scroll (Home, Search, Notifications, Messages)
