@@ -108,9 +108,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
+      - name: Accept Android SDK licenses
         if: matrix.platform == 'android'
-        uses: android-actions/setup-android@v3
+        shell: bash
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
 
       - name: Install mobile dependencies (Android)
         if: matrix.platform == 'android'
