@@ -6,6 +6,12 @@ using System.Speech.Recognition;
 using System.Speech.Synthesis;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Diagnostics;
 
 sealed class FlyPanel : Form {
     readonly Label status = new Label { AutoSize=true, MaximumSize=new Size(300,0), Text="Microphone off" };
@@ -38,6 +44,12 @@ sealed class FlyPanel : Form {
     const string ShortcutLabel = "Global Stop (Ctrl+Alt+Shift+F10)";
     readonly CheckBox shortcut = new CheckBox { Text=ShortcutLabel, AutoSize=true };
     bool registered;
+    readonly CheckBox bridgeToggle = new CheckBox { Text="Enable Local Bridge (127.0.0.1:47831)", AutoSize=true };
+    readonly TextBox bridgeTokenBox = new TextBox { AccessibleName="Bridge pairing token", ReadOnly=true, Width=240, Visible=false };
+    readonly Button copyTokenBtn = new Button { Text="Copy token", AutoSize=true, Visible=false };
+    TcpListener bridgeListener;
+    string bridgeToken = "";
+    const int BridgePort = 47831;
     [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr window,int id,uint modifiers,uint key);
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr window,int id);
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -122,6 +134,13 @@ sealed class FlyPanel : Form {
             shortcut.Checked=registered;
             shortcut.Text=registered ? ShortcutLabel : ShortcutLabel+" unavailable";
         };
+        bridgeToggle.CheckedChanged += delegate {
+            if(bridgeToggle.Checked) StartBridge();
+            else StopBridge();
+        };
+        copyTokenBtn.Click += delegate {
+            if(!String.IsNullOrEmpty(bridgeToken)) Clipboard.SetText(bridgeToken);
+        };
         language.DisplayMember="DisplayName";
         try {
             foreach(var recognizer in SpeechRecognitionEngine.InstalledRecognizers()) {
@@ -151,7 +170,9 @@ sealed class FlyPanel : Form {
         var controls=new FlowLayoutPanel { AutoSize=true, WrapContents=false };
         controls.Controls.AddRange(new Control[]{mode,pauseBtn});
         var historyLabel=new Label { Text="Recent actions (local, no drafts)", AutoSize=true };
-        box.Controls.AddRange(new Control[]{status,stop,controls,language,voice,pin,shortcut,guide,inspect,focus,scroll,caption,draft,playback,historyLabel,history});
+        var bridgeRow=new FlowLayoutPanel { AutoSize=true, WrapContents=false };
+        bridgeRow.Controls.AddRange(new Control[]{bridgeTokenBox,copyTokenBtn});
+        box.Controls.AddRange(new Control[]{status,stop,controls,language,voice,pin,shortcut,bridgeToggle,bridgeRow,guide,inspect,focus,scroll,caption,draft,playback,historyLabel,history});
         Controls.Add(box);
         KeyPreview=true;
         KeyDown += delegate(object sender,KeyEventArgs e) {
@@ -167,8 +188,155 @@ sealed class FlyPanel : Form {
     }
     protected override void OnHandleDestroyed(EventArgs e) {
         ReleaseShortcut();
+        StopBridge();
         shortcut.Checked=false;
         base.OnHandleDestroyed(e);
+    }
+    static bool AllowedOrigin(string origin) {
+        return origin=="http://localhost:8080" || origin=="http://127.0.0.1:8080";
+    }
+    static bool FixedTimeEquals(string a,string b) {
+        if(a==null || b==null || a.Length!=b.Length) return false;
+        int diff=0;
+        for(int i=0;i<a.Length;i++) diff |= a[i]^b[i];
+        return diff==0;
+    }
+    static bool AllowedBridgeAction(string action,string app) {
+        if(action=="ping" || action=="status" || action=="stop" || action=="pause" || action=="resume" || action=="guide_point") return true;
+        if(action=="open_app") return app=="whatsapp" || app=="notepad";
+        return false;
+    }
+    static string NewBridgeToken() {
+        var bytes=new byte[16];
+        using(var rng=new RNGCryptoServiceProvider()) rng.GetBytes(bytes);
+        var sb=new StringBuilder(32);
+        for(int i=0;i<bytes.Length;i++) sb.Append(bytes[i].ToString("x2"));
+        return sb.ToString();
+    }
+    void StartBridge() {
+        if(bridgeListener!=null) return;
+        try {
+            bridgeToken=NewBridgeToken();
+            var listener=new TcpListener(IPAddress.Loopback,BridgePort);
+            listener.Start();
+            bridgeListener=listener;
+            bridgeTokenBox.Text=bridgeToken;
+            bridgeTokenBox.Visible=copyTokenBtn.Visible=true;
+            Record("Bridge · started");
+            Task.Run(delegate { AcceptBridgeLoop(listener,bridgeToken); });
+        } catch(Exception) {
+            StopBridge();
+            status.Text="Local bridge unavailable on port "+BridgePort;
+        }
+    }
+    void StopBridge() {
+        var listener=bridgeListener;
+        bridgeListener=null;
+        bridgeToken="";
+        if(listener!=null) {
+            try { listener.Stop(); } catch(Exception) {}
+        }
+        if(bridgeTokenBox!=null) {
+            bridgeTokenBox.Text="";
+            bridgeTokenBox.Visible=copyTokenBtn.Visible=false;
+        }
+        if(bridgeToggle!=null && bridgeToggle.Checked) bridgeToggle.Checked=false;
+    }
+    void AcceptBridgeLoop(TcpListener listener,string token) {
+        while(bridgeListener==listener) {
+            TcpClient client=null;
+            try {
+                client=listener.AcceptTcpClient();
+                client.ReceiveTimeout=client.SendTimeout=2000;
+                HandleBridgeClient(client,listener,token);
+            } catch(Exception) {
+                if(bridgeListener!=listener) break;
+            } finally {
+                if(client!=null) { try { client.Close(); } catch(Exception) {} }
+            }
+        }
+    }
+    static void WriteHttp(NetworkStream stream,string statusLine,string origin,string json) {
+        var sb=new StringBuilder();
+        sb.Append("HTTP/1.1 ").Append(statusLine).Append("\r\n");
+        sb.Append("Cache-Control: no-store\r\nConnection: close\r\n");
+        if(AllowedOrigin(origin)) {
+            sb.Append("Access-Control-Allow-Origin: ").Append(origin).Append("\r\n");
+            sb.Append("Access-Control-Allow-Headers: Content-Type, Authorization\r\n");
+            sb.Append("Access-Control-Allow-Methods: POST, OPTIONS\r\n");
+        }
+        var bodyBytes=Encoding.UTF8.GetBytes(json ?? "");
+        sb.Append("Content-Type: application/json\r\nContent-Length: ").Append(bodyBytes.Length).Append("\r\n\r\n");
+        var headBytes=Encoding.ASCII.GetBytes(sb.ToString());
+        stream.Write(headBytes,0,headBytes.Length);
+        if(bodyBytes.Length>0) stream.Write(bodyBytes,0,bodyBytes.Length);
+    }
+    void HandleBridgeClient(TcpClient client,TcpListener listener,string token) {
+        var stream=client.GetStream();
+        var buf=new byte[8192];
+        int total=0;
+        while(total<buf.Length) {
+            int n=stream.Read(buf,total,buf.Length-total);
+            if(n<=0) break;
+            total+=n;
+            if(Encoding.ASCII.GetString(buf,0,total).Contains("\r\n\r\n")) break;
+        }
+        if(total==0 || bridgeListener!=listener) return;
+        string raw=Encoding.UTF8.GetString(buf,0,total);
+        int sep=raw.IndexOf("\r\n\r\n",StringComparison.Ordinal);
+        if(sep<0) { WriteHttp(stream,"400 Bad Request","","{}"); return; }
+        var lines=raw.Substring(0,sep).Split(new[]{"\r\n"},StringSplitOptions.None);
+        var parts=lines[0].Split(' ');
+        if(parts.Length<2 || parts[1]!="/v1/action") { WriteHttp(stream,"404 Not Found","","{}"); return; }
+        string origin="", auth="";
+        int contentLen=0;
+        for(int i=1;i<lines.Length;i++) {
+            int c=lines[i].IndexOf(':');
+            if(c<=0) continue;
+            string k=lines[i].Substring(0,c).Trim().ToLowerInvariant();
+            string v=lines[i].Substring(c+1).Trim();
+            if(k=="origin") origin=v;
+            else if(k=="authorization") auth=v;
+            else if(k=="content-length") int.TryParse(v,out contentLen);
+        }
+        if(!AllowedOrigin(origin)) { WriteHttp(stream,"403 Forbidden","","{}"); return; }
+        if(parts[0]=="OPTIONS") { WriteHttp(stream,"204 No Content",origin,""); return; }
+        if(parts[0]!="POST") { WriteHttp(stream,"405 Method Not Allowed",origin,"{}"); return; }
+        if(!auth.StartsWith("Bearer ",StringComparison.Ordinal) || !FixedTimeEquals(auth.Substring(7),token)) {
+            WriteHttp(stream,"401 Unauthorized",origin,"{}");
+            return;
+        }
+        string body=raw.Substring(sep+4);
+        if(contentLen>body.Length && total<buf.Length) {
+            int extra=Math.Min(contentLen-body.Length,buf.Length-total);
+            int read=stream.Read(buf,total,extra);
+            if(read>0) body+=Encoding.UTF8.GetString(buf,total,read);
+        }
+        string action=Regex.Match(body,"\"action\"\\s*:\\s*\"([a-z_]+)\"").Groups[1].Value;
+        string app=Regex.Match(body,"\"app\"\\s*:\\s*\"([a-z]+)\"").Groups[1].Value;
+        if(!AllowedBridgeAction(action,app)) { WriteHttp(stream,"400 Bad Request",origin,"{\"ok\":false}"); return; }
+        if(IsDisposed || !IsHandleCreated) { WriteHttp(stream,"503 Service Unavailable",origin,"{}"); return; }
+        if(action=="ping") { WriteHttp(stream,"200 OK",origin,"{\"ok\":true,\"platform\":\"windows\",\"version\":\"0.6.0\"}"); return; }
+        if(action=="status") {
+            WriteHttp(stream,"200 OK",origin,"{\"ok\":true,\"paused\":"+(paused?"true":"false")+",\"listening\":"+(engine!=null?"true":"false")+"}");
+            return;
+        }
+        BeginInvoke((MethodInvoker)delegate {
+            if(IsDisposed) return;
+            Record("Bridge · "+action);
+            if(action=="stop") Stop();
+            else if(action=="pause" && !paused) TogglePause();
+            else if(action=="resume" && paused) TogglePause();
+            else if(action=="guide_point") Schedule();
+            else if(action=="open_app" && !paused) {
+                var prompt="Open "+(app=="whatsapp"?"WhatsApp":"Notepad")+"?";
+                if(MessageBox.Show(this,prompt,"Spici Fly High",MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes) {
+                    try { Process.Start(app=="whatsapp" ? "whatsapp://" : "notepad.exe"); }
+                    catch(Exception) { status.Text="App unavailable"; }
+                }
+            }
+        });
+        WriteHttp(stream,"200 OK",origin,"{\"ok\":true}");
     }
     protected override void WndProc(ref Message message) {
         if(message.Msg==HotKeyMessage && message.WParam==(IntPtr)StopId && registered) {
@@ -290,6 +458,7 @@ sealed class FlyPanel : Form {
     }
     void Stop() {
         lastEscape=DateTime.MinValue;
+        StopBridge();
         paused=false;
         pauseBtn.Text="Pause";
         mode.SelectedIndex=0;

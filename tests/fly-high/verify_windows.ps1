@@ -39,6 +39,11 @@ function Invoke-PanelButton($button) {
 try {
     if ($form.Visible -or $form.TopMost -or (Get-PanelField 'engine')) {throw 'Unsafe startup'}
     if ((Get-PanelField 'shortcut').Checked -or (Get-PanelField 'registered')) {throw 'Shortcut enabled at startup'}
+    if ((Get-PanelField 'bridgeToggle').Checked -or (Get-PanelField 'bridgeListener') -or (Get-PanelField 'bridgeToken')) {throw 'Bridge enabled at startup'}
+    $originOk = $type.GetMethod('AllowedOrigin',[Reflection.BindingFlags]'Static,NonPublic')
+    if (!$originOk.Invoke($null,@('http://localhost:8080')) -or $originOk.Invoke($null,@('https://evil.example'))) {throw 'Bridge origin check failed'}
+    $actOk = $type.GetMethod('AllowedBridgeAction',[Reflection.BindingFlags]'Static,NonPublic')
+    if (!$actOk.Invoke($null,@('open_app','whatsapp')) -or $actOk.Invoke($null,@('open_app','cmd')) -or $actOk.Invoke($null,@('shell',''))) {throw 'Bridge allowlist failed'}
     $draft = Get-PanelField 'draft'
     if ($draft.TextLength -or (Get-PanelField 'speaker') -or (Get-PanelField 'read').Enabled) {throw 'Unsafe playback startup'}
     $mode = Get-PanelField 'mode'

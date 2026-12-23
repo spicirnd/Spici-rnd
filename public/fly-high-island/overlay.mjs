@@ -1,26 +1,28 @@
-import { ACTIONS, matchCommand, loadLearned, spokenReply } from './commands.mjs?v=17';
-import { changedRegion } from '../fly-high/screen.mjs?v=17';
-import { converse } from '../fly-high/core.mjs?v=17';
+import { ACTIONS, matchCommand, loadLearned, spokenReply } from './commands.mjs?v=18';
+import { changedRegion } from '../fly-high/screen.mjs?v=18';
+import { converse } from '../fly-high/core.mjs?v=18';
+import { sendBridgeAction, validBridgeToken } from './bridge.mjs?v=18';
 
 const STYLES = `
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   .island {
     position: fixed;
-    top: 14px;
+    top: max(12px, env(safe-area-inset-top));
     left: 50%;
     transform: translateX(-50%);
     z-index: 2147483000;
     width: fit-content;
-    min-width: 288px;
-    max-width: calc(100vw - 24px);
+    min-width: min(296px, calc(100vw - 20px));
+    max-width: calc(100vw - 20px);
     background: rgba(8, 12, 26, 0.96);
     color: #f8fafc;
     border: 1px solid rgba(126, 232, 250, 0.34);
     border-radius: 999px;
     box-shadow: 0 22px 60px rgba(0, 0, 0, 0.6);
     backdrop-filter: blur(24px);
-    padding: 7px 10px 7px 8px;
+    padding: 6px 10px 6px 8px;
+    touch-action: manipulation;
     font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif;
     transition: border-radius 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms;
   }
@@ -87,8 +89,9 @@ const STYLES = `
   .status { font-size: 12.5px; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
   .hold-btn, .end-btn {
-    width: 34px; height: 34px; border: 0; border-radius: 50%;
+    width: 44px; height: 44px; border: 0; border-radius: 50%;
     display: grid; place-items: center; cursor: pointer; flex-shrink: 0; color: #fff;
+    -webkit-tap-highlight-color: transparent;
   }
   .hold-btn { background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.2); }
   .hold-btn[aria-pressed="true"] { background: #f59e0b; border-color: #fbbf24; color: #111827; }
@@ -124,7 +127,23 @@ function detectLanguage(text, fallback = 'te') {
   let paused = false, recognition = null, screenStream = null, screenTimer = null;
   let lastPixels = null, screenChanged = false, pendingConfirm = null;
   let autoResume = false, restartTimer = null, resetTimer = null, lastEscape = -Infinity;
-  let activeTurn = null, sessionHistory = [];
+  let activeTurn = null, sessionHistory = [], wakeLock = null, bridgeToken = '';
+
+  async function acquireWakeLock() {
+    if (wakeLock || document.hidden || !navigator.wakeLock?.request) return;
+    try {
+      const lock = await navigator.wakeLock.request('screen');
+      if (paused || !host || host.hidden) { lock.release().catch(() => {}); return; }
+      wakeLock = lock;
+      lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; }, { once: true });
+    } catch { /* Wake Lock optional on unsupported browsers. */ }
+  }
+
+  function releaseWakeLock() {
+    const lock = wakeLock;
+    wakeLock = null;
+    lock?.release?.().catch(() => {});
+  }
 
   function safeStorage() { try { return window.localStorage; } catch { return null; } }
 
@@ -314,11 +333,14 @@ function detectLanguage(text, fallback = 'te') {
       clearTimeout(restartTimer);
       cancelTurn();
       stopMic();
+      releaseWakeLock();
       silence();
       closeConfirm();
+      if (validBridgeToken(bridgeToken)) sendBridgeAction(bridgeToken, 'pause').catch(() => {});
       setState('paused', 'On Hold');
     } else {
       setState('idle', 'Feel the vibes');
+      if (validBridgeToken(bridgeToken)) sendBridgeAction(bridgeToken, 'resume').catch(() => {});
       startMic();
     }
   }
@@ -374,6 +396,21 @@ function detectLanguage(text, fallback = 'te') {
     }
     const label = lang === 'te' ? action.labelTe : action.label;
     if (action.external) {
+      if (actionId === 'whatsapp' && validBridgeToken(bridgeToken)) {
+        // Windows companion shows its own native confirmation before opening WhatsApp.
+        setState('confirm', label);
+        sendBridgeAction(bridgeToken, 'open_app', { app: 'whatsapp' })
+          .then(() => { setState('idle', 'Feel the vibes'); queueRestart(350); })
+          .catch(() => {
+            pendingConfirm = action;
+            confirmText.textContent = spokenReply(lang, 'confirm', label);
+            confirmCard.hidden = false;
+            syncLayout();
+            speak(confirmText.textContent);
+            confirmYes.focus({ preventScroll: true });
+          });
+        return;
+      }
       pendingConfirm = action;
       confirmText.textContent = spokenReply(lang, 'confirm', label);
       confirmCard.hidden = false;
@@ -487,6 +524,7 @@ function detectLanguage(text, fallback = 'te') {
         }
       };
       rec.start();
+      acquireWakeLock();
     } catch {
       autoResume = false;
       stopMic();
@@ -516,8 +554,10 @@ function detectLanguage(text, fallback = 'te') {
     autoResume = false;
     cancelTurn();
     sessionHistory = [];
+    if (validBridgeToken(bridgeToken)) sendBridgeAction(bridgeToken, 'stop').catch(() => {});
     stopMic();
     stopScreen();
+    releaseWakeLock();
     silence();
     closeConfirm();
     paused = false;
@@ -584,9 +624,19 @@ function detectLanguage(text, fallback = 'te') {
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && host && !host.hidden) { cancelTurn(); stopMic(); stopScreen(); silence(); }
+    if (document.hidden && host && !host.hidden) { cancelTurn(); stopMic(); stopScreen(); releaseWakeLock(); silence(); }
   });
   window.addEventListener('pagehide', close);
 
-  window.spiciFlyHighOverlay = { open, close, isOpen: () => !!(host && !host.hidden) };
+  window.spiciFlyHighOverlay = {
+    open,
+    close,
+    isOpen: () => !!(host && !host.hidden),
+    pairBridge: token => {
+      if (!validBridgeToken(token)) return false;
+      bridgeToken = token.trim();
+      return true;
+    },
+    unpairBridge: () => { bridgeToken = ''; }
+  };
 })();
