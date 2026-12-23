@@ -24,6 +24,7 @@ public final class Panel extends Activity {
     private EditText transcript;
     private TextToSpeech speaker;
     private int playback;
+    private boolean speaking;
     private Button start;
     private CheckBox background;
     private Button bubble;
@@ -106,12 +107,12 @@ public final class Panel extends Activity {
         bubble.setPadding(0,0,0,0);
         bubble.setElevation(dp(5));
         bubble.setOnClickListener(v->{
-            boolean wasListening=Voice.running;
-            String[] choices={wasListening?"Mute / Pause":"Start a new turn","Open agent","Stop and clear"};
-            new AlertDialog.Builder(this).setTitle(Voice.message).setItems(choices,(dialog,index)->{
+            boolean wasActive=Voice.running || speaker!=null;
+            String[] choices={wasActive?"Mute / Pause":"Start a new turn","Open agent","Stop and clear"};
+            new AlertDialog.Builder(this).setTitle(status.getText()).setItems(choices,(dialog,index)->{
                 if (index==0) {
-                    if (wasListening) stop(false);
-                    else if (!Voice.running) listen();
+                    if (wasActive) stop(false);
+                    else if (!Voice.running && speaker==null) listen();
                 } else if (index==1) scroll.smoothScrollTo(0,0);
                 else stop(true);
             }).show();
@@ -156,7 +157,14 @@ public final class Panel extends Activity {
     }
     private void silence() {
         playback++;
-        if (speaker!=null) { speaker.stop(); speaker.shutdown(); speaker=null; }
+        speaking=false;
+        if (speaker!=null) {
+            TextToSpeech old=speaker;
+            speaker=null;
+            try { old.stop(); } catch (RuntimeException ignored) {}
+            try { old.shutdown(); } catch (RuntimeException ignored) {}
+            renderBubble();
+        }
     }
     private void stop(boolean clear) {
         background.setChecked(false);
@@ -191,14 +199,18 @@ public final class Panel extends Activity {
                     public void onStart(String s) {}
                     public void onDone(String s) { finished(id,"Ready"); }
                     public void onError(String s) { finished(id,unavailable); }
+                    public void onStop(String s,boolean interrupted) { finished(id,"Playback stopped"); }
                 });
                 status.setText("Speaking · "+Voice.language.toUpperCase(Locale.ROOT));
+                speaking=true;
+                renderBubble();
                 if (speaker.speak(Voice.draft,TextToSpeech.QUEUE_FLUSH,null,"draft")!=TextToSpeech.SUCCESS)
                     finished(id,unavailable);
                 return;
             }
             finished(id,unavailable);
         }));
+        renderBubble();
     }
     private void listen() {
         silence();
@@ -240,14 +252,19 @@ public final class Panel extends Activity {
         start.setEnabled(!Voice.running);
         if (Voice.running || !background.isEnabled()) background.setChecked(Voice.running && Voice.allowBackground);
         background.setEnabled(!Voice.running);
+        renderBubble();
+    }
+    private void renderBubble() {
+        boolean active=Voice.running || speaker!=null;
         GradientDrawable circle=new GradientDrawable();
         circle.setShape(GradientDrawable.OVAL);
-        circle.setColor(Color.parseColor(Voice.running?"#A61C42":"#3737AF"));
+        circle.setColor(Color.parseColor(Voice.running?"#A61C42":speaker!=null?"#006A60":"#3737AF"));
         bubble.setBackground(circle);
-        bubble.setText(Voice.running?"Live":"Mic");
-        bubble.setContentDescription(Voice.message+". Open voice controls");
-        if (Voice.running && !pulse.isStarted()) pulse.start();
-        if (!Voice.running) { pulse.cancel(); bubble.setAlpha(1f); }
+        bubble.setText(Voice.running?"Live":speaking?"Read":speaker!=null?"…":"Mic");
+        String description=Voice.running?Voice.message:speaking?"Reading aloud":speaker!=null?"Preparing voice":"Microphone off";
+        bubble.setContentDescription(description+". Open voice controls");
+        if (active && !pulse.isStarted()) pulse.start();
+        if (!active) { pulse.cancel(); bubble.setAlpha(1f); }
     }
     @Override protected void onStart() { super.onStart(); Voice.update=this::refresh; refresh(); }
     @Override protected void onStop() {

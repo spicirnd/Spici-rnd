@@ -17,6 +17,7 @@ public final class Voice extends Service {
     static int ticket;
     static Runnable update;
     private static final String CHANNEL="voice-turn";
+    private static final int NOTICE=7;
     private SpeechRecognizer mic;
     private final Handler clock=new Handler(Looper.getMainLooper());
     private int mine;
@@ -36,12 +37,37 @@ public final class Voice extends Service {
         if (mic!=null) {
             SpeechRecognizer old=mic;
             mic=null;
-            old.cancel();
-            old.destroy();
+            try { old.cancel(); } catch (RuntimeException ignored) {}
+            try { old.destroy(); } catch (RuntimeException ignored) {}
         }
         stopForeground(STOP_FOREGROUND_REMOVE);
     }
     private boolean valid(int turn) { return running && ticket==turn && mine==turn && mic!=null; }
+    private boolean permitted(NotificationManager manager) {
+        NotificationChannel channel=manager.getNotificationChannel(CHANNEL);
+        return checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==android.content.pm.PackageManager.PERMISSION_GRANTED
+            && manager.areNotificationsEnabled() && channel!=null
+            && channel.getImportance()!=NotificationManager.IMPORTANCE_NONE;
+    }
+    private boolean noticeActive() {
+        try {
+            NotificationManager manager=getSystemService(NotificationManager.class);
+            if (permitted(manager)) {
+                for (android.service.notification.StatusBarNotification n:manager.getActiveNotifications()) {
+                    if (n.getId()==NOTICE && CHANNEL.equals(n.getNotification().getChannelId())) return true;
+                }
+            }
+        } catch (RuntimeException ignored) {}
+        return false;
+    }
+    private void monitor(int turn) {
+        if (!valid(turn)) return;
+        if (!noticeActive()) {
+            cancel(this,"Paused · check microphone and notification access",false);
+            return;
+        }
+        clock.postDelayed(()->monitor(turn),1000);
+    }
     @Override public IBinder onBind(Intent i) { return null; }
     @Override public int onStartCommand(Intent i,int flags,int startId) {
         if (i!=null && "pause".equals(i.getAction())) {
@@ -61,8 +87,7 @@ public final class Voice extends Service {
         try {
             NotificationManager manager=getSystemService(NotificationManager.class);
             manager.createNotificationChannel(new NotificationChannel(CHANNEL,"Voice turn",NotificationManager.IMPORTANCE_LOW));
-            if (!manager.areNotificationsEnabled() || manager.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE)
-                throw new IllegalStateException();
+            if (!permitted(manager)) throw new IllegalStateException();
             PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,Panel.class),PendingIntent.FLAG_IMMUTABLE);
             PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,Voice.class).setAction("stop"),PendingIntent.FLAG_IMMUTABLE);
             PendingIntent pause=PendingIntent.getService(this,3,new Intent(this,Voice.class).setAction("pause"),PendingIntent.FLAG_IMMUTABLE);
@@ -72,7 +97,7 @@ public final class Voice extends Service {
                 .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
                 .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"Pause",pause).build())
                 .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"Stop",stop).build()).build();
-            startForeground(7,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+            startForeground(NOTICE,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
             mic=SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
             mic.setRecognitionListener(new TurnListener(turn));
             Intent request=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -80,6 +105,7 @@ public final class Voice extends Service {
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE,language+"-IN")
                 .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true);
             clock.postDelayed(()->{ if(valid(turn)) cancel(this,"Time limit reached",false); },30000);
+            clock.postDelayed(()->monitor(turn),1000);
             mic.startListening(request);
             message="Listening locally";
             if (update!=null) update.run();
@@ -98,6 +124,7 @@ public final class Voice extends Service {
         super.onDestroy();
     }
     private void acceptResults(Bundle results) {
+        if (!noticeActive()) { cancel(this,"Paused · voice controls unavailable",false); return; }
         List<String> items=results==null?null:results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
         if (items==null || items.isEmpty() || items.get(0)==null || items.get(0).trim().isEmpty()) {
             cancel(this,"No speech detected",false);
@@ -110,7 +137,9 @@ public final class Voice extends Service {
                 case "stop": case "clear": cancel(this,"Cleared",true); return;
                 case "pause": case "mute": cancel(this,"Paused",false); return;
                 case "en": case "te": case "hi": language=cmd; break;
-                default: draft=value.substring(0,Math.min(800,value.length()));
+                default:
+                    if (value.length()>800) { cancel(this,"Dictation too long. Draft unchanged.",false); return; }
+                    draft=value;
             }
             cancel(this,"Ready",false);
         } catch(Exception ex) { cancel(this,"Command list unavailable",false); }
