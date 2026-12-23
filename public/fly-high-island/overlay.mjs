@@ -67,7 +67,14 @@ const STYLES = `
     flex: 1; min-width: 0; border: 0; background: transparent; color: inherit;
     text-align: left; padding: 2px 4px 2px 0; cursor: pointer; display: flex; flex-direction: column;
   }
-  .brand { font-size: 13px; font-weight: 700; color: #7ef9ff; }
+  .brand {
+    font-size: 13px;
+    font-weight: 800;
+    background: linear-gradient(90deg, #fde68a 0%, #f5b041 55%, #fb7185 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
   .status { font-size: 12.5px; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
   .hold-btn, .end-btn {
@@ -448,24 +455,35 @@ function detectLanguage(text, fallback = 'te') {
     const bg = header ? getComputedStyle(header).backgroundColor : 'rgb(15, 23, 42)';
     const nums = bg.match(/\d+/g);
     const isLight = nums ? (0.299 * +nums[0] + 0.587 * +nums[1] + 0.114 * +nums[2]) >= 140 : false;
+    const wordEl = switcher.querySelectorAll('span')[1] || switcher;
+    const wordRect = wordEl.getBoundingClientRect();
+    const btnRect = switcher.getBoundingClientRect();
     Object.assign(popEl.style, {
       position: 'fixed',
       margin: '0',
       inset: 'auto',
-      top: `${Math.round(switcher.getBoundingClientRect().bottom + 6)}px`,
-      left: `${Math.round(switcher.getBoundingClientRect().left + switcher.getBoundingClientRect().width / 2)}px`,
-      transform: 'translateX(-50%)',
-      backgroundColor: bg && bg !== 'rgba(0, 0, 0, 0)' ? bg : '#0f172a',
-      border: isLight ? '1px solid rgba(15, 23, 42, 0.14)' : '1px solid rgba(255, 255, 255, 0.18)',
-      borderRadius: '12px',
-      padding: '4px',
-      boxShadow: '0 12px 32px rgba(0, 0, 0, 0.35)'
+      top: `${Math.round(btnRect.bottom + 4)}px`,
+      left: `${Math.round(wordRect.left)}px`,
+      transform: 'none',
+      background: 'transparent',
+      border: '0',
+      padding: '0',
+      boxShadow: 'none'
     });
     const btn = popEl.querySelector('#shift-fly-high');
     if (btn) {
+      btn.style.padding = '2px 0';
+      btn.style.background = 'transparent';
       btn.style.color = isLight ? '#0f172a' : '#f8fafc';
       const accent = btn.querySelector('span');
-      if (accent) accent.style.color = isLight ? '#0284c7' : '#38bdf8';
+      if (accent) {
+        accent.style.backgroundImage = isLight
+          ? 'linear-gradient(90deg, #92400e 0%, #b45309 55%, #be185d 100%)'
+          : 'linear-gradient(90deg, #fde68a 0%, #f5b041 55%, #fb7185 100%)';
+        accent.style.webkitBackgroundClip = 'text';
+        accent.style.backgroundClip = 'text';
+        accent.style.color = 'transparent';
+      }
     }
   }
 
