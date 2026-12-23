@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Windows.Forms;
 using System.Windows.Automation;
 using System.Speech.Recognition;
+using System.Speech.Synthesis;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 
@@ -10,6 +11,10 @@ sealed class FlyPanel : Form {
     readonly Label status = new Label { AutoSize=true, MaximumSize=new Size(300,0), Text="Microphone off" };
     readonly Label guide = new Label { AutoSize=true, MaximumSize=new Size(300,0), Text="Guide reads the control type under your pointer after 3 seconds." };
     readonly Button voice = new Button { Text="Start listening", AutoSize=true };
+    readonly TextBox draft = new TextBox { AccessibleName="Local draft", Multiline=true, Width=280, Height=72, ScrollBars=ScrollBars.Vertical };
+    readonly ComboBox reader = new ComboBox { AccessibleName="Read-aloud language", DropDownStyle=ComboBoxStyle.DropDownList, Width=155 };
+    readonly Button read = new Button { Text="Read aloud", AutoSize=true };
+    SpeechSynthesizer speaker;
     readonly ComboBox language = new ComboBox { AccessibleName="Local speech language", DropDownStyle=ComboBoxStyle.DropDownList, Width=230 };
     readonly Button inspect = new Button { Text="Guide pointer", AutoSize=true };
     readonly Button focus = new Button { Text="Focus highlighted control", AutoSize=true, Visible=false };
@@ -118,7 +123,21 @@ sealed class FlyPanel : Form {
             language.Enabled=voice.Enabled=false;
             status.Text="Mic off · no supported local speech engine";
         }
-        box.Controls.AddRange(new Control[]{status,language,voice,pin,shortcut,guide,inspect,stop,focus,scroll});
+        reader.Items.AddRange(new object[]{"English","తెలుగు","हिन्दी"});
+        reader.SelectedIndex=0;
+        read.Enabled=false;
+        read.BackColor=voice.BackColor;
+        var caption=new Label { Text="Offline draft · 800 characters · Stop clears", AutoSize=true };
+        read.Click += delegate { if(speaker==null) ReadDraft(null); else Silence(); };
+        reader.SelectedIndexChanged += delegate { Silence(); };
+        draft.TextChanged += delegate {
+            Silence();
+            read.Enabled=draft.TextLength<=800 && !String.IsNullOrWhiteSpace(draft.Text);
+            caption.Text=draft.TextLength>800 ? "Shorten the draft to 800 characters." : "Offline draft · 800 characters · Stop clears";
+        };
+        var playback=new FlowLayoutPanel { AutoSize=true, WrapContents=false };
+        playback.Controls.AddRange(new Control[]{reader,read});
+        box.Controls.AddRange(new Control[]{status,stop,language,voice,pin,shortcut,guide,inspect,focus,scroll,caption,draft,playback});
         Controls.Add(box);
         KeyPreview=true;
         KeyDown += delegate(object sender,KeyEventArgs e) {
@@ -144,7 +163,47 @@ sealed class FlyPanel : Form {
         }
         base.WndProc(ref message);
     }
+    void Silence() {
+        var old=speaker;
+        if(old==null) return;
+        speaker=null;
+        read.Text="Read aloud";
+        status.Text="Microphone off";
+        try { old.SpeakAsyncCancelAll(); }
+        catch(InvalidOperationException) {}
+        finally { old.Dispose(); }
+    }
+    void ReadDraft(System.IO.Stream output) {
+        if(draft.TextLength>800 || String.IsNullOrWhiteSpace(draft.Text)) return;
+        Mute();
+        try {
+            var active=speaker=new SpeechSynthesizer();
+            var code=new[]{"en","te","hi"}[reader.SelectedIndex];
+            var installed=System.Linq.Enumerable.FirstOrDefault(active.GetInstalledVoices(),
+                v=>v.Enabled && v.VoiceInfo.Culture.TwoLetterISOLanguageName==code);
+            if(installed==null) {
+                Silence();
+                status.Text="Install a local voice for this language.";
+                return;
+            }
+            active.SelectVoice(installed.VoiceInfo.Name);
+            if(output!=null) active.SetOutputToWaveStream(output);
+            else active.SetOutputToDefaultAudioDevice();
+            active.SpeakCompleted += delegate(object sender,SpeakCompletedEventArgs e) {
+                if(IsDisposed || !IsHandleCreated) return;
+                BeginInvoke((MethodInvoker)delegate {
+                    if(active!=speaker) return;
+                    Silence();
+                    if(e.Error!=null) status.Text="Playback unavailable";
+                });
+            };
+            read.Text="Mute audio";
+            status.Text="Reading aloud · microphone off";
+            active.SpeakAsync(draft.Text);
+        } catch(Exception) { Silence(); status.Text="Playback unavailable"; }
+    }
     void Mute() {
+        Silence();
         var old=engine;
         engine=null;
         if(old!=null) {
@@ -161,6 +220,7 @@ sealed class FlyPanel : Form {
         return new Grammar(grammar);
     }
     void Listen() {
+        Silence();
         try {
             var culture=language.SelectedItem as System.Globalization.CultureInfo;
             if(culture==null) return;
@@ -193,7 +253,13 @@ sealed class FlyPanel : Form {
         if(marker!=null) { marker.Dispose(); marker=null; }
         guide.Text="Guide reads the control type under your pointer after 3 seconds.";
     }
-    void Stop() { lastEscape=DateTime.MinValue; ResetGuide(); Mute(); }
+    void Stop() {
+        lastEscape=DateTime.MinValue;
+        ResetGuide();
+        draft.Clear();
+        draft.ClearUndo();
+        Mute();
+    }
     void Schedule() {
         ResetGuide();
         guide.Text="Move pointer to a control · reading in 3 seconds";

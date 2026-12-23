@@ -53,6 +53,41 @@ try {
             Write-Output "PASS offline speech emulation $($culture.Name)"
         } finally { $recognizer.Dispose() }
     }
+    $null = $first.Handle
+    $draft = Get-PanelValue $first 'draft'
+    $read = Get-PanelValue $first 'read'
+    $play = $type.GetMethod('ReadDraft',$flags)
+    $audio = [IO.MemoryStream]::new()
+    try {
+        if ($read.Enabled -or (Get-PanelValue $first 'speaker')) {throw 'Playback must default off'}
+        $draft.Text = 'x' * 801
+        $play.Invoke($first,@($audio))
+        if ($read.Enabled -or $audio.Length) {throw 'Oversized draft accepted'}
+        $draft.Text = 'Local playback test.'
+        $play.Invoke($first,@($audio))
+        if (!(Get-PanelValue $first 'speaker')) {throw 'No English synthesis engine available'}
+        $until = [DateTime]::UtcNow.AddSeconds(8)
+        while ((Get-PanelValue $first 'speaker') -and [DateTime]::UtcNow -lt $until) {
+            [Windows.Forms.Application]::DoEvents()
+            Start-Sleep -Milliseconds 20
+        }
+        if ((Get-PanelValue $first 'speaker') -or $audio.Length -le 44 -or
+            [Text.Encoding]::ASCII.GetString($audio.ToArray(),0,4) -ne 'RIFF') {throw 'Wave output missing or unfinished'}
+        $draft.Text = 'Cancel this draft. ' * 30
+        $play.Invoke($first,@($audio))
+        $draft.Text = 'Edited'
+        if ((Get-PanelValue $first 'speaker') -or $draft.Text -ne 'Edited') {throw 'Edit cancellation'}
+        $reader = Get-PanelValue $first 'reader'
+        $play.Invoke($first,@($audio))
+        if (!(Get-PanelValue $first 'speaker')) {throw 'Playback restart failed'}
+        $reader.SelectedIndex=1
+        if ((Get-PanelValue $first 'speaker') -or $draft.Text -ne 'Edited') {throw 'Language switch cancellation'}
+        $reader.SelectedIndex=0
+        $play.Invoke($first,@($audio))
+        $type.GetMethod('Stop',$flags).Invoke($first,@())
+        if ((Get-PanelValue $first 'speaker') -or $draft.TextLength -or $draft.CanUndo) {throw 'Stop retained playback or draft'}
+        'PASS offline WAV synthesis, draft length, edit and language cancellation and Stop clearing'
+    } finally { $audio.Dispose() }
     $toggle = Get-PanelValue $first 'shortcut'
     $other = Get-PanelValue $second 'shortcut'
     if ($toggle.Checked -or $other.Checked) {throw 'Shortcut must default off'}
@@ -61,11 +96,13 @@ try {
     $other.Checked = $true
     if ($other.Checked -or $other.Text -notmatch 'unavailable') {throw 'Collision handling'}
     $timer = Get-PanelValue $first 'timer'
+    $draft.Text='Shortcut cancellation'
     $type.GetMethod('Schedule',$flags).Invoke($first,@())
     foreach ($id in 102,101) {
         $msg = [Windows.Forms.Message]::Create($first.Handle,0x312,[IntPtr]$id,[IntPtr]::Zero)
         $type.GetMethod('WndProc',$flags).Invoke($first,@($msg))
         if ($timer.Enabled -ne ($id -eq 102)) {throw 'Wrong emergency stop dispatch'}
+        if (($draft.TextLength -gt 0) -ne ($id -eq 102)) {throw 'Shortcut draft clearing'}
     }
     $toggle.Checked = $false
     $other.Checked = $true

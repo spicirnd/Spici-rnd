@@ -1,11 +1,11 @@
-# Spici Fly High • Internal preview 3
+# Spici Fly High • Internal preview 4
 
 These companions run independently. They do not sign in to Spici or control the web session. Use synthetic drafts on test devices. No production signing, store approval or release distribution is implied.
 
 | Folder | What to test |
 | --- | --- |
 | Android | Version 0.3.0 for Android 12+. Use a fresh test profile for the temporarily signed debug APK. The AAB is unsigned. Check offline speech in each installed language and pause playback from the bubble. Switching apps should pause dictation by default. Opt in for one turn and test notification Stop. On another turn revoke notification access and verify listening ends without replacing the draft. |
-| Windows | Unsigned per-user MSI 0.3.1. Test install, language selection, double Escape and uninstall on an isolated account. Guide should require a fresh selection after one action or 12 seconds. Enable Global Stop and press Ctrl+Alt+Shift+F10 from a harmless second window during Guide. Verify cancellation and shortcut release when disabled. |
+| Windows | Unsigned per-user MSI 0.4.0. Test install and uninstall on an isolated account. Read a synthetic draft using an installed local voice. Check that editing or switching languages silences it, Mute audio keeps the draft and Stop clears it. Test double Escape and optional Global Stop (Ctrl+Alt+Shift+F10) from another window. Verify shortcut release when disabled. Guide requires a fresh selection after one action or 12 seconds. |
 | Linux | x86-64 AppImage. Allow execution after extraction. Requires Python 3.9+ and Tk. Read-aloud requires eSpeak NG. Review an 800-character draft, check that longer input stays editable, switch languages and cancel playback. |
 | Apple | Source only. Generate the project from project.yml using XcodeGen on a Mac. The command dictionary is included. Review the bundle ID, choose your test team and run both targets in Xcode. Verify microphone denial, offline recognition availability, background cancellation and Stop. |
 | TabGuide | Load this folder unpacked in a Chromium test profile. Activate it on a local test page. Try navigating buttons and fields, dismissing with double Escape and declining a skip request. Verify an obscured button cannot trigger a click. Remove the extension after testing. |

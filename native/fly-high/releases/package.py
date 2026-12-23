@@ -11,7 +11,7 @@ base = Path(__file__).resolve().parents[1]
 repo = base.parents[1]
 android = base/'android/out/0.3.0'
 windows = ET.parse(base/'windows/Panel.wxs').find('{*}Product').attrib['Version']
-output = base/'releases/out/Spici-Fly-High-preview-3.zip'
+output = base/'releases/out/Spici-Fly-High-preview-4.zip'
 files = {
     'README.md': base/'releases/README.md',
     f'Windows/SpiciFlyHigh-{windows}.msi': base/'windows/out'/windows/'SpiciFlyHigh-Preview.msi',

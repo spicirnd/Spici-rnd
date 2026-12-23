@@ -18,7 +18,7 @@ Validate native adapters and emergency stop on each target before producing a Wi
 
 ## Windows prototype
 
-Run .\native\fly-high\windows\build.ps1 from PowerShell on Windows with .NET Framework 4.x and System.Speech. The script prints the executable path. Launch manually for device testing. The standalone panel has no connection to the web session. Select an installed English, Telugu or Hindi recognizer for local Guide, Mute and Stop commands. Guide requests one UI Automation control type and bounds after a three-second countdown. It skips password, disabled, offscreen and same-process controls. For 12 seconds, a supported control offers a single focus or downward scroll request. Each button rechecks accessibility state and bounds. Stop invalidates pending results but cannot recall a call already accepted by Windows. Double Esc requires panel focus. The optional Ctrl+Alt+Shift+F10 shortcut can stop the panel from another window. Each Guide selection allows one request, with an independent 12-second deadline. Test microphone denial, multiple DPI settings and accessible controls before distribution.
+Run .\native\fly-high\windows\build.ps1 from PowerShell on Windows with .NET Framework 4.x and System.Speech. The script prints the executable path. Launch manually for device testing. The standalone panel has no connection to the web session. Read aloud uses an installed Windows voice matching the selected playback language. Starting playback disables microphone capture. Mute audio preserves the draft. Stop clears it. Drafts above 800 characters must be shortened before playback. Select an installed English, Telugu or Hindi recognizer for local Guide, Mute and Stop commands. Guide requests one UI Automation control type and bounds after a three-second countdown. It skips password, disabled, offscreen and same-process controls. For 12 seconds, a supported control offers a single focus or downward scroll request. Each button rechecks accessibility state and bounds. Stop invalidates pending results but cannot recall a call already accepted by Windows. Double Esc requires panel focus. The optional Ctrl+Alt+Shift+F10 shortcut can stop the panel from another window. Each Guide selection allows one request, with an independent 12-second deadline. Test microphone denial, multiple DPI settings and accessible controls before distribution.
 
 ## Read-only planning endpoint
 
@@ -122,21 +122,21 @@ Run `python -B tests/fly-high/verify_android.py native/fly-high/android/out/0.3.
 
 ## Local preview verification
 
-### Preview 3 evidence and limits
+### Preview 4 evidence and limits
 
 | Area | Local evidence | Remaining release checks |
 | --- | --- | --- |
 | Voice, planning and tools | 20 focused Node tests across core, Live, assist, MCP and platform. Synthetic planner tests cover timeout and disconnect during quota checks and provider requests. Late results cannot publish steps. Cancellation does not reverse quota accounting. | Test actual HTTPS sign-in, session expiry, tool permissions, configured Gemini models and multilingual interruption on staging. |
 | Browser | Five Edge fixtures cover navigation, synthetic audio and screen input, draft controls, tab-guide registration and simulated skip decisions. | Test physical media, toolbar activation and assistive technology. External messages remain manual. |
-| Windows | Hidden forms verified UI Automation self-target rejection, selection expiry, single use and shortcut release. Only en-US recognition was emulated. | Install and uninstall, exercise approved focus and scroll in another test app, test microphones and other language packs. |
+| Windows | Hidden forms verified UI Automation self-target rejection, selection expiry, single use and shortcut release. English recognition was emulated. The synthesizer produced a WAV in memory. Editing, switching the playback language and Stop interrupted playback. Stop also cleared undo history. | Install and uninstall, exercise approved focus and scroll in another test app, test microphones and other language packs. |
 | Android | APK and AAB archive checks passed. Notification and microphone conditions were simulated in Java. | Check actual foreground-service timing, permission revocation, battery restrictions and notification controls. Resolve the Play review draft before distribution. |
 | Linux and Apple | Four companion tests ran on Windows. AppImage archive contents were checked. Apple source passed syntax parsing and command-map checks. | Run on Linux with Tk and eSpeak NG. Build both Apple targets in Xcode and verify audio sessions, accessibility, signing and device behavior. |
 
-Preview 3 is for internal testing. The native companions are independent of the web agent. Cross-app control beyond the scoped adapters, system-wide mobile overlays, persistent background conversations and saved personal memory remain unavailable.
+Preview 4 is for internal testing. The native companions are independent of the web agent. Cross-app control beyond the scoped adapters, system-wide mobile overlays, persistent background conversations and saved personal memory remain unavailable.
 
-Run `powershell.exe -NoProfile -NonInteractive -STA -File .\tests\fly-high\verify_windows.ps1` on Windows with the per-user MSI at native/fly-high/windows/out/0.3.1/SpiciFlyHigh-Preview.msi. The hidden panel check covers extraction, initial microphone state, a pending Guide countdown, Stop, double Escape and eight target-eligibility combinations. It does not install the MSI or interact with live accessibility targets.
+Run `powershell.exe -NoProfile -NonInteractive -STA -File .\tests\fly-high\verify_windows.ps1` on Windows with the per-user MSI at native/fly-high/windows/out/0.4.0/SpiciFlyHigh-Preview.msi. The hidden panel check covers extraction, initial microphone state, a pending Guide countdown, Stop, double Escape and eight target-eligibility combinations. It does not install the MSI or interact with live accessibility targets.
 
-Run `python -B native/fly-high/releases/package.py` after building the platform previews. The local ZIP at native/fly-high/releases/out/Spici-Fly-High-preview-3.zip includes the APK, unsigned AAB, MSI, AppImage, Apple sources with generated commands, unpacked tab guide, Android notices, device test instructions and SHA-256 manifest. Packaging verifies integrity only. No release key, user configuration or web server is included.
+Run `python -B native/fly-high/releases/package.py` after building the platform previews. The local ZIP at native/fly-high/releases/out/Spici-Fly-High-preview-4.zip includes the APK, unsigned AAB, MSI, AppImage, Apple sources with generated commands, unpacked tab guide, Android notices, device test instructions and SHA-256 manifest. Packaging verifies integrity only. No release key, user configuration or web server is included.
 
 ## WhatsApp draft controls
 

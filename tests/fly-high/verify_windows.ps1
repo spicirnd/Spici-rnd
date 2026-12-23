@@ -39,6 +39,10 @@ function Invoke-PanelButton($button) {
 try {
     if ($form.Visible -or $form.TopMost -or (Get-PanelField 'engine')) {throw 'Unsafe startup'}
     if ((Get-PanelField 'shortcut').Checked -or (Get-PanelField 'registered')) {throw 'Shortcut enabled at startup'}
+    $draft = Get-PanelField 'draft'
+    if ($draft.TextLength -or (Get-PanelField 'speaker') -or (Get-PanelField 'read').Enabled) {throw 'Unsafe playback startup'}
+    $draft.Text = 'Synthetic installer test'
+    if (!(Get-PanelField 'read').Enabled) {throw 'Draft playback disabled'}
     $command = $type.GetMethod('Command',[Reflection.BindingFlags]'Static,NonPublic')
     $shared = Get-Content "$PSScriptRoot\..\..\native\fly-high\apple\commands.json" -Encoding UTF8 -Raw | ConvertFrom-Json
     foreach ($lang in 'en','hi','te') {
@@ -54,6 +58,7 @@ try {
     if (!$timer.Enabled -or $timer.Interval -ne 3000) {throw 'Guide countdown'}
     Invoke-PanelButton $stop
     if ($timer.Enabled) {throw 'Stop did not cancel'}
+    if ($draft.TextLength -or $draft.CanUndo) {throw 'Stop retained draft data'}
     Invoke-PanelButton $start
     $method = [Windows.Forms.Form].GetMethod('OnKeyDown',$flags)
     $key = [Windows.Forms.KeyEventArgs]::new([Windows.Forms.Keys]::Escape)
