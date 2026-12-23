@@ -1,9 +1,21 @@
 # Exercise the locally built Windows preview in memory, without installation or real input.
 # Run in Windows PowerShell 5.1 with the .NET Framework WinForms runtime.
 $ErrorActionPreference='Stop'
-$msiPath = (Resolve-Path "$PSScriptRoot\..\..\native\fly-high\windows\out\SpiciFlyHigh-0.2.0.msi").Path
+$windows = "$PSScriptRoot\..\..\native\fly-high\windows"
+[xml]$source = Get-Content -LiteralPath "$windows\Panel.wxs" -Raw
+$product = $source.Wix.Product
+$msiPath = (Resolve-Path "$windows\out\$($product.Version)\SpiciFlyHigh-Preview.msi").Path
 $installer = New-Object -ComObject WindowsInstaller.Installer
 $db = $installer.OpenDatabase($msiPath,0)
+$properties = $db.OpenView('SELECT `Property`, `Value` FROM `Property`')
+$properties.Execute()
+$values = @{}
+while ($item = $properties.Fetch()) { $values[$item.StringData(1)] = $item.StringData(2) }
+$properties.Close()
+if ($values.ProductVersion -ne $product.Version -or $values.ProductName -ne $product.Name -or
+    $values.UpgradeCode -ne "{$($product.UpgradeCode)}" -or $values.ALLUSERS) {
+    throw 'Unexpected MSI identity, upgrade family or installation scope'
+}
 $view = $db.OpenView('SELECT `Data` FROM `_Streams` WHERE `Name`=''cab1.cab''')
 $view.Execute()
 $row = $view.Fetch()
@@ -26,6 +38,15 @@ function Invoke-PanelButton($button) {
 }
 try {
     if ($form.Visible -or $form.TopMost -or (Get-PanelField 'engine')) {throw 'Unsafe startup'}
+    if ((Get-PanelField 'shortcut').Checked -or (Get-PanelField 'registered')) {throw 'Shortcut enabled at startup'}
+    $command = $type.GetMethod('Command',[Reflection.BindingFlags]'Static,NonPublic')
+    $shared = Get-Content "$PSScriptRoot\..\..\native\fly-high\apple\commands.json" -Encoding UTF8 -Raw | ConvertFrom-Json
+    foreach ($lang in 'en','hi','te') {
+        $words = $type.GetMethod('Phrases',[Reflection.BindingFlags]'Static,NonPublic').Invoke($null,@($lang))
+        if ($shared.($words[0]) -ne 'stop' -or $command.Invoke($null,@($lang,$words[0])) -ne 'stop') {
+            throw "Missing packaged Stop command for $lang"
+        }
+    }
     $timer = Get-PanelField 'timer'
     $start = Get-PanelField 'inspect'
     $stop = $form.Controls[0].Controls | Where-Object Text -eq 'Stop'
@@ -48,5 +69,5 @@ try {
             }
         }
     }
-    'PASS: MSI extraction, private startup, Guide, Stop, double Escape and 8 eligibility cases'
+    "PASS MSI $($product.Version) identity, per-user scope, extraction, private startup, three Stop languages, Guide, double Escape and 8 eligibility cases"
 } finally { $form.Dispose() }

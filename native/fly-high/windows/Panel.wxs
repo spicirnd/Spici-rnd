@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="Spici Fly High Preview" Language="1033" Version="0.2.0"
+  <Product Id="*" Name="Spici Fly High Preview" Language="1033" Version="0.3.0"
            Manufacturer="Spici" UpgradeCode="4A016AEB-360C-46D6-B0A9-3044142C085D">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited"/>
     <MajorUpgrade DowngradeErrorMessage="A newer version is installed."/>
