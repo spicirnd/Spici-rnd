@@ -37,7 +37,11 @@ $files = Get-ChildItem -LiteralPath "$src\java\io\spici\flyhigh" -Filter '*.java
 Invoke-FlyTool "$Jdk\bin\javac.exe" (@('-encoding','UTF-8','--release','8','-classpath',$android,'-d',"$work\classes") + $files)
 Invoke-FlyTool "$Jdk\bin\jar.exe" @('cf',"$work\classes.jar",'-C',"$work\classes",'.')
 Invoke-FlyTool $java @('-cp',"$Tools\lib\d8.jar",'com.android.tools.r8.D8','--lib',$android,'--min-api','31','--output',"$work\dex","$work\classes.jar")
-$link = @('link','-I',$android,'--manifest',"$work\AndroidManifest.xml",'--min-sdk-version','31','--target-sdk-version','36','--version-code','2','--version-name','0.2.0','-A',"$work\assets","$work\res.zip")
+$gradle = Get-Content -LiteralPath "$PSScriptRoot\app\build.gradle" -Raw
+$versionCode = [regex]::Match($gradle,'(?m)^\s*versionCode\s+(\d+)\s*$').Groups[1].Value
+$versionName = [regex]::Match($gradle,"(?m)^\s*versionName\s+'(\d+\.\d+\.\d+)'\s*$").Groups[1].Value
+if (!$versionCode -or !$versionName) { throw 'Missing Android preview version' }
+$link = @('link','-I',$android,'--manifest',"$work\AndroidManifest.xml",'--min-sdk-version','31','--target-sdk-version','36','--version-code',$versionCode,'--version-name',$versionName,'-A',"$work\assets","$work\res.zip")
 Invoke-FlyTool "$Tools\aapt2.exe" ($link + @('-o',"$work\preview.apk"))
 Invoke-FlyTool "$Jdk\bin\jar.exe" @('uf',"$work\preview.apk",'-C',"$work\dex",'classes.dex')
 Invoke-FlyTool "$Tools\zipalign.exe" @('4',"$work\preview.apk","$work\aligned.apk")

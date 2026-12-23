@@ -1,6 +1,6 @@
 # Google Play review draft
 
-Only the standalone Android app, version 0.2.0 (2), package io.spici.flyhigh, is covered here. Verify the developer identity, support mailbox and distribution rights before submitting. The browser agent has different capabilities and data flows.
+Only the standalone Android app, version 0.3.0 (3), package io.spici.flyhigh, is covered here. Verify the developer identity, support mailbox and distribution rights before submitting. The browser agent has different capabilities and data flows.
 
 ## Store listing
 
@@ -8,7 +8,7 @@ Only the standalone Android app, version 0.2.0 (2), package io.spici.flyhigh, is
 
 Dictate, edit and hear short drafts in English, Telugu and Hindi.
 
-Start a voice turn, speak and review the draft on your phone. Each turn ends when recognition finishes or the app requests a stop after 30 seconds. Switch apps during a turn and use the notification to pause or stop. The floating microphone control stays inside Fly High.
+Start a voice turn, speak and review the draft on your phone. Each turn ends when recognition finishes or the app requests a stop after 30 seconds. Leaving the app pauses dictation by default. To continue while switching apps, select the background option before each turn. Use the notification to pause or stop. The floating control stays inside Fly High.
 
 Type or edit up to 800 characters. Choose a language and tap Read aloud to listen. Dictation needs a compatible on-device recognizer. Read-aloud needs a matching offline voice. You can keep typing if speech support is unavailable.
 
@@ -28,7 +28,7 @@ The [Data safety guidance](https://support.google.com/googleplay/android-develop
 
 ## Microphone foreground service declaration
 
-The user initiates a single dictation turn from the visible activity. Deferring it would miss speech. Stopping when another app opens would truncate the current draft. The app starts a microphone service for that turn, shows a notification with Pause and Stop, and ends capture on completion, error, cancellation or timeout. Another turn requires the user to start it. There is no full-screen intent.
+The user initiates a single dictation turn from the visible activity. Deferring it would miss speech. The microphone service posts a notification with Pause and Stop. Each turn requires separate consent to continue when the activity leaves the foreground. The service checks microphone permission, notification access and the active notification once per second and before accepting results. It requests cancellation if these checks fail. Test actual timing and provider behavior on devices. There is no full-screen intent.
 
 Record a demonstration on a real test device for the [foreground service declaration](https://support.google.com/googleplay/android-developer/answer/13392821?hl=en). Show permission prompts, a synthetic draft, switching apps, the microphone indicator, notification controls and the indicator disappearing. Repeat with denial, revocation and timeout. Verify the in-app stop path, large fonts, TalkBack, rotation, locked screen and each supported language.
 

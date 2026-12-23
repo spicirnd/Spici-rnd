@@ -18,7 +18,7 @@ Validate native adapters and emergency stop on each target before producing a Wi
 
 ## Windows prototype
 
-Run .\native\fly-high\windows\build.ps1 from PowerShell on Windows with .NET Framework 4.x and System.Speech. The script prints the executable path. Launch manually for device testing. The standalone panel has no connection to the web session. Optional local en-US commands are guide, mute and stop. Guide requests one UI Automation control type and bounds after a three-second countdown. It skips password, disabled, offscreen and same-process controls. For 12 seconds, a supported control offers a single focus or downward scroll request. Each button rechecks accessibility state and bounds. Stop invalidates pending results but cannot recall a call already accepted by Windows. Double Esc requires panel focus. Test microphone denial, multiple DPI settings and accessible controls before distribution.
+Run .\native\fly-high\windows\build.ps1 from PowerShell on Windows with .NET Framework 4.x and System.Speech. The script prints the executable path. Launch manually for device testing. The standalone panel has no connection to the web session. Select an installed English, Telugu or Hindi recognizer for local Guide, Mute and Stop commands. Guide requests one UI Automation control type and bounds after a three-second countdown. It skips password, disabled, offscreen and same-process controls. For 12 seconds, a supported control offers a single focus or downward scroll request. Each button rechecks accessibility state and bounds. Stop invalidates pending results but cannot recall a call already accepted by Windows. Double Esc requires panel focus. The optional Ctrl+Alt+Shift+F10 shortcut can stop the panel from another window. Each Guide selection allows one request, with an independent 12-second deadline. Test microphone denial, multiple DPI settings and accessible controls before distribution.
 
 ## Read-only planning endpoint
 
@@ -60,13 +60,13 @@ The isolated project at native/fly-high/android targets Android 12 and later. Us
 gradle -p native/fly-high/android :app:assembleDebug :app:bundleRelease
 ~~~
 
-The release bundle is unsigned. The build exports a subset of the browser commands to a local asset. No network, overlay, contact, screen or accessibility permission is declared. On-device recognition requires a compatible recognizer and installed language pack. Starting a turn requires a visible activity, notifications and microphone permission. The foreground service requests one turn and cancels after 30 seconds or on Stop. No automatic restart. Transcript text stays in memory until replaced, cleared or the process exits. The notification opens the panel, pauses the turn or stops and clears it. The draggable control is confined to the app. Resume requires another explicit tap.
+The release bundle is unsigned. The build exports a subset of the browser commands to a local asset. No network, overlay, contact, screen or accessibility permission is declared. On-device recognition requires a compatible recognizer and installed language pack. Starting a turn requires a visible activity, notifications and microphone permission. The foreground service requests one turn and cancels after 30 seconds or on Stop. Switching apps pauses the turn unless the user opted in for that turn. A one-second monitoring loop checks microphone access and the notification. The service checks again before accepting results. No automatic restart. Transcript text stays in memory until replaced, cleared or the process exits. The notification opens the panel, pauses the turn or stops and clears it. The draggable control is confined to the app. Resume requires another explicit tap.
 
 Before release test permission denial and revocation, missing language packs, notification stop, background transitions, device lock, rapid restarts and task removal on supported devices. Review [microphone foreground-service requirements](https://developer.android.com/develop/background-work/services/fgs/service-types) and [on-device speech limitations](https://developer.android.com/reference/android/speech/SpeechRecognizer). The APK passed signature and alignment verification. Google bundletool validated the unsigned AAB. Neither has been tested on an Android device.
 
 ## Desktop tab guide
 
-Load native/fly-high/tab-guide as an unpacked Chromium extension on a test profile. On a regular HTTP or HTTPS page, select its toolbar icon. Choose a role and use Show, Next or Previous. Each request scans up to 250 eligible controls per category in the top document. No form values, site text or screen images leave the tab. In Skip ad mode the guide can click a fully visible, enabled native button with a matching label after explicit confirmation. It rejects form buttons, conflicting accessible names, obscured centers and controls that become disabled. No automatic skipping or field filling. It closes on Stop, double Esc, toolbar toggle, tab hiding, page exit or two minutes. The [activeTab grant](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab) is managed by the browser independently of this cleanup. Protected pages, cross-origin frames and closed shadow roots are unsupported.
+Load native/fly-high/tab-guide as an unpacked Chromium extension on a test profile. On a regular HTTP or HTTPS page, select its toolbar icon. Choose a role and use Show, Next or Previous. Each request scans up to 250 eligible controls per category in the top document. No form values, site text or screen images leave the tab. In Skip ad mode the guide can click an enabled native button within the viewport with a matching label after explicit confirmation. It rejects form buttons, conflicting accessible names, obstruction at any of nine sample points, changed bounds after confirmation and controls that become disabled. No automatic skipping or field filling. It closes on Stop, double Esc, toolbar toggle, tab hiding, page exit or two minutes. The [activeTab grant](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab) is managed by the browser independently of this cleanup. Protected pages, cross-origin frames and closed shadow roots are unsupported.
 
 The Windows, Android and tab companions run independently. None inherits Spici credentials. The Linux archive is built but untested on Linux. Apple signing and builds remain outstanding.
 
@@ -114,17 +114,29 @@ The command-line preview build uses JDK 17, Android platform 36, Build Tools 35.
 
 Each build uses a fresh debug key. It cannot update an APK signed with another key. Use the APK only for isolated testing. The unsigned AAB needs a managed upload key before Play submission. The Gradle release path has not been verified.
 
-### Android 0.2.0 preview
+### Android 0.3.0 preview
 
-The standalone panel now supports editable drafts and user-initiated read-aloud through an installed offline voice. It includes the Spici icon, privacy policy and terms. The portable build produced a debug-signed APK and unsigned AAB in native/fly-high/android/out/0.2.0. Bundletool also generated a universal test APK. Both APKs passed signature verification and declared the same four permissions. The generated APK and AAB are not evidence of device operation.
+The portable build takes version 0.3.0 (3) from app/build.gradle. The debug APK passed signature and alignment checks and bundletool validated the unsigned AAB. Neither package was installed. Confirm on a device that the bubble shows offline read-aloud, Pause interrupts playback, each background grant expires, and notification loss stops a live turn.
 
-Run `python -B tests/fly-high/verify_android.py native/fly-high/android/out/0.2.0` to compare the notices and command map against source and check the packaged launcher icon. The [Play review draft](native/fly-high/android/PLAY_REVIEW.md) identifies outstanding evidence and submission requirements.
+Run `python -B tests/fly-high/verify_android.py native/fly-high/android/out/0.3.0` to compare the notices and command map against source and check the packaged launcher icon. The [Play review draft](native/fly-high/android/PLAY_REVIEW.md) identifies outstanding evidence and submission requirements.
 
 ## Local preview verification
 
-Run `powershell.exe -NoProfile -NonInteractive -STA -File .\tests\fly-high\verify_windows.ps1` on Windows with the locally built 0.2.0 MSI. The hidden panel check covers extraction, initial microphone state, a pending Guide countdown, Stop, double Escape and eight target-eligibility combinations. It does not install the MSI or interact with live accessibility targets.
+### Preview 3 evidence and limits
 
-Run `python -B native/fly-high/releases/package.py` after building the platform previews. The local ZIP includes the APK, unsigned AAB, MSI, AppImage, Apple sources with generated commands, unpacked tab guide, Android notices, device test instructions and SHA-256 manifest. Packaging verifies integrity only. No release key, user configuration or web server is included.
+| Area | Local evidence | Remaining release checks |
+| --- | --- | --- |
+| Voice, planning and tools | 20 focused Node tests across core, Live, assist, MCP and platform. Synthetic planner tests cover timeout and disconnect during quota checks and provider requests. Late results cannot publish steps. Cancellation does not reverse quota accounting. | Test actual HTTPS sign-in, session expiry, tool permissions, configured Gemini models and multilingual interruption on staging. |
+| Browser | Five Edge fixtures cover navigation, synthetic audio and screen input, draft controls, tab-guide registration and simulated skip decisions. | Test physical media, toolbar activation and assistive technology. External messages remain manual. |
+| Windows | Hidden forms verified UI Automation self-target rejection, selection expiry, single use and shortcut release. Only en-US recognition was emulated. | Install and uninstall, exercise approved focus and scroll in another test app, test microphones and other language packs. |
+| Android | APK and AAB archive checks passed. Notification and microphone conditions were simulated in Java. | Check actual foreground-service timing, permission revocation, battery restrictions and notification controls. Resolve the Play review draft before distribution. |
+| Linux and Apple | Four companion tests ran on Windows. AppImage archive contents were checked. Apple source passed syntax parsing and command-map checks. | Run on Linux with Tk and eSpeak NG. Build both Apple targets in Xcode and verify audio sessions, accessibility, signing and device behavior. |
+
+Preview 3 is for internal testing. The native companions are independent of the web agent. Cross-app control beyond the scoped adapters, system-wide mobile overlays, persistent background conversations and saved personal memory remain unavailable.
+
+Run `powershell.exe -NoProfile -NonInteractive -STA -File .\tests\fly-high\verify_windows.ps1` on Windows with the per-user MSI at native/fly-high/windows/out/0.3.1/SpiciFlyHigh-Preview.msi. The hidden panel check covers extraction, initial microphone state, a pending Guide countdown, Stop, double Escape and eight target-eligibility combinations. It does not install the MSI or interact with live accessibility targets.
+
+Run `python -B native/fly-high/releases/package.py` after building the platform previews. The local ZIP at native/fly-high/releases/out/Spici-Fly-High-preview-3.zip includes the APK, unsigned AAB, MSI, AppImage, Apple sources with generated commands, unpacked tab guide, Android notices, device test instructions and SHA-256 manifest. Packaging verifies integrity only. No release key, user configuration or web server is included.
 
 ## WhatsApp draft controls
 

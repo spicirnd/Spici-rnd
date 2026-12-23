@@ -4,15 +4,17 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 base = Path(__file__).resolve().parents[1]
 repo = base.parents[1]
-android = base/'android/out/turn-consent'
-output = base/'releases/out/Spici-Fly-High-preview-2.zip'
+android = base/'android/out/0.3.0'
+windows = ET.parse(base/'windows/Panel.wxs').find('{*}Product').attrib['Version']
+output = base/'releases/out/Spici-Fly-High-preview-3.zip'
 files = {
     'README.md': base/'releases/README.md',
-    'Windows/SpiciFlyHigh-0.3.0.msi': base/'windows/out/0.3.0/SpiciFlyHigh-Preview.msi',
+    f'Windows/SpiciFlyHigh-{windows}.msi': base/'windows/out'/windows/'SpiciFlyHigh-Preview.msi',
     'Linux/SpiciFlyHigh-x86_64.AppImage': base/'linux/out/Spici-Fly-High-draft-preview.AppImage',
     'Android/SpiciFlyHigh-debug.apk': android/'SpiciFlyHigh-debug.apk',
     'Android/SpiciFlyHigh-unsigned.aab': android/'SpiciFlyHigh-unsigned.aab',
