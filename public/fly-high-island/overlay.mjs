@@ -1,114 +1,182 @@
-import { ACTIONS, matchCommand, loadLearned, spokenReply } from './commands.mjs?v=18';
-import { changedRegion } from '../fly-high/screen.mjs?v=18';
-import { converse } from '../fly-high/core.mjs?v=18';
-import { sendBridgeAction, validBridgeToken } from './bridge.mjs?v=18';
+import { ACTIONS, matchCommand, loadLearned, spokenReply } from './commands.mjs?v=19';
+import { changedRegion } from '../fly-high/screen.mjs?v=19';
+import { converse } from '../fly-high/core.mjs?v=19';
+import { sendBridgeAction, validBridgeToken } from './bridge.mjs?v=19';
 
 const STYLES = `
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   .island {
     position: fixed;
-    top: max(12px, env(safe-area-inset-top));
+    top: max(10px, env(safe-area-inset-top));
     left: 50%;
     transform: translateX(-50%);
     z-index: 2147483000;
-    width: fit-content;
-    min-width: min(296px, calc(100vw - 20px));
-    max-width: calc(100vw - 20px);
-    background: rgba(8, 12, 26, 0.96);
+    background: #000000;
     color: #f8fafc;
-    border: 1px solid rgba(126, 232, 250, 0.34);
     border-radius: 999px;
-    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.6);
-    backdrop-filter: blur(24px);
-    padding: 6px 10px 6px 8px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
     touch-action: manipulation;
     font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif;
-    transition: border-radius 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms;
+    transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 260ms cubic-bezier(0.22, 1, 0.36, 1), padding 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    overflow: hidden;
   }
-  .island.expanded { border-radius: 26px; width: min(390px, calc(100vw - 24px)); padding: 9px 12px 12px 10px; }
-  .island[data-state="listening"] { border-color: #38e8d0; }
-  .island[data-state="thinking"] { border-color: #f5b041; }
-  .island[data-state="speaking"] { border-color: #60a5fa; }
-  .island[data-state="confirm"] { border-color: #f59e0b; }
-  .island[data-state="paused"] { border-color: rgba(148, 163, 184, 0.4); }
-  .bar { display: flex; align-items: center; gap: 10px; }
-  button:focus-visible { outline: 3px solid #38e8d0; outline-offset: 2px; }
-  .orb-btn {
-    width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%;
-    background: transparent; cursor: pointer; flex-shrink: 0; display: grid; place-items: center;
+  .island.compact {
+    width: 144px;
+    height: 36px;
+    padding: 0 11px;
+    border-radius: 999px;
   }
-  .orb {
-    position: relative; width: 40px; height: 40px; border-radius: 50%;
-    background: radial-gradient(circle at 30% 30%, #8ffaff 0%, #3b5bff 52%, #131c46 100%);
-    box-shadow: 0 0 18px rgba(56, 232, 208, 0.5);
-    display: flex; align-items: center; justify-content: center; gap: 2.5px;
+  .island.expanded {
+    width: min(368px, calc(100vw - 24px));
+    padding: 18px 18px 20px;
+    border-radius: 34px;
   }
-  .orb i {
-    display: block; width: 3px; border-radius: 99px; background: rgba(255, 255, 255, 0.94);
-    height: 22%; animation: none;
+  button:focus-visible { outline: 2px solid #38e8d0; outline-offset: 2px; }
+
+  /* State 1: Exact compact Dynamic Island pill */
+  .compact-bar {
+    width: 100%; height: 100%; border: 0; padding: 0; background: transparent;
+    color: inherit; cursor: pointer; display: flex; align-items: center;
+    justify-content: space-between; -webkit-tap-highlight-color: transparent;
   }
-  .island[data-state="listening"] .orb {
-    background: radial-gradient(circle at 30% 30%, #a5fff3 0%, #06b6d4 52%, #1d4ed8 100%);
-    box-shadow: 0 0 26px rgba(56, 232, 208, 0.9);
-    animation: pulse 1.05s ease-in-out infinite;
+  .compact-icon {
+    width: 24px; height: 24px; border-radius: 6px; object-fit: cover; flex-shrink: 0;
+    display: block; background: #fff;
   }
-  .island[data-state="listening"] .orb::after {
-    content: ""; position: absolute; inset: -4px; border-radius: 50%;
-    border: 2px solid rgba(56, 232, 208, 0.85); animation: ripple 1.25s ease-out infinite; pointer-events: none;
+
+  /* Animated vertical teal waveform bars */
+  .wave {
+    display: inline-flex; align-items: center; gap: 2.5px; height: 20px; flex-shrink: 0;
   }
-  .island[data-state="thinking"] .orb {
-    background: radial-gradient(circle at 30% 30%, #fde68a 0%, #f5b041 55%, #fb7185 100%);
-    box-shadow: 0 0 24px rgba(245, 176, 65, 0.75);
-    animation: pulse 0.9s ease-in-out infinite;
+  .wave i {
+    display: block; width: 2.5px; border-radius: 99px; background: #2ee6a6;
+    height: 32%; transform-origin: center; animation: none;
   }
-  .island[data-state="thinking"] .orb i,
-  .island[data-state="listening"] .orb i,
-  .island[data-state="speaking"] .orb i { animation: wave 0.65s ease-in-out infinite; }
-  .island[data-state="paused"] .orb { filter: grayscale(0.8) brightness(0.7); box-shadow: none; animation: none !important; }
-  .island[data-state="paused"] .orb::after { display: none; }
-  .island[data-state="paused"] .orb i { animation: none !important; height: 14%; }
-  .island[data-state="idle"] .orb i { animation: none; height: 18%; }
-  .island[data-state="confirm"] .orb { background: radial-gradient(circle at 30% 30%, #fde68a 0%, #f59e0b 55%, #78350f 100%); }
-  @keyframes wave { 0%,100% { transform: scaleY(0.5); } 50% { transform: scaleY(1.7); } }
-  @keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.08); } }
-  @keyframes ripple { 0% { transform: scale(0.95); opacity: 0.9; } 100% { transform: scale(1.4); opacity: 0; } }
-  .copy {
-    flex: 1; min-width: 0; border: 0; background: transparent; color: inherit;
-    text-align: left; padding: 2px 4px 2px 0; cursor: pointer; display: flex; flex-direction: column;
+  .wave i:nth-child(1) { height: 34%; animation-delay: -0.1s; }
+  .wave i:nth-child(2) { height: 74%; animation-delay: -0.35s; }
+  .wave i:nth-child(3) { height: 100%; animation-delay: -0.2s; }
+  .wave i:nth-child(4) { height: 62%; animation-delay: -0.45s; }
+  .wave i:nth-child(5) { height: 38%; animation-delay: -0.15s; }
+  .island[data-state="listening"] .wave i,
+  .island[data-state="speaking"] .wave i {
+    animation: eq 0.72s ease-in-out infinite alternate;
   }
-  .brand {
-    font-size: 15px;
-    font-weight: 800;
-    letter-spacing: -0.025em;
-    background: linear-gradient(90deg, #fde68a 0%, #f5b041 55%, #fb7185 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+  .island[data-state="thinking"] .wave i {
+    background: #f5b041;
+    animation: eq 0.9s ease-in-out infinite alternate;
   }
-  .status { font-size: 12.5px; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-  .hold-btn, .end-btn {
-    width: 44px; height: 44px; border: 0; border-radius: 50%;
-    display: grid; place-items: center; cursor: pointer; flex-shrink: 0; color: #fff;
+  .island[data-state="confirm"] .wave i {
+    background: #f59e0b;
+    animation: eq 1.1s ease-in-out infinite alternate;
+  }
+  .island[data-state="paused"] .wave i {
+    background: rgba(148, 163, 184, 0.45);
+    animation: none !important;
+    transform: scaleY(0.32) !important;
+  }
+  .island[data-state="idle"] .wave i {
+    animation: none;
+    transform: scaleY(0.42);
+  }
+  @keyframes eq {
+    0% { transform: scaleY(0.28); }
+    100% { transform: scaleY(1); }
+  }
+
+  /* State 2: Exact expanded black Dynamic Island card */
+  .card-view { display: flex; flex-direction: column; gap: 14px; }
+  .card-head {
+    display: flex; align-items: center; gap: 14px;
+    border: 0; padding: 0; background: transparent; color: inherit;
+    text-align: left; cursor: pointer; width: 100%;
     -webkit-tap-highlight-color: transparent;
   }
-  .hold-btn { background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.2); }
-  .hold-btn[aria-pressed="true"] { background: #f59e0b; border-color: #fbbf24; color: #111827; }
-  .end-btn { background: #e11d48; box-shadow: 0 4px 14px rgba(225, 29, 72, 0.5); }
-  .pop { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
-  .transcript { margin: 0; padding: 7px 12px; border-radius: 14px; background: rgba(56, 232, 208, 0.12); color: #ccfbf1; font-size: 13px; }
-  .card { border-radius: 16px; padding: 10px 12px; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.18); display: flex; flex-direction: column; gap: 8px; }
-  .card p { margin: 0; font-size: 13px; }
-  .row { display: flex; gap: 8px; }
-  .primary { border: 0; background: #38e8d0; color: #041920; border-radius: 999px; padding: 7px 14px; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
-  .ghost { border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.08); color: #fff; border-radius: 999px; padding: 7px 14px; font: inherit; font-size: 12.5px; cursor: pointer; }
-  @media (prefers-reduced-motion: reduce) { *, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+  .app-icon {
+    width: 48px; height: 48px; border-radius: 12px; object-fit: cover;
+    background: #fff; flex-shrink: 0; display: block;
+    box-shadow: 0 4px 12px rgba(255, 255, 255, 0.08);
+  }
+  .meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .brand {
+    font-size: 17px; font-weight: 800; letter-spacing: -0.025em; line-height: 1.2;
+    background: linear-gradient(90deg, #fde68a 0%, #f5b041 55%, #fb7185 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .status {
+    font-size: 13.5px; color: #9ca3af; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+  .activity-track {
+    position: relative; width: 100%; height: 4px; border-radius: 99px;
+    background: rgba(255, 255, 255, 0.16); overflow: hidden;
+  }
+  .activity-fill {
+    position: absolute; inset: 0; width: 38%; border-radius: 99px;
+    background: linear-gradient(90deg, transparent, #2ee6a6, transparent);
+    transform: translateX(-100%); animation: none;
+  }
+  .island[data-state="listening"] .activity-fill,
+  .island[data-state="speaking"] .activity-fill {
+    animation: glide 1.8s ease-in-out infinite;
+  }
+  .island[data-state="thinking"] .activity-fill {
+    background: linear-gradient(90deg, transparent, #f5b041, transparent);
+    animation: glide 1.2s ease-in-out infinite;
+  }
+  .island[data-state="paused"] .activity-fill { display: none; }
+  @keyframes glide {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(300%); }
+  }
+  .transcript {
+    margin: 0; padding: 8px 12px; border-radius: 14px;
+    background: rgba(255, 255, 255, 0.08); color: #e5e7eb; font-size: 13px;
+  }
+  .confirm-box {
+    border-radius: 16px; padding: 10px 12px;
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .confirm-box p { margin: 0; font-size: 13px; color: #fef3c7; }
+  .confirm-row { display: flex; gap: 8px; }
+  .primary {
+    border: 0; background: #2ee6a6; color: #041b13; border-radius: 999px;
+    padding: 8px 16px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+  }
+  .ghost {
+    border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.08);
+    color: #fff; border-radius: 999px; padding: 8px 16px; font: inherit; font-size: 13px; cursor: pointer;
+  }
+  .controls {
+    display: flex; align-items: center; justify-content: center; gap: 28px; padding-top: 2px;
+  }
+  .hold-btn, .end-btn {
+    width: 48px; height: 48px; border: 0; border-radius: 50%;
+    display: grid; place-items: center; cursor: pointer; color: #fff;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .hold-btn {
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+  }
+  .hold-btn[aria-pressed="true"] {
+    background: #f5b041; border-color: #fde68a; color: #111827;
+  }
+  .end-btn {
+    background: #e11d48;
+    box-shadow: 0 6px 20px rgba(225, 29, 72, 0.5);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
 `;
 
-const PAUSE_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M7 5h3.5v14H7zm6.5 0H17v14h-3.5z"/></svg>';
-const PLAY_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>';
-const END_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 9c-2.6 0-5.1.8-7.2 2.2-.8.5-1.1 1.5-.7 2.4l1 2.2c.3.7 1.1 1 1.8.8l2.5-.8c.6-.2 1-.8.9-1.4l-.2-1.9c1.2-.3 2.5-.3 3.8 0l-.2 1.9c-.1.6.3 1.2.9 1.4l2.5.8c.7.2 1.5-.1 1.8-.8l1-2.2c.4-.9.1-1.9-.7-2.4C17.1 9.8 14.6 9 12 9z"/></svg>';
+const WAVE_HTML = '<span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>';
+const PAUSE_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M7 5h3.5v14H7zm6.5 0H17v14h-3.5z"/></svg>';
+const PLAY_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>';
+const END_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 9c-2.6 0-5.1.8-7.2 2.2-.8.5-1.1 1.5-.7 2.4l1 2.2c.3.7 1.1 1 1.8.8l2.5-.8c.6-.2 1-.8.9-1.4l-.2-1.9c1.2-.3 2.5-.3 3.8 0l-.2 1.9c-.1.6.3 1.2.9 1.4l2.5.8c.7.2 1.5-.1 1.8-.8l1-2.2c.4-.9.1-1.9-.7-2.4C17.1 9.8 14.6 9 12 9z"/></svg>';
 
 function detectLanguage(text, fallback = 'te') {
   if (/[\u0C00-\u0C7F]/u.test(text)) return 'te';
@@ -121,29 +189,14 @@ function detectLanguage(text, fallback = 'te') {
   if (window.spiciFlyHighOverlay) return;
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const synth = window.speechSynthesis;
-  let host, root, island, orbBtn, orb, copyBtn, statusEl, holdBtn, endBtn, pop, transcriptEl, confirmCard, confirmText, confirmYes, confirmNo;
+  let host, root, island, compactBar, cardView, cardHead, statusEl, holdBtn, endBtn, transcriptEl, confirmCard, confirmText, confirmYes, confirmNo;
   let lang = /^hi/i.test(navigator.language) ? 'hi' : 'te';
   let learned = {};
+  let expanded = false;
   let paused = false, recognition = null, screenStream = null, screenTimer = null;
   let lastPixels = null, screenChanged = false, pendingConfirm = null;
   let autoResume = false, restartTimer = null, resetTimer = null, lastEscape = -Infinity;
   let activeTurn = null, sessionHistory = [], wakeLock = null, bridgeToken = '';
-
-  async function acquireWakeLock() {
-    if (wakeLock || document.hidden || !navigator.wakeLock?.request) return;
-    try {
-      const lock = await navigator.wakeLock.request('screen');
-      if (paused || !host || host.hidden) { lock.release().catch(() => {}); return; }
-      wakeLock = lock;
-      lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; }, { once: true });
-    } catch { /* Wake Lock optional on unsupported browsers. */ }
-  }
-
-  function releaseWakeLock() {
-    const lock = wakeLock;
-    wakeLock = null;
-    lock?.release?.().catch(() => {});
-  }
 
   function safeStorage() { try { return window.localStorage; } catch { return null; } }
 
@@ -154,68 +207,61 @@ function detectLanguage(text, fallback = 'te') {
     root = host.attachShadow({ mode: 'open' });
     root.innerHTML = `
       <style>${STYLES}</style>
-      <section class="island" data-state="idle" aria-label="Fly High Feel the vibes">
-        <div class="bar">
-          <button type="button" class="orb-btn" aria-label="Toggle voice listening" aria-pressed="false">
-            <span class="orb" aria-hidden="true"></span>
+      <section class="island compact" data-state="idle" aria-label="Fly High Feel the vibes">
+        <button type="button" class="compact-bar" aria-label="Expand Fly High controls" aria-expanded="false">
+          <img class="compact-icon" src="/spici-icon-192.png" alt="Spici">
+          ${WAVE_HTML}
+        </button>
+        <div class="card-view" hidden>
+          <button type="button" class="card-head" aria-label="Collapse Fly High" aria-expanded="true">
+            <img class="app-icon" src="/spici-icon-192.png" alt="Spici">
+            <span class="meta">
+              <strong class="brand">Fly High</strong>
+              <output class="status" aria-live="polite">Feel the vibes</output>
+            </span>
+            ${WAVE_HTML}
           </button>
-          <button type="button" class="copy" aria-label="Hide Fly High">
-            <strong class="brand">Fly High</strong>
-            <output class="status" aria-live="polite">Feel the vibes</output>
-          </button>
-          <div class="actions">
-            <button type="button" class="hold-btn" aria-label="Hold" aria-pressed="false" title="Hold">${PAUSE_SVG}</button>
-            <button type="button" class="end-btn" aria-label="End call" title="End (Esc twice)">${END_SVG}</button>
-          </div>
-        </div>
-        <div class="pop" hidden>
+          <div class="activity-track" aria-hidden="true"><div class="activity-fill"></div></div>
           <p class="transcript" dir="auto" hidden></p>
-          <div class="card" hidden>
+          <div class="confirm-box" hidden>
             <p class="confirm-text"></p>
-            <div class="row">
+            <div class="confirm-row">
               <button type="button" class="primary yes">Open</button>
               <button type="button" class="ghost no">Cancel</button>
             </div>
+          </div>
+          <div class="controls">
+            <button type="button" class="hold-btn" aria-label="Hold" aria-pressed="false" title="Hold">${PAUSE_SVG}</button>
+            <button type="button" class="end-btn" aria-label="End call" title="End (Esc twice)">${END_SVG}</button>
           </div>
         </div>
       </section>
     `;
     document.body.append(host);
     island = root.querySelector('.island');
-    orbBtn = root.querySelector('.orb-btn');
-    orb = root.querySelector('.orb');
-    copyBtn = root.querySelector('.copy');
+    compactBar = root.querySelector('.compact-bar');
+    cardView = root.querySelector('.card-view');
+    cardHead = root.querySelector('.card-head');
     statusEl = root.querySelector('.status');
     holdBtn = root.querySelector('.hold-btn');
     endBtn = root.querySelector('.end-btn');
-    pop = root.querySelector('.pop');
     transcriptEl = root.querySelector('.transcript');
-    confirmCard = root.querySelector('.card');
+    confirmCard = root.querySelector('.confirm-box');
     confirmText = root.querySelector('.confirm-text');
     confirmYes = root.querySelector('.yes');
     confirmNo = root.querySelector('.no');
 
-    for (const h of [18, 34, 52, 30, 44, 22]) {
-      const bar = document.createElement('i');
-      bar.style.height = h + '%';
-      bar.style.animationDelay = (-h / 40) + 's';
-      orb.append(bar);
-    }
-
-    orbBtn.onclick = () => {
-      if (paused) { setPaused(false); return; }
-      const turningOn = !recognition;
-      startMic();
-      if (turningOn && !screenStream) requestScreen();
+    compactBar.onclick = () => {
+      setExpanded(true);
+      if (!recognition && !paused) startMic();
     };
-    copyBtn.onclick = close;
+    cardHead.onclick = () => setExpanded(false);
     holdBtn.onclick = () => setPaused(!paused);
     endBtn.onclick = close;
     confirmYes.onclick = () => {
       const action = pendingConfirm;
       closeConfirm();
       transcriptEl.hidden = true;
-      syncLayout();
       if (!action || paused) return;
       if (action.external) window.open(action.url, '_blank', 'noopener,noreferrer');
       else if (action.url) location.href = action.url;
@@ -224,23 +270,42 @@ function detectLanguage(text, fallback = 'te') {
     confirmNo.onclick = () => {
       closeConfirm();
       transcriptEl.hidden = true;
-      syncLayout();
       setState(autoResume ? 'listening' : 'idle', autoResume ? 'Listening…' : 'Feel the vibes');
       queueRestart(250);
     };
   }
 
-  function syncLayout() {
-    if (!pop) return;
-    const hasPop = !transcriptEl.hidden || !confirmCard.hidden;
-    pop.hidden = !hasPop;
-    island.classList.toggle('expanded', hasPop);
+  function setExpanded(next) {
+    expanded = next;
+    if (!island) return;
+    island.classList.toggle('compact', !expanded);
+    island.classList.toggle('expanded', expanded);
+    compactBar.hidden = expanded;
+    compactBar.setAttribute('aria-expanded', String(expanded));
+    cardView.hidden = !expanded;
+    cardHead.setAttribute('aria-expanded', String(expanded));
   }
 
   function setState(state, message = 'Feel the vibes') {
     if (!island) return;
     island.dataset.state = state;
     statusEl.textContent = message;
+  }
+
+  async function acquireWakeLock() {
+    if (wakeLock || document.hidden || !navigator.wakeLock?.request) return;
+    try {
+      const lock = await navigator.wakeLock.request('screen');
+      if (paused || !host || host.hidden) { lock.release().catch(() => {}); return; }
+      wakeLock = lock;
+      lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; }, { once: true });
+    } catch { /* Optional API. */ }
+  }
+
+  function releaseWakeLock() {
+    const lock = wakeLock;
+    wakeLock = null;
+    lock?.release?.().catch(() => {});
   }
 
   function silence() { try { synth?.cancel(); } catch { /* Optional API. */ } }
@@ -253,7 +318,6 @@ function detectLanguage(text, fallback = 'te') {
   function stopMic() {
     const active = recognition;
     recognition = null;
-    if (orbBtn) orbBtn.setAttribute('aria-pressed', 'false');
     try { active?.abort(); } catch { /* Ignore race. */ }
   }
 
@@ -291,22 +355,9 @@ function detectLanguage(text, fallback = 'te') {
     }, 600);
   }
 
-  async function requestScreen() {
-    if (screenStream || paused || !navigator.mediaDevices?.getDisplayMedia) return;
-    try {
-      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
-      if (paused || !host || host.hidden) { stream.getTracks().forEach(t => t.stop()); return; }
-      screenStream = stream;
-      stream.getVideoTracks()[0].onended = stopScreen;
-      startScreenObserver(stream);
-      if (recognition && !paused) setState('listening', 'Listening · Screen on');
-    } catch { stopScreen(); }
-  }
-
   function closeConfirm() {
     pendingConfirm = null;
     if (confirmCard) confirmCard.hidden = true;
-    syncLayout();
   }
 
   function speak(text, onDone) {
@@ -381,8 +432,7 @@ function detectLanguage(text, fallback = 'te') {
       return;
     }
     if (actionId === 'newChat') {
-      const btn = document.querySelector('#bot-new-chat-btn, [title="New chat"], [aria-label="New chat"]');
-      btn?.click?.();
+      document.querySelector('#bot-new-chat-btn, [title="New chat"], [aria-label="New chat"]')?.click?.();
       sessionHistory = [];
       setState('idle', action.label);
       queueRestart();
@@ -397,30 +447,26 @@ function detectLanguage(text, fallback = 'te') {
     const label = lang === 'te' ? action.labelTe : action.label;
     if (action.external) {
       if (actionId === 'whatsapp' && validBridgeToken(bridgeToken)) {
-        // Windows companion shows its own native confirmation before opening WhatsApp.
         setState('confirm', label);
         sendBridgeAction(bridgeToken, 'open_app', { app: 'whatsapp' })
           .then(() => { setState('idle', 'Feel the vibes'); queueRestart(350); })
-          .catch(() => {
-            pendingConfirm = action;
-            confirmText.textContent = spokenReply(lang, 'confirm', label);
-            confirmCard.hidden = false;
-            syncLayout();
-            speak(confirmText.textContent);
-            confirmYes.focus({ preventScroll: true });
-          });
+          .catch(() => showConfirm(action, label));
         return;
       }
-      pendingConfirm = action;
-      confirmText.textContent = spokenReply(lang, 'confirm', label);
-      confirmCard.hidden = false;
-      syncLayout();
-      setState('confirm', label);
-      speak(confirmText.textContent);
-      confirmYes.focus({ preventScroll: true });
+      showConfirm(action, label);
       return;
     }
     if (actionId === 'spici') return close();
+  }
+
+  function showConfirm(action, label) {
+    pendingConfirm = action;
+    confirmText.textContent = spokenReply(lang, 'confirm', label);
+    confirmCard.hidden = false;
+    setExpanded(true);
+    setState('confirm', label);
+    speak(confirmText.textContent);
+    confirmYes.focus({ preventScroll: true });
   }
 
   async function askBrain(text) {
@@ -435,12 +481,10 @@ function detectLanguage(text, fallback = 'te') {
       sessionHistory = [...sessionHistory, { role: 'user', text }, { role: 'assistant', text: reply }].slice(-6);
       transcriptEl.textContent = reply.length > 180 ? reply.slice(0, 180) + '…' : reply;
       transcriptEl.hidden = false;
-      syncLayout();
       speak(reply, () => {
         if (autoResume && !paused && !pendingConfirm && host && !host.hidden) {
           transcriptEl.hidden = true;
           transcriptEl.textContent = '';
-          syncLayout();
           queueRestart(220);
         }
       });
@@ -461,19 +505,16 @@ function detectLanguage(text, fallback = 'te') {
     lang = detectLanguage(text, lang);
     transcriptEl.textContent = text;
     transcriptEl.hidden = false;
-    syncLayout();
     const match = matchCommand(text, learned);
     if (match.id !== 'unknown') {
       executeAction(match.id);
       return;
     }
-    // Natural spoken command/question → continuous Freefall-style AI reply loop.
     askBrain(text);
   }
 
   function startMic() {
-    if (recognition) { autoResume = false; clearTimeout(restartTimer); stopMic(); setState('idle', 'Feel the vibes'); return; }
-    if (paused || !host || host.hidden || !Recognition) return;
+    if (recognition || paused || !host || host.hidden || !Recognition) return;
     clearTimeout(restartTimer);
     silence();
     closeConfirm();
@@ -483,7 +524,6 @@ function detectLanguage(text, fallback = 'te') {
       rec.lang = `${lang}-IN`;
       rec.interimResults = true;
       rec.maxAlternatives = 1;
-      orbBtn.setAttribute('aria-pressed', 'true');
       setState('listening', screenStream ? 'Listening · Screen on' : 'Listening…');
       rec.onresult = event => {
         if (rec !== recognition) return;
@@ -492,7 +532,6 @@ function detectLanguage(text, fallback = 'te') {
         if (text) {
           transcriptEl.textContent = text;
           transcriptEl.hidden = false;
-          syncLayout();
         }
         if (result?.isFinal && text) {
           stopMic();
@@ -513,11 +552,9 @@ function detectLanguage(text, fallback = 'te') {
       rec.onend = () => {
         if (rec === recognition) {
           recognition = null;
-          orbBtn.setAttribute('aria-pressed', 'false');
           if (!pendingConfirm && !activeTurn && !paused && host && !host.hidden) {
             transcriptEl.hidden = true;
             transcriptEl.textContent = '';
-            syncLayout();
             setState(autoResume ? 'listening' : 'idle', autoResume ? 'Listening…' : 'Feel the vibes');
             if (autoResume) queueRestart(250);
           }
@@ -543,7 +580,8 @@ function detectLanguage(text, fallback = 'te') {
     host.hidden = false;
     transcriptEl.hidden = true;
     closeConfirm();
-    setState('idle', 'Feel the vibes');
+    setExpanded(false);
+    setState('listening', 'Listening…');
     startMic();
   }
 
@@ -561,6 +599,7 @@ function detectLanguage(text, fallback = 'te') {
     silence();
     closeConfirm();
     paused = false;
+    setExpanded(false);
     if (transcriptEl) { transcriptEl.hidden = true; transcriptEl.textContent = ''; }
     if (host) host.hidden = true;
   }
@@ -616,6 +655,12 @@ function detectLanguage(text, fallback = 'te') {
     else open();
   }, true);
 
+  document.addEventListener('pointerdown', event => {
+    if (expanded && host && !host.hidden && !event.composedPath().includes(island) && !pendingConfirm) {
+      setExpanded(false);
+    }
+  }, { passive: true });
+
   document.addEventListener('keydown', event => {
     if (!host || host.hidden || event.key !== 'Escape' || event.repeat) return;
     const now = performance.now();
@@ -631,6 +676,8 @@ function detectLanguage(text, fallback = 'te') {
   window.spiciFlyHighOverlay = {
     open,
     close,
+    expand: () => setExpanded(true),
+    collapse: () => setExpanded(false),
     isOpen: () => !!(host && !host.hidden),
     pairBridge: token => {
       if (!validBridgeToken(token)) return false;
