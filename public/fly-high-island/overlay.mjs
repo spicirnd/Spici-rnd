@@ -1,5 +1,6 @@
-import { ACTIONS, matchCommand, loadLearned, spokenReply } from './commands.mjs?v=10';
-import { changedRegion } from '../fly-high/screen.mjs?v=10';
+import { ACTIONS, matchCommand, loadLearned, spokenReply } from './commands.mjs?v=17';
+import { changedRegion } from '../fly-high/screen.mjs?v=17';
+import { converse } from '../fly-high/core.mjs?v=17';
 
 const STYLES = `
   * { box-sizing: border-box; }
@@ -25,6 +26,7 @@ const STYLES = `
   }
   .island.expanded { border-radius: 26px; width: min(390px, calc(100vw - 24px)); padding: 9px 12px 12px 10px; }
   .island[data-state="listening"] { border-color: #38e8d0; }
+  .island[data-state="thinking"] { border-color: #f5b041; }
   .island[data-state="speaking"] { border-color: #60a5fa; }
   .island[data-state="confirm"] { border-color: #f59e0b; }
   .island[data-state="paused"] { border-color: rgba(148, 163, 184, 0.4); }
@@ -53,6 +55,12 @@ const STYLES = `
     content: ""; position: absolute; inset: -4px; border-radius: 50%;
     border: 2px solid rgba(56, 232, 208, 0.85); animation: ripple 1.25s ease-out infinite; pointer-events: none;
   }
+  .island[data-state="thinking"] .orb {
+    background: radial-gradient(circle at 30% 30%, #fde68a 0%, #f5b041 55%, #fb7185 100%);
+    box-shadow: 0 0 24px rgba(245, 176, 65, 0.75);
+    animation: pulse 0.9s ease-in-out infinite;
+  }
+  .island[data-state="thinking"] .orb i,
   .island[data-state="listening"] .orb i,
   .island[data-state="speaking"] .orb i { animation: wave 0.65s ease-in-out infinite; }
   .island[data-state="paused"] .orb { filter: grayscale(0.8) brightness(0.7); box-shadow: none; animation: none !important; }
@@ -68,8 +76,9 @@ const STYLES = `
     text-align: left; padding: 2px 4px 2px 0; cursor: pointer; display: flex; flex-direction: column;
   }
   .brand {
-    font-size: 13px;
+    font-size: 15px;
     font-weight: 800;
+    letter-spacing: -0.025em;
     background: linear-gradient(90deg, #fde68a 0%, #f5b041 55%, #fb7185 100%);
     -webkit-background-clip: text;
     background-clip: text;
@@ -115,6 +124,7 @@ function detectLanguage(text, fallback = 'te') {
   let paused = false, recognition = null, screenStream = null, screenTimer = null;
   let lastPixels = null, screenChanged = false, pendingConfirm = null;
   let autoResume = false, restartTimer = null, resetTimer = null, lastEscape = -Infinity;
+  let activeTurn = null, sessionHistory = [];
 
   function safeStorage() { try { return window.localStorage; } catch { return null; } }
 
@@ -190,12 +200,14 @@ function detectLanguage(text, fallback = 'te') {
       if (!action || paused) return;
       if (action.external) window.open(action.url, '_blank', 'noopener,noreferrer');
       else if (action.url) location.href = action.url;
+      queueRestart(350);
     };
     confirmNo.onclick = () => {
       closeConfirm();
       transcriptEl.hidden = true;
       syncLayout();
-      setState(recognition ? 'listening' : 'idle', recognition ? 'Listening…' : 'Feel the vibes');
+      setState(autoResume ? 'listening' : 'idle', autoResume ? 'Listening…' : 'Feel the vibes');
+      queueRestart(250);
     };
   }
 
@@ -213,6 +225,11 @@ function detectLanguage(text, fallback = 'te') {
   }
 
   function silence() { try { synth?.cancel(); } catch { /* Optional API. */ } }
+
+  function cancelTurn() {
+    activeTurn?.abort();
+    activeTurn = null;
+  }
 
   function stopMic() {
     const active = recognition;
@@ -295,6 +312,7 @@ function detectLanguage(text, fallback = 'te') {
     if (paused) {
       autoResume = false;
       clearTimeout(restartTimer);
+      cancelTurn();
       stopMic();
       silence();
       closeConfirm();
@@ -305,26 +323,53 @@ function detectLanguage(text, fallback = 'te') {
     }
   }
 
-  function queueRestart() {
+  function queueRestart(delayMs = 260) {
     clearTimeout(restartTimer);
-    if (!autoResume || paused || pendingConfirm || !host || host.hidden || document.hidden) return;
+    if (!autoResume || paused || pendingConfirm || activeTurn || !host || host.hidden || document.hidden) return;
     restartTimer = setTimeout(() => {
-      if (autoResume && !recognition && !paused && !pendingConfirm && host && !host.hidden && !document.hidden) startMic();
-    }, 350);
+      if (autoResume && !recognition && !paused && !pendingConfirm && !activeTurn && host && !host.hidden && !document.hidden) startMic();
+    }, delayMs);
   }
 
   function executeAction(actionId) {
     const action = ACTIONS[actionId];
     if (!action) return;
     closeConfirm();
+    cancelTurn();
     if (actionId === 'stop') return close();
     if (actionId === 'pause') return setPaused(true);
     if (actionId === 'resume') return setPaused(false);
     if (paused) return;
+    if (actionId === 'scrollDown') {
+      window.scrollBy({ top: Math.round(window.innerHeight * 0.65), behavior: 'smooth' });
+      setState('idle', action.label);
+      queueRestart();
+      return;
+    }
+    if (actionId === 'scrollUp') {
+      window.scrollBy({ top: -Math.round(window.innerHeight * 0.65), behavior: 'smooth' });
+      setState('idle', action.label);
+      queueRestart();
+      return;
+    }
+    if (actionId === 'scrollTop') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      setState('idle', action.label);
+      queueRestart();
+      return;
+    }
+    if (actionId === 'newChat') {
+      const btn = document.querySelector('#bot-new-chat-btn, [title="New chat"], [aria-label="New chat"]');
+      btn?.click?.();
+      sessionHistory = [];
+      setState('idle', action.label);
+      queueRestart();
+      return;
+    }
     if (['te', 'hi', 'en'].includes(actionId)) {
       lang = actionId;
       setState('idle', action.labelTe);
-      speak(action.labelTe, () => { if (autoResume) startMic(); });
+      speak(action.labelTe, () => queueRestart());
       return;
     }
     const label = lang === 'te' ? action.labelTe : action.label;
@@ -341,23 +386,52 @@ function detectLanguage(text, fallback = 'te') {
     if (actionId === 'spici') return close();
   }
 
+  async function askBrain(text) {
+    cancelTurn();
+    const current = activeTurn = new AbortController();
+    setState('thinking', 'Thinking…');
+    try {
+      const reply = await converse(text, sessionHistory, lang, current.signal, () => {});
+      if (activeTurn !== current || current.signal.aborted || paused || !host || host.hidden) return;
+      activeTurn = null;
+      if (!reply) throw Error('Empty reply');
+      sessionHistory = [...sessionHistory, { role: 'user', text }, { role: 'assistant', text: reply }].slice(-6);
+      transcriptEl.textContent = reply.length > 180 ? reply.slice(0, 180) + '…' : reply;
+      transcriptEl.hidden = false;
+      syncLayout();
+      speak(reply, () => {
+        if (autoResume && !paused && !pendingConfirm && host && !host.hidden) {
+          transcriptEl.hidden = true;
+          transcriptEl.textContent = '';
+          syncLayout();
+          queueRestart(220);
+        }
+      });
+    } catch {
+      if (activeTurn !== current) return;
+      activeTurn = null;
+      if (!paused && host && !host.hidden) {
+        setState('listening', 'Listening…');
+        queueRestart(400);
+      }
+    }
+  }
+
   function handleCommand(raw) {
     clearTimeout(resetTimer);
-    const text = String(raw || '').trim().slice(0, 120);
+    const text = String(raw || '').trim().slice(0, 240);
     if (!text) return;
     lang = detectLanguage(text, lang);
     transcriptEl.textContent = text;
     transcriptEl.hidden = false;
     syncLayout();
     const match = matchCommand(text, learned);
-    if (match.id !== 'unknown') return executeAction(match.id);
-    resetTimer = setTimeout(() => {
-      if (!pendingConfirm && !paused && transcriptEl) {
-        transcriptEl.hidden = true;
-        transcriptEl.textContent = '';
-        syncLayout();
-      }
-    }, 2200);
+    if (match.id !== 'unknown') {
+      executeAction(match.id);
+      return;
+    }
+    // Natural spoken command/question → continuous Freefall-style AI reply loop.
+    askBrain(text);
   }
 
   function startMic() {
@@ -386,7 +460,6 @@ function detectLanguage(text, fallback = 'te') {
         if (result?.isFinal && text) {
           stopMic();
           handleCommand(text);
-          queueRestart();
         }
       };
       rec.onerror = event => {
@@ -397,19 +470,19 @@ function detectLanguage(text, fallback = 'te') {
           setState('idle', 'Feel the vibes');
           return;
         }
-        if (autoResume && event?.error === 'no-speech') queueRestart();
+        if (autoResume && !paused && !activeTurn && !pendingConfirm) queueRestart(450);
         else setState('idle', 'Feel the vibes');
       };
       rec.onend = () => {
         if (rec === recognition) {
           recognition = null;
           orbBtn.setAttribute('aria-pressed', 'false');
-          if (!pendingConfirm && !paused && host && !host.hidden) {
+          if (!pendingConfirm && !activeTurn && !paused && host && !host.hidden) {
             transcriptEl.hidden = true;
             transcriptEl.textContent = '';
             syncLayout();
-            setState('idle', 'Feel the vibes');
-            queueRestart();
+            setState(autoResume ? 'listening' : 'idle', autoResume ? 'Listening…' : 'Feel the vibes');
+            if (autoResume) queueRestart(250);
           }
         }
       };
@@ -441,6 +514,8 @@ function detectLanguage(text, fallback = 'te') {
     clearTimeout(restartTimer);
     lastEscape = -Infinity;
     autoResume = false;
+    cancelTurn();
+    sessionHistory = [];
     stopMic();
     stopScreen();
     silence();
@@ -509,7 +584,7 @@ function detectLanguage(text, fallback = 'te') {
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && host && !host.hidden) { stopMic(); stopScreen(); silence(); }
+    if (document.hidden && host && !host.hidden) { cancelTurn(); stopMic(); stopScreen(); silence(); }
   });
   window.addEventListener('pagehide', close);
 

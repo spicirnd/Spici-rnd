@@ -16,7 +16,11 @@ export const ACTIONS = Object.freeze({
   en: Object.freeze({ id: 'en', label: 'English', labelTe: 'ఇంగ్లీష్', external: false }),
   dry: Object.freeze({ id: 'dry', label: 'Dry-run mode', labelTe: 'డ్రై-రన్ మోడ్', external: false }),
   guide: Object.freeze({ id: 'guide', label: 'Guide mode', labelTe: 'గైడ్ మోడ్', external: false }),
-  drive: Object.freeze({ id: 'drive', label: 'Drive mode', labelTe: 'డ్రైవ్ మోడ్', external: false })
+  drive: Object.freeze({ id: 'drive', label: 'Drive mode', labelTe: 'డ్రైవ్ మోడ్', external: false }),
+  scrollDown: Object.freeze({ id: 'scrollDown', label: 'Scroll down', labelTe: 'కిందకి స్క్రోల్', external: false }),
+  scrollUp: Object.freeze({ id: 'scrollUp', label: 'Scroll up', labelTe: 'పైకి స్క్రోల్', external: false }),
+  scrollTop: Object.freeze({ id: 'scrollTop', label: 'Top of page', labelTe: 'పేజీ పైకి', external: false }),
+  newChat: Object.freeze({ id: 'newChat', label: 'New chat', labelTe: 'కొత్త చాట్', external: false })
 });
 
 export const LEARNABLE_ACTIONS = Object.freeze([
@@ -52,7 +56,11 @@ const BASE_PHRASES = {
     'open google', 'google',
     'ఓపెన్ గూగుల్', 'గూగుల్ ఓపెన్', 'గూగుల్ తెరువు', 'గూగుల్',
     'गूगल खोलो', 'ओपन गूगल'
-  ]
+  ],
+  scrollDown: ['scroll down', 'move down', 'page down', 'కిందకి స్క్రోల్', 'కిందికి స్క్రోల్', 'కిందకి', 'నీచే స్క్రోల్', 'नीचे स्क्रॉल', 'नीचे जाओ'],
+  scrollUp: ['scroll up', 'move up', 'page up', 'పైకి స్క్రోల్', 'పైకి', 'ऊपर स्क्रॉल', 'ऊपर जाओ'],
+  scrollTop: ['go to top', 'scroll to top', 'top of page', 'మొదటికి వెళ్ళు', 'పేజీ పైకి', 'सबसे ऊपर जाओ'],
+  newChat: ['new chat', 'start new chat', 'కొత్త చాట్', 'नया चैट']
 };
 
 const PREFIX_NOISE = /^(?:hey\s+fly\s+high|fly\s+high|hey\s+spici|spici|please|plz|దయచేసి|कृपया)\s+/iu;

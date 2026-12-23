@@ -22,6 +22,9 @@ test('matches natural Telugu, Hindi and English commands including polite suffix
   assert.equal(matchCommand('గైడ్ మోడ్').id, 'guide');
   assert.equal(matchCommand('డార్క్ మోడ్').id, 'theme');
   assert.equal(matchCommand('ఓపెన్ యూట్యూబ్').id, 'youtube');
+  assert.equal(matchCommand('కిందకి స్క్రోల్').id, 'scrollDown');
+  assert.equal(matchCommand('scroll up').id, 'scrollUp');
+  assert.equal(matchCommand('కొత్త చాట్').id, 'newChat');
   assert.equal(matchCommand('unknown custom phrase').id, 'unknown');
   assert.equal(normalizePhrase('  Hey Fly High,  ఓపెన్   వాట్సాప్!  '), 'ఓపెన్ వాట్సాప్');
 });

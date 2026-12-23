@@ -166,13 +166,13 @@ button:focus-visible, a:focus-visible, select:focus-visible {
 }
 
 .brand {
-  font-size: 13.5px;
+  font-size: 15px;
   font-weight: 800;
+  letter-spacing: -0.025em;
   background: linear-gradient(90deg, #fde68a 0%, #f5b041 55%, #fb7185 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  letter-spacing: 0.01em;
 }
 
 #status {
