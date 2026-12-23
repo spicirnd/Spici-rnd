@@ -10,6 +10,25 @@ $first = [Activator]::CreateInstance($type,$true)
 $second = [Activator]::CreateInstance($type,$true)
 try {
     $static = [Reflection.BindingFlags]'NonPublic,Static'
+    Add-Type -AssemblyName UIAutomationClient
+    $local = [System.Windows.Automation.AutomationElement]::FromHandle($second.Handle)
+    if ($local.Current.ProcessId -ne $PID -or $type.GetMethod('Eligible',$static).Invoke($null,@($local))) {
+        throw 'Local panel must never be an action target'
+    }
+    $type.GetField('target',$flags).SetValue($first,$local)
+    $take = $type.GetMethod('TakeSelection',$flags)
+    if (![object]::ReferenceEquals($take.Invoke($first,@()),$local) -or $null -ne $take.Invoke($first,@())) {
+        throw 'Selection must be consumed exactly once'
+    }
+    $current = $type.GetMethod('CurrentSelection',$flags)
+    $generation = Get-PanelValue $first 'generation'
+    $now = (Get-PanelValue $first 'clock').ElapsedMilliseconds
+    $deadline = $now + 12000
+    if (!$current.Invoke($first,@($generation,$deadline))) {throw 'Live selection rejected'}
+    if ($current.Invoke($first,@($generation,$now))) {throw 'Expired selection allowed'}
+    $type.GetMethod('Stop',$flags).Invoke($first,@())
+    if ($current.Invoke($first,@($generation,$deadline))) {throw 'Stopped selection allowed'}
+    'PASS real UI Automation self-target rejection, single use, selection deadline and Stop invalidation'
     $command = $type.GetMethod('Command',$static)
     $shared = Get-Content "$PSScriptRoot\..\..\native\fly-high\apple\commands.json" -Raw -Encoding UTF8 | ConvertFrom-Json
     foreach ($lang in 'en','hi','te') {

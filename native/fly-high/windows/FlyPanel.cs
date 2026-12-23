@@ -15,6 +15,10 @@ sealed class FlyPanel : Form {
     readonly Button focus = new Button { Text="Focus highlighted control", AutoSize=true, Visible=false };
     readonly Button scroll = new Button { Text="Scroll highlighted control down", AutoSize=true, Visible=false };
     AutomationElement target;
+    const int SelectionMs = 12000;
+    readonly System.Diagnostics.Stopwatch clock=System.Diagnostics.Stopwatch.StartNew();
+    long deadline;
+    static readonly int panelProcess=System.Diagnostics.Process.GetCurrentProcess().Id;
     System.Windows.Rect bounds;
     readonly Timer timer = new Timer { Interval=3000 };
     SpeechRecognitionEngine engine;
@@ -58,6 +62,13 @@ sealed class FlyPanel : Form {
     static bool Supported(string cmd) { return Command("en",cmd)!=""; }
     static bool Allowed(bool password,bool offscreen,bool enabled) {
         return !password && !offscreen && enabled;
+    }
+    static bool Eligible(AutomationElement element) {
+        var info=element.Current;
+        return info.ProcessId!=panelProcess && Allowed(info.IsPassword,info.IsOffscreen,info.IsEnabled);
+    }
+    bool CurrentSelection(int ticket,long expires) {
+        return clock.ElapsedMilliseconds<expires && generation==ticket;
     }
     FlyPanel() {
         Text="Spici Fly High";
@@ -189,24 +200,29 @@ sealed class FlyPanel : Form {
         timer.Interval=3000;
         timer.Start();
     }
-    async void Act(bool down) {
+    AutomationElement TakeSelection() {
         var selected=target;
+        target=null;
+        return selected;
+    }
+    async void Act(bool down) {
+        var selected=TakeSelection();
         if(selected==null) return;
+        long expires=deadline;
         var expected=bounds;
         int ticket=generation;
         focus.Visible=scroll.Visible=false;
         guide.Text="Verifying highlighted control…";
         try {
             await Task.Run(delegate {
-                var info=selected.Current;
-                if(!Allowed(info.IsPassword,info.IsOffscreen,info.IsEnabled) ||
-                   info.BoundingRectangle!=expected) throw new InvalidOperationException();
+                if(!CurrentSelection(ticket,expires) || !Eligible(selected) ||
+                   selected.Current.BoundingRectangle!=expected) throw new InvalidOperationException();
                 if(down) {
                     var pattern=(ScrollPattern)selected.GetCurrentPattern(ScrollPattern.Pattern);
-                    if(pattern.Current.VerticallyScrollable && ticket==generation)
+                    if(pattern.Current.VerticallyScrollable && CurrentSelection(ticket,expires))
                         pattern.Scroll(ScrollAmount.NoAmount,ScrollAmount.SmallIncrement);
                     else throw new InvalidOperationException();
-                } else if(info.IsKeyboardFocusable && ticket==generation) selected.SetFocus();
+                } else if(selected.Current.IsKeyboardFocusable && CurrentSelection(ticket,expires)) selected.SetFocus();
                 else throw new InvalidOperationException();
             });
             if(ticket!=generation) return;
@@ -225,9 +241,8 @@ sealed class FlyPanel : Form {
         try {
             var result=await Task.Run(delegate {
                 var element=AutomationElement.FromPoint(new System.Windows.Point(p.X,p.Y));
+                if(!Eligible(element)) throw new InvalidOperationException();
                 var info=element.Current;
-                if(!Allowed(info.IsPassword,info.IsOffscreen,info.IsEnabled) ||
-                    info.ProcessId==System.Diagnostics.Process.GetCurrentProcess().Id) throw new InvalidOperationException();
                 object pattern;
                 bool canScroll=element.TryGetCurrentPattern(ScrollPattern.Pattern,out pattern) &&
                     ((ScrollPattern)pattern).Current.VerticallyScrollable;
@@ -239,13 +254,14 @@ sealed class FlyPanel : Form {
             if(r.IsEmpty || r.Width<4 || r.Height<4 || r.Width>2000 || r.Height>1400) throw new InvalidOperationException();
             guide.Text="Control · "+result.Kind+" · selection expires in 12 seconds";
             target=result.Element;
+            deadline=clock.ElapsedMilliseconds+SelectionMs;
             bounds=r;
             focus.Visible=result.Focus;
             scroll.Visible=result.Scroll;
             marker=new Outline();
             marker.Bounds=new Rectangle((int)r.X,(int)r.Y,(int)r.Width,(int)r.Height);
             marker.Show();
-            timer.Interval=12000;
+            timer.Interval=SelectionMs;
             timer.Start();
         } catch(Exception) { if(ticket==generation) { ResetGuide(); guide.Text="Control unavailable"; } }
     }
