@@ -1,4 +1,4 @@
-import {intent,converse,plan,assist,internationalNumber} from './core.mjs';
+import {intent,converse,plan,assist,internationalNumber,connectPlanner} from './core.mjs';
 import {screenPreview} from './screen.mjs';
 (() => {
   const get = selector => document.querySelector(selector);
@@ -202,6 +202,8 @@ import {screenPreview} from './screen.mjs';
   get('#open').onclick = () => { get('#bubble').click(); input.focus(); };
   let queue = [];
   let proposed = [];
+  let planner;
+  const checkPlan=get('#check-plan');
   const still = get('#still'), review = get('#review');
   function resetAssistance() {
     proposed = [];
@@ -313,6 +315,8 @@ import {screenPreview} from './screen.mjs';
     get('#history').open = false;
   }
   function stop() {
+    planner=null;
+    checkPlan.hidden=true;
     get('#assist').hidden = get('#translate').hidden = true;
     checkLive?.abort();
     get('#live-panel').hidden = true;
@@ -348,6 +352,8 @@ import {screenPreview} from './screen.mjs';
     else lastEscape = event.timeStamp;
   });
   online.onchange = async () => {
+    planner=null;
+    checkPlan.hidden=true;
     interrupt();
     historyTurns = [];
     checkLive?.abort();
@@ -355,6 +361,9 @@ import {screenPreview} from './screen.mjs';
     get('#assist').hidden = get('#translate').hidden = true;
     if (!online.checked || location.protocol !== 'https:') return;
     const {signal} = checkLive = new AbortController();
+    connectPlanner(signal).then(check=>{
+      if (!signal.aborted) { planner=check; checkPlan.hidden=false; }
+    }).catch(()=>{});
     fetch('/api/fly-high/assist',{signal,cache:'no-store'}).then(async res=>{
       if (res.ok && (await res.json()).available === true && !signal.aborted) {
         get('#assist').hidden = get('#translate').hidden = false;
@@ -410,6 +419,33 @@ import {screenPreview} from './screen.mjs';
     } catch { recognition = null; render(); report('Dictation unavailable.'); }
   }
   const targets = new Map([['theme','#theme'],['screen','#screen'],['whatsapp','#whatsapp']]);
+  function offerSteps(steps) {
+    proposed=steps;
+    if (!steps.length) return;
+    const button=get('#use-plan');
+    button.textContent='Review · '+steps.map(id=>get(targets.get(id)).textContent).join(' → ');
+    button.hidden=false;
+  }
+  checkPlan.onclick=async ()=>{
+    if (!planner || paused || !online.checked) return;
+    const command=input.value.trim();
+    if (!plan(command).length) return report('Try “Change theme then open WhatsApp”.');
+    if (!confirm('Send these steps to Spici for a read-only check?\n\n'+command)) return;
+    interrupt();
+    const current=request=new AbortController();
+    report('Checking steps…');
+    try {
+      const steps=await planner(command,current.signal);
+      if (request!==current) return;
+      offerSteps(steps);
+      record('MCP · preview verified');
+      report('Steps verified. Review before continuing.');
+    } catch {
+      if (request===current) report('Unable to verify the plan. No action taken.');
+    } finally {
+      if (request===current) request=null;
+    }
+  };
   get('#freeze').onclick = () => {
     const preview = get('canvas');
     if (paused || preview.hidden || !input.value.trim()) return report('Start screen preview and enter a question first.');
@@ -472,12 +508,7 @@ import {screenPreview} from './screen.mjs';
         get('#question').textContent = result.text;
       } else {
         append('Suggested plan · '+result.text);
-        proposed = result.steps;
-        if (proposed.length) {
-          const button = get('#use-plan');
-          button.textContent = 'Review · '+proposed.map(id=>get(targets.get(id)).textContent).join(' → ');
-          button.hidden = false;
-        }
+        offerSteps(result.steps);
       }
       report('Review the suggestion. No action taken.');
       record(kind+' · suggestion ready');

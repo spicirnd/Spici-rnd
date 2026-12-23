@@ -98,3 +98,38 @@ export function plan(text) {
   const actions = text.split(/\s+(?:then|తర్వాత|फिर)\s+/iu).map(intent);
   return actions.length <= 5 && actions.every(action=>operations.has(action)) ? actions : [];
 }
+
+// Same-origin MCP only. The tool may confirm the local plan, never expand it.
+export async function connectPlanner(signal) {
+  const protocolVersion='2025-06-18';
+  let sequence=0;
+  async function rpc(method,params,abort=signal) {
+    const id = method==='notifications/initialized' ? undefined : ++sequence;
+    const response=await fetch('/api/fly-high/mcp',{
+      method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',signal:abort,
+      headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream',
+        'MCP-Protocol-Version':protocolVersion},
+      body:JSON.stringify({jsonrpc:'2.0',id,method,params})
+    });
+    if (abort.aborted || !response.ok) throw Error();
+    if (id===undefined && response.status===202) return;
+    const message=await response.json();
+    if (message.jsonrpc!=='2.0' || message.id!==id || message.error || !message.result) throw Error();
+    return message.result;
+  }
+  const hello=await rpc('initialize',{protocolVersion,capabilities:{},clientInfo:{name:'Spici Fly High',version:'0.2.0'}});
+  if (hello.protocolVersion!==protocolVersion || !hello.capabilities?.tools) throw Error();
+  await rpc('notifications/initialized',{});
+  const {tools}=await rpc('tools/list',{});
+  const name='preview_actions';
+  if (!tools.some(t=>t.name===name && t.annotations?.readOnlyHint===true)) throw Error();
+  return async (command,abort)=>{
+    const local=plan(command);
+    if (signal.aborted || abort.aborted || !local.length) throw Error();
+    const result=await rpc('tools/call',{name,arguments:{command}},abort);
+    if (signal.aborted || abort.aborted || result.isError || result.content?.length!==1 || result.content[0].type!=='text') throw Error();
+    const {steps}=JSON.parse(result.content[0].text);
+    if (JSON.stringify(steps)!==JSON.stringify(local)) throw Error();
+    return local;
+  };
+}

@@ -22,7 +22,19 @@ Run .\native\fly-high\windows\build.ps1 from PowerShell on Windows with .NET Fra
 
 ## Read-only planning endpoint
 
-POST /api/fly-high/mcp is registered only when FLY_HIGH_MCP_ORIGIN is configured with an exact HTTPS origin (no trailing slash). Existing Spici sign-in, matching host and browser Origin are required. No credentials are bundled. The stateless [MCP HTTP transport](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports) subset accepts initialize, ping, tools/list and tools/call for preview_actions with a command string. Results contain only allowlisted step IDs. No device execution or external IDE authorization is available. Verify against staging with authenticated and expired sessions before enabling.
+POST /api/fly-high/mcp is registered only when FLY_HIGH_MCP_ORIGIN is configured with an exact HTTPS origin (no trailing slash). Existing Spici sign-in, matching host and browser Origin are required. The stateless [MCP HTTP transport](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports) accepts initialize, ping, tools/list and tools/call for preview_actions. Verify authenticated and expired sessions on staging before enabling.
+
+Enabling online chat on HTTPS starts tool discovery without sending a draft or command. If discovery succeeds, enter “change theme then open whatsapp” and select Check steps with Spici MCP. Only approved commands go to the endpoint. The browser rejects a different sequence and requires review before continuing. Drive still confirms each action.
+
+### Optional local editor preview
+
+The same planner can run as a [stdio server](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports) in an editor. It uses the local command dictionary only. No network listener, login, browser session or device permissions are involved. To generate the configuration snippet from the repository root in PowerShell, run
+
+```powershell
+@{mcpServers=@{'spici-fly-high'=@{command=(Get-Command node.exe).Source;args=@((Resolve-Path 'src/fly-high/mcp.js').Path)}}} | ConvertTo-Json -Depth 5
+```
+
+Use the resulting entry in the chosen client's [Claude Code](https://code.claude.com/docs/en/mcp) or [Cursor](https://cursor.com/docs/context/mcp) configuration. No client settings were changed. The local process and HTTP handshake were tested with `node --test tests/fly-high/mcp.test.mjs` using synthetic commands and a simulated session guard. Real editor connections and production credentials were not used.
 
 ## Packaging
 

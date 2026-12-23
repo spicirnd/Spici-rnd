@@ -9,7 +9,7 @@ const tool = {
 function guard(req,res,next) {
   const origin = process.env.FLY_HIGH_MCP_ORIGIN;
   if (!origin) return res.sendStatus(404);
-  if (!/^https:\/\/[^/]+$/.test(origin) || req.get('origin') !== origin ||
+  if (!/^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(origin) || req.get('origin') !== origin ||
       req.get('host') !== origin.slice(8) || !req.secure) return res.sendStatus(403);
   if (req.method !== 'POST') return res.set('Allow','POST').sendStatus(405);
   if (!req.is('application/json')) return res.sendStatus(415);
@@ -18,16 +18,17 @@ function guard(req,res,next) {
   res.set('Cache-Control','no-store');
   next();
 }
-async function handle(req,res) {
-  const {jsonrpc,id,method,params} = req.body || {};
+async function dispatch(message,ready=true) {
+  const {jsonrpc,id,method,params} = message || {};
   const validId = Number.isSafeInteger(id) || (typeof id === 'string' && id.length <= 128);
-  const reply = payload=>res.json({jsonrpc:'2.0',id:validId?id:null,...payload});
+  const reply = payload=>({jsonrpc:'2.0',id:validId?id:null,...payload});
   const fail = (code,message)=>reply({error:{code,message}});
   if (jsonrpc !== '2.0' || typeof method !== 'string') return fail(-32600,'Invalid request');
-  if (id === undefined) return res.status(202).end();
+  if (id === undefined) return null;
   if (!validId) return fail(-32600,'Invalid request');
   if (method === 'initialize') return reply({result:{protocolVersion:version,capabilities:{tools:{}},serverInfo:{name:'spici-fly-high',version:'0.1.0'}}});
   if (method === 'ping') return reply({result:{}});
+  if (!ready) return fail(-32002,'Initialize first');
   if (method === 'tools/list') return reply({result:{tools:[tool]}});
   if (method !== 'tools/call') return fail(-32601,'Unknown method');
   const args = params?.arguments;
@@ -39,4 +40,34 @@ async function handle(req,res) {
     return reply({result:{isError:!steps.length,content:[{type:'text',text:JSON.stringify({steps})}]}});
   } catch { return fail(-32603,'Planner unavailable'); }
 }
+async function handle(req,res) {
+  const response = await dispatch(req.body);
+  return response ? res.json(response) : res.status(202).end();
+}
+
+// Local editor transport. No server, account access or device actions.
+async function stdio() {
+  const {once} = require('node:events');
+  let pending = '', initialized = false;
+  for await (const chunk of process.stdin.setEncoding('utf8')) {
+    pending += chunk;
+    let end;
+    while ((end=pending.indexOf('\n'))!==-1) {
+      if (end>65536) throw Error();
+      const line=pending.slice(0,end);
+      pending=pending.slice(end+1);
+      let result;
+      try {
+        const message=JSON.parse(line);
+        result=await dispatch(message,initialized);
+        if (message?.method==='initialize' && result?.result) initialized=true;
+      } catch {
+        result={jsonrpc:'2.0',id:null,error:{code:-32700,message:'Parse error'}};
+      }
+      if (result && !process.stdout.write(JSON.stringify(result)+'\n')) await once(process.stdout,'drain');
+    }
+    if (pending.length>65536) throw Error();
+  }
+}
+if (require.main===module) stdio().catch(()=>{process.exitCode=1;});
 module.exports = {guard,handle};
