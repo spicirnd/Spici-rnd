@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {once} from 'node:events';
+import {once,EventEmitter} from 'node:events';
 import express from 'express';
 import planner from '../../src/fly-high/assist.js';
 import {assist} from '../../public/fly-high/core.mjs';
@@ -61,6 +61,52 @@ test('authenticated HTTP preview validates origin, applies quota, filters though
   await assert.rejects(ask);
   assert.equal(charges,2);
   assert.equal(calls,2);
+});
+
+test('timeouts and disconnects suppress late quota approvals and late plans',async t=>{
+  let expire,handler,release,signal;
+  const realTimer=globalThis.setTimeout;
+  t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>{
+    if (ms!==25000) return realTimer(fn,ms,...args);
+    expire=fn;
+    return undefined;
+  });
+  const fetchStub=t.mock.method(globalThis,'fetch',(_url,options)=>{
+    signal=options.signal;
+    return new Promise(resolve=>{release=resolve;});
+  });
+  const router={get(){},post(...args){handler=args.at(-1);}};
+  const req={is:()=>true,body:{kind:'plan',language:'en',text:'test workflow'}};
+  for (const stage of ['quota','provider']) {
+    for (const stop of ['timeout','close']) {
+      const res=Object.assign(new EventEmitter(),{
+        set(){},events:[],write(event){this.headersSent=true;this.events.push(event);},
+        sendStatus(status){this.status=status;this.end();},end(){this.writableEnded=true;}
+      });
+      signal=null;
+      const quota=()=>stage==='quota'?new Promise(resolve=>{release=resolve;}):true;
+      planner.register(router,null,null,quota,{FLY_HIGH_ASSIST_ORIGIN:'https://example.test',GEMINI_API_KEY:'test-only'});
+      const pending=handler(req,res);
+      await new Promise(resolve=>setImmediate(resolve));
+      if (stop==='timeout') expire();
+      else {res.destroyed=true;res.emit('close');}
+      await pending;
+      assert.equal(res.listenerCount('close'),0);
+      if (stage==='quota') {
+        assert.equal(fetchStub.mock.callCount(),0);
+        if (stop==='timeout') assert.equal(res.status,503);
+        release(true);
+      } else {
+        assert.equal(signal.aborted,true);
+        release(Response.json({candidates:[{finishReason:'STOP',content:{parts:[
+          {text:JSON.stringify({text:'late',steps:['theme'],box:[]})}
+        ]}}]}));
+      }
+      await new Promise(resolve=>setImmediate(resolve));
+      assert.doesNotMatch(res.events.join(''),/event: (step|done)|late/);
+      if (stop==='timeout') assert.ok(res.writableEnded);
+    }
+  }
 });
 
 test('no partial plan escapes a truncated or unexpected stream',async t=>{

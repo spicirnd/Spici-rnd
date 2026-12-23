@@ -63,16 +63,20 @@ function register(router, requireAuth, limit, quota, config=process.env) {
   router.post('/fly-high/assist',guard,requireAuth,limit,async(req,res)=>{
     if (!req.is('application/json') || !validateInput(req.body)) return res.sendStatus(400);
     const controller = new AbortController();
+    const cancelled = new Promise((_,reject)=>{
+      controller.signal.addEventListener('abort',()=>reject(Error('Cancelled')),{once:true});
+    });
     const abort = ()=>controller.abort();
     const timer = setTimeout(abort,25000);
     res.once('close',abort);
     const send = (event,data)=>res.write('event: '+event+'\ndata: '+JSON.stringify(data)+'\n\n');
     try {
-      if (!await quota(req,res,'text',1)) return;
-      if (res.destroyed) return;
+      if (res.destroyed || res.writableEnded) return;
+      if (!await Promise.race([quota(req,res,'text',1),cancelled])) return;
+      if (res.destroyed || res.writableEnded || controller.signal.aborted) return;
       res.set({'Content-Type':'text/event-stream','X-Accel-Buffering':'no'});
       send('status',{state:'processing'});
-      const result = await generate(req.body,key,controller.signal);
+      const result = await Promise.race([generate(req.body,key,controller.signal),cancelled]);
       if (res.destroyed || controller.signal.aborted) return;
       for (const action of result.steps) send('step',{action});
       send('done',{text:result.text,box:result.box});
