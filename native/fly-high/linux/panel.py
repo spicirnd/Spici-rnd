@@ -26,7 +26,11 @@ class Session:
                 player.wait()
 
     def submit(self, text):
-        text = text.strip()[:800]
+        text = text.strip()
+        if not text:
+            return 'empty'
+        if len(text) > 800:
+            return 'too_long'
         action = self.commands.get(text.lower().rstrip('.!?।').strip())
         self.silence()
         if action in ('stop', 'clear'):
@@ -38,7 +42,9 @@ class Session:
             self.paused = action == 'pause'
         elif action in ('mute', 'unmute'):
             self.muted = action == 'mute'
-        elif not self.paused:
+        elif self.paused:
+            return 'paused'
+        else:
             self.draft = text
         return action
 
@@ -72,7 +78,6 @@ def main():
     pane.pack(fill='both', expand=True)
     pane.columnconfigure((0, 1), weight=1)
     status = tk.StringVar(value='Offline · microphone off')
-    draft = tk.StringVar()
     pin = tk.BooleanVar()
     ttk.Label(pane, text='Feel the vibes', font=('Sans', 19, 'bold')).grid(row=0,columnspan=2)
     ttk.Label(pane, textvariable=status).grid(row=1,columnspan=2,pady=8)
@@ -80,12 +85,33 @@ def main():
     entry = ttk.Entry(pane, width=32, exportselection=False)
     entry.grid(row=3,columnspan=2,sticky='ew',pady=6)
     entry.focus_set()
-    ttk.Label(pane, textvariable=draft, wraplength=300).grid(row=4,columnspan=2,pady=4)
-    def submit(text):
+    preview = tk.Text(pane, width=32, height=4, wrap='word', state='disabled', exportselection=False)
+    preview.grid(row=4,columnspan=2,sticky='nsew',pady=4)
+    pane.rowconfigure(4,weight=1)
+    scroll = ttk.Scrollbar(pane,command=preview.yview)
+    scroll.grid(row=4,column=2,sticky='ns',pady=4)
+    preview.config(yscrollcommand=scroll.set)
+    languages = {'English':'en','తెలుగు':'te','हिंदी':'hi'}
+    language = ttk.Combobox(pane,values=list(languages),state='readonly',width=14)
+    ttk.Label(pane,text='Read-aloud language').grid(row=8,column=0)
+    language.grid(row=8,column=1,sticky='ew',padx=2)
+    language.current(0)
+    language.bind('<<ComboboxSelected>>',lambda _:submit(language.get()))
+    def submit(text, from_entry=False):
         action = session.submit(text)
-        if action in ('stop','clear') or text == entry.get():
+        if action in ('empty','too_long','paused'):
+            status.set({'empty':'Type a draft or command first.',
+                        'too_long':'Draft unchanged. Limit is 800 characters.',
+                        'paused':'Resume before applying this draft.'}[action])
+            return
+        if action in ('stop','clear') or from_entry:
             entry.delete(0,'end')
-        draft.set(session.draft[:160])
+        if action in ('stop','clear',None):
+            preview.config(state='normal')
+            preview.delete('1.0','end')
+            preview.insert('1.0',session.draft)
+            preview.config(state='disabled')
+        language.set(next(name for name,code in languages.items() if code==session.language))
         status.set(' · '.join([session.language.upper(), 'Paused' if session.paused else 'Ready',
                               'Muted' if session.muted else 'Sound on']))
         pause.config(text='Resume' if session.paused else 'Pause')
@@ -94,8 +120,8 @@ def main():
         b = ttk.Button(pane, text=label, command=fn)
         b.grid(row=row,column=col,sticky='ew',pady=4,padx=2)
         return b
-    button('Apply',5,0,lambda:submit(entry.get()))
-    button('Read draft',5,1,lambda:status.set(session.speak()))
+    button('Apply',5,0,lambda:submit(entry.get(),True))
+    button('Read draft',5,1,lambda:status.set('Apply or clear your input first.' if entry.get().strip() else session.speak()))
     pause = button('Pause',6,0,lambda:submit('resume' if session.paused else 'pause'))
     mute = button('Mute',6,1,lambda:submit('unmute' if session.muted else 'mute'))
     ttk.Checkbutton(pane,text='Always on top',variable=pin,
@@ -114,7 +140,7 @@ def main():
             session.player = None
         root.after(200,poll)
     root.bind('<Escape>',escape)
-    root.bind('<Return>',lambda _:submit(entry.get()))
+    entry.bind('<Return>',lambda _:submit(entry.get(),True))
     root.protocol('WM_DELETE_WINDOW',lambda:(session.silence(),root.destroy()))
     poll()
     try:

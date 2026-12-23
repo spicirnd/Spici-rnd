@@ -51,6 +51,14 @@ class Companion(unittest.TestCase):
         s.speak()
         launch.assert_called_once()
 
+    def test_draft_limits(self):
+        s = panel.Session(self.commands)
+        text = 'అ' * 800
+        s.submit(text)
+        self.assertEqual(s.submit(' '),'empty')
+        self.assertEqual(s.submit('अ' * 801),'too_long')
+        self.assertEqual(s.draft,text)
+
     def test_hidden_window(self):
         import tkinter as tk
         from tkinter import ttk
@@ -63,10 +71,28 @@ class Companion(unittest.TestCase):
             widgets = root.winfo_children()[0].winfo_children()
             buttons = {b.cget('text'):b for b in widgets if isinstance(b,ttk.Button)}
             entry = next(w for w in widgets if isinstance(w,ttk.Entry))
+            preview = next(w for w in widgets if isinstance(w,tk.Text))
+            language = next(w for w in widgets if isinstance(w,ttk.Combobox))
+            text = 'అ' * 800
+            entry.insert(0,text)
+            buttons['Apply'].invoke()
+            self.assertEqual(preview.get('1.0','end-1c'),text)
+            self.assertEqual(preview.cget('state'),'disabled')
+            entry.insert(0,'हिंदी')
+            buttons['Apply'].invoke()
+            self.assertEqual(language.get(),'हिंदी')
             entry.insert(0,'Pause')
             buttons['Apply'].invoke()
             self.assertEqual(buttons['Pause'].cget('text'),'Resume')
+            entry.insert(0,'unsent')
+            buttons['Apply'].invoke()
+            self.assertEqual(entry.get(),'unsent')
+            with patch.object(panel.Session,'speak') as speak:
+                buttons['Read draft'].invoke()
+                speak.assert_not_called()
+            self.assertEqual(preview.get('1.0','end-1c'),text)
             buttons['Stop and clear'].invoke()
+            self.assertEqual(preview.get('1.0','end-1c'),'')
             self.assertEqual(buttons['Pause'].cget('text'),'Pause')
             self.assertEqual(entry.get(),'')
 
