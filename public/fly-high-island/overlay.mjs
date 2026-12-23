@@ -373,8 +373,13 @@ function detectLanguage(text, fallback = 'te') {
     try { synth.speak(utter); } catch { onDone?.(); }
   }
 
+  function haptic(pattern) {
+    try { navigator.vibrate?.(pattern); } catch { /* Unsupported on desktop / iOS Safari. */ }
+  }
+
   function setPaused(next) {
     paused = next;
+    haptic(16);
     holdBtn.setAttribute('aria-pressed', String(paused));
     holdBtn.setAttribute('aria-label', paused ? 'Resume' : 'Hold');
     holdBtn.title = paused ? 'Resume' : 'Hold';
@@ -571,6 +576,7 @@ function detectLanguage(text, fallback = 'te') {
 
   function open() {
     mount();
+    haptic([18, 30, 28]);
     try { document.getElementById('fly-high-switch')?.hidePopover?.(); } catch { /* Optional API. */ }
     learned = loadLearned(safeStorage());
     paused = false;
@@ -586,6 +592,7 @@ function detectLanguage(text, fallback = 'te') {
   }
 
   function close() {
+    if (host && !host.hidden) haptic([26, 28, 12]);
     clearTimeout(resetTimer);
     clearTimeout(restartTimer);
     lastEscape = -Infinity;
