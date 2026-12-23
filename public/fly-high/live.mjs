@@ -5,13 +5,26 @@ export function validateSession(session) {
   return session;
 }
 
-export function startLive({language,hasHistory,answer,status,ended,command}) {
+export function turnLanguage(tag, fallback) {
+  if (typeof tag !== 'string' || !/^(en|te|hi)(?:-[a-z]{2})?$/i.test(tag)) return fallback;
+  return tag.slice(0,2).toLowerCase();
+}
+
+export function startLive({language,hasHistory,answer,status,ended,command,caption=()=>{}}) {
   const lifecycle = new AbortController();
   const {signal} = lifecycle;
   const playing = new Set();
   let socket, ctx, stream, processor, turn, ready = false, cursor = 0;
   const timer = setTimeout(fail,20000);
+  let transcript = '', activeCall, deadline;
+  function clearCaption() {
+    transcript = '';
+    caption('');
+  }
   function flush() {
+    clearTimeout(deadline);
+    activeCall = null;
+    clearCaption();
     turn?.abort();
     turn = null;
     for (const source of playing) source.stop();
@@ -61,14 +74,22 @@ export function startLive({language,hasHistory,answer,status,ended,command}) {
         !text || text.length > 800 || turn) throw Error();
     if (command(text)) return;
     const current = turn = new AbortController();
+    activeCall = call.id;
+    deadline = setTimeout(fail,30000);
     status('Thinking');
     try {
-      const reply = await answer(text,current.signal);
+      const reply = await answer(text,current.signal,turnLanguage(call.args.language,language));
       if (current.signal.aborted) return;
+      clearCaption();
       send({toolResponse:{functionResponses:[{id:call.id,name:call.name,response:{reply}}]}});
     } catch {
       if (!current.signal.aborted) fail();
-    } finally { if (turn === current) turn = null; }
+    } finally {
+      if (turn === current) {
+        clearTimeout(deadline);
+        turn = null;
+      }
+    }
   }
   function receive(event) {
     try {
@@ -82,8 +103,22 @@ export function startLive({language,hasHistory,answer,status,ended,command}) {
       }
       if (!ready) return;
       const content = msg.serverContent;
-      if (content?.interrupted || msg.toolCallCancellation) { flush(); status('Listening'); return; }
-      if (content?.inputTranscription?.text && command(content.inputTranscription.text)) return;
+      const ids = msg.toolCallCancellation?.ids;
+      if (content?.interrupted || (msg.toolCallCancellation && (!Array.isArray(ids) || ids.includes(activeCall)))) {
+        flush();
+        status('Listening');
+      }
+      const fragment = content?.inputTranscription?.text;
+      if (typeof fragment==='string' && fragment) {
+        transcript = (transcript+fragment).slice(-800);
+        if (command(transcript.trim())) return;
+        caption(transcript);
+      }
+      if (content?.interrupted || msg.toolCallCancellation) return;
+      if (content?.turnComplete) {
+        clearCaption();
+        if (!turn && !playing.size) status('Listening');
+      }
       for (const part of content?.modelTurn?.parts || []) {
         if (!part.thought && part.inlineData?.mimeType?.startsWith('audio/pcm')) play(part.inlineData.data);
       }

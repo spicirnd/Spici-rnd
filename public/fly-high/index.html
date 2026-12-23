@@ -57,7 +57,13 @@
     <button id="use-plan" hidden>Review plan in current mode</button>
     <div id="live-panel" hidden>
       <p>Live voice shares microphone audio with Google and questions with Spici AI. Replies play aloud. Mute ends live voice.</p>
+      <label><input id="follow-language" type="checkbox" checked> Follow English, తెలుగు and हिन्दी as I speak</label>
+      <p id="caption" aria-label="Live transcript" dir="auto" hidden></p>
       <button id="live">Start live voice</button>
+      <div id="pin-controls" hidden>
+        <small>Keep the microphone active when switching tabs while the floating voice panel is visible. Closing the panel ends live voice.</small>
+        <button id="pin-live">Float live voice controls</button>
+      </div>
     </div>
     <small>Browser dictation and speech may use online services. Review dictation before Run. The live preview stays local. Guide outlines the last changed region in teal.</small>
     <details id="composer"><summary>WhatsApp draft</summary>

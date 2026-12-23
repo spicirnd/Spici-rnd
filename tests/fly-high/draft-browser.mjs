@@ -10,6 +10,11 @@ import assert from 'node:assert/strict';
 const browser = process.argv[2] || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const files = ['index.html','SpiciFlyHigh.js','core.mjs','screen.mjs','style.css'];
 const assets = new Map(files.map(name=>['/fly-high/'+name,readFileSync('public/fly-high/'+name,'utf8')]));
+assets.set('/fly-high/live.mjs',`
+export function startLive(options) {
+  window.testVoice=options;
+  return ()=>{ window.voiceStops++; };
+}`);
 const mocks = `<script>
 let active,release,opens=0,calls=0;
 const check=b=>{if(!b)throw Error('fixture check failed')};
@@ -45,6 +50,28 @@ window.onload=async()=>{
   click('stop');release([{tel:['+12025550123']}]);await pending;
   check(!q('draft').value&&!q('phone').value&&!q('numbers').length);
   document.title='PASS draft privacy';
+  let panel,hidden=false;
+  window.voiceStops=0;
+  Object.defineProperty(document,'hidden',{get:()=>hidden});
+  Object.defineProperty(window,'documentPictureInPicture',{value:{requestWindow:async()=>{
+    panel=new EventTarget();
+    panel.document=document.implementation.createHTMLDocument();
+    Object.defineProperty(panel.document,'visibilityState',{value:'visible'});
+    panel.close=()=>{panel.closed=true;panel.dispatchEvent(new Event('pagehide'));};
+    return panel;
+  }}});
+  click('start');click('online');q('live-panel').hidden=false;
+  await q('live').onclick();window.testVoice.status('Listening');
+  check(!q('pin-controls').hidden);
+  await q('pin-live').onclick();
+  hidden=true;document.dispatchEvent(new Event('visibilitychange'));
+  check(!window.voiceStops&&panel.document.body.textContent.includes('Microphone on'));
+  panel.close();check(window.voiceStops===1);
+  hidden=false;await q('live').onclick();window.testVoice.status('Speaking');
+  await q('pin-live').onclick();
+  for(let i=0;i<2;i++)panel.document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
+  check(window.voiceStops===2&&panel.closed&&q('preview').hidden);
+  document.title='PASS voice and drafts';
 };
 </script>`;
 let apiCalls=0;
@@ -63,7 +90,7 @@ try {
   const {stdout}=await promisify(execFile)(browser,['--headless','--disable-gpu','--disable-background-networking',
     '--no-first-run','--user-data-dir='+profile,'--virtual-time-budget=3000','--dump-dom',
     'http://127.0.0.1:'+server.address().port+'/fly-high/index.html'],{windowsHide:true,timeout:30000});
-  assert.ok(stdout.includes('<title>PASS draft privacy</title>'),'Draft workflow failed');
+  assert.ok(stdout.includes('<title>PASS voice and drafts</title>'),'Voice and draft workflow failed');
   assert.equal(apiCalls,0);
-  console.log('PASS picker scope, dictation isolation, consent, redaction, Stop and late picker cancellation');
+  console.log('PASS draft isolation, consent, Stop, late picker cancellation, floating voice visibility and revocation');
 } finally { server.closeAllConnections();server.close(); }

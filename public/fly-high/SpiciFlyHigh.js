@@ -100,10 +100,62 @@ import {screenPreview} from './screen.mjs';
   let historyTurns = [];
   let closeLive, liveState = '', checkLive;
   const live = get('#live');
+  const caption = get('#caption');
+  const pinLive = get('#pin-live');
+  let floating, pinGeneration = 0;
+  function panelVisible() {
+    return floating && !floating.closed && floating.document.visibilityState==='visible';
+  }
+  function closePanel() {
+    pinGeneration++;
+    const previous = floating;
+    floating = null;
+    previous?.close();
+  }
+  pinLive.onclick = async () => {
+    if (!closeLive || document.hidden || floating || !window.documentPictureInPicture) return;
+    const ticket = ++pinGeneration;
+    pinLive.disabled = true;
+    try {
+      const panel = await window.documentPictureInPicture.requestWindow({width:360,height:180});
+      if (ticket!==pinGeneration || !closeLive) { panel.close(); return; }
+      floating = panel;
+      const doc = panel.document;
+      doc.title = 'Spici Fly High';
+      const style = doc.createElement('style');
+      style.textContent = 'body{margin:12px;background:#101731;color:white;font:16px system-ui;text-align:center}output{display:block;margin:12px}button{font:inherit;border:0;border-radius:16px;padding:12px;margin:4px;background:#97f1ea;color:#071727}button:last-child{background:#ab193f;color:white}';
+      doc.head.append(style);
+      const state = doc.createElement('output');
+      state.id = 'voice-status';
+      doc.body.append(state);
+      for (const id of ['mute','pause','stop']) {
+        const control = doc.createElement('button');
+        control.textContent = get('#'+id).textContent;
+        control.onclick = ()=>{ if (floating===panel) get('#'+id).click(); };
+        doc.body.append(control);
+      }
+      const revoke = ()=>{
+        if (floating===panel) endLive();
+      };
+      panel.addEventListener('pagehide',revoke,{once:true});
+      doc.addEventListener('visibilitychange',()=>{ if (doc.hidden) revoke(); });
+      doc.addEventListener('keydown',escapeStop);
+      if (!panelVisible()) revoke();
+      else render();
+    } catch {
+      if (ticket===pinGeneration) {
+        closePanel();
+        report('Floating panel unavailable. Keep this tab visible.');
+      }
+    } finally { pinLive.disabled=false; }
+  };
   function endLive() {
+    closePanel();
     closeLive?.();
     closeLive = null;
     liveState = '';
+    caption.textContent = '';
+    caption.hidden = true;
     render();
   }
   live.onclick = async () => {
@@ -124,6 +176,10 @@ import {screenPreview} from './screen.mjs';
       muted = false;
       closeLive = startLive({
         language:lang.value,hasHistory:!!historyTurns.length,ended,
+        caption:text=>{
+          caption.textContent = text;
+          caption.hidden = !text;
+        },
         status:state=>{ liveState = state; render(); },
         command:text=>{
           const action = intent(text);
@@ -131,8 +187,9 @@ import {screenPreview} from './screen.mjs';
           run(text);
           return true;
         },
-        answer:async (text,signal)=>{
-          const reply = await converse(text,historyTurns,lang.value,signal,()=>{});
+        answer:async (text,signal,detected)=>{
+          const selected = get('#follow-language').checked ? detected : lang.value;
+          const reply = await converse(text,historyTurns,selected,signal,()=>{});
           if (signal.aborted) return;
           append(text);
           append(reply);
@@ -141,7 +198,7 @@ import {screenPreview} from './screen.mjs';
         }
       });
       render();
-    } catch { ended(); }
+    } catch { if (!pending.signal.aborted) ended(); }
   };
   let speech;
   function silence() {
@@ -268,6 +325,12 @@ import {screenPreview} from './screen.mjs';
     live.textContent = closeLive ? liveState+' · End live voice' : 'Start live voice';
     live.disabled = paused;
     live.setAttribute('aria-pressed',String(!!closeLive));
+    get('#pin-controls').hidden = !closeLive || liveState==='Connecting' || !!floating ||
+      !window.documentPictureInPicture?.requestWindow;
+    if (panelVisible()) {
+      const state = floating.document.getElementById('voice-status');
+      if (state) state.textContent = 'Microphone on · '+liveState;
+    }
     get('#activity').textContent = liveState || (paused ? 'Paused' : recognition ? 'Listening' : speech ? 'Speaking' : 'Ready');
     get('#bubble').classList.toggle('active',!!(recognition || speech || closeLive));
     get('#reading').hidden = mode.value !== 'background';
@@ -341,16 +404,19 @@ import {screenPreview} from './screen.mjs';
   window.addEventListener('pagehide',stop);
   document.addEventListener('visibilitychange',()=>{
     if (document.hidden) {
-      if (mode.value === 'background' && speech) stopMic();
+      if (closeLive && panelVisible()) stopMic();
+      else if (mode.value === 'background' && speech) stopMic();
       else interrupt();
       stopScreen();
     }
   });
-  document.addEventListener('keydown', event => {
+  function escapeStop(event) {
     if (event.key !== 'Escape' || event.repeat || get('#preview').hidden) return;
-    if (event.timeStamp - lastEscape < 600) stop();
-    else lastEscape = event.timeStamp;
-  });
+    const now=performance.now();
+    if (now - lastEscape < 600) stop();
+    else lastEscape = now;
+  }
+  document.addEventListener('keydown',escapeStop);
   online.onchange = async () => {
     planner=null;
     checkPlan.hidden=true;
