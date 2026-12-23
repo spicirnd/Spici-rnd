@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Windows.Forms;
 using System.Windows.Automation;
@@ -10,6 +10,7 @@ sealed class FlyPanel : Form {
     readonly Label status = new Label { AutoSize=true, MaximumSize=new Size(300,0), Text="Microphone off" };
     readonly Label guide = new Label { AutoSize=true, MaximumSize=new Size(300,0), Text="Guide reads the control type under your pointer after 3 seconds." };
     readonly Button voice = new Button { Text="Start listening", AutoSize=true };
+    readonly ComboBox language = new ComboBox { AccessibleName="Local speech language", DropDownStyle=ComboBoxStyle.DropDownList, Width=230 };
     readonly Button inspect = new Button { Text="Guide pointer", AutoSize=true };
     readonly Button focus = new Button { Text="Focus highlighted control", AutoSize=true, Visible=false };
     readonly Button scroll = new Button { Text="Scroll highlighted control down", AutoSize=true, Visible=false };
@@ -20,6 +21,12 @@ sealed class FlyPanel : Form {
     Form marker;
     volatile int generation;
     DateTime lastEscape = DateTime.MinValue;
+    const int StopId = 101, HotKeyMessage = 0x0312;
+    const string ShortcutLabel = "Global Stop (Ctrl+Alt+Shift+F10)";
+    readonly CheckBox shortcut = new CheckBox { Text=ShortcutLabel, AutoSize=true };
+    bool registered;
+    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr window,int id,uint modifiers,uint key);
+    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr window,int id);
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     [STAThread] static void Main(string[] args) {
@@ -32,7 +39,23 @@ sealed class FlyPanel : Form {
         Application.EnableVisualStyles();
         Application.Run(new FlyPanel());
     }
-    static bool Supported(string cmd) { return cmd=="stop" || cmd=="guide" || cmd=="mute"; }
+    static string[] Phrases(string lang) {
+        switch(lang) {
+            case "en": return new[]{"stop","cancel","mute","guide"};
+            case "te": return new[]{"ఆపు","రద్దు","మ్యూట్","చూపించు"};
+            case "hi": return new[]{"रुको","रद्द करो","म्यूट","दिखाओ"};
+            default: throw new ArgumentException("Unsupported language");
+        }
+    }
+    static string Command(string lang,string text) {
+        switch(Array.IndexOf(Phrases(lang),text)) {
+            case 0: case 1: return "stop";
+            case 2: return "mute";
+            case 3: return "guide";
+            default: return "";
+        }
+    }
+    static bool Supported(string cmd) { return Command("en",cmd)!=""; }
     static bool Allowed(bool password,bool offscreen,bool enabled) {
         return !password && !offscreen && enabled;
     }
@@ -65,15 +88,50 @@ sealed class FlyPanel : Form {
         voice.Click += delegate { if(engine==null) Listen(); else Mute(); };
         inspect.Click += delegate { Schedule(); };
         timer.Tick += delegate { timer.Stop(); if(marker!=null) ResetGuide(); else Locate(); };
-        box.Controls.AddRange(new Control[]{status,voice,pin,guide,inspect,stop,focus,scroll});
+        shortcut.CheckedChanged += delegate {
+            if(!shortcut.Checked) { ReleaseShortcut(); return; }
+            // Alt + Control + Shift + MOD_NOREPEAT. No keyboard hook.
+            registered=RegisterHotKey(Handle,StopId,0x4007,(uint)Keys.F10);
+            shortcut.Checked=registered;
+            shortcut.Text=registered ? ShortcutLabel : ShortcutLabel+" unavailable";
+        };
+        language.DisplayMember="DisplayName";
+        try {
+            foreach(var recognizer in SpeechRecognitionEngine.InstalledRecognizers()) {
+                var code=recognizer.Culture.TwoLetterISOLanguageName;
+                if(code=="en" || code=="te" || code=="hi") language.Items.Add(recognizer.Culture);
+            }
+        } catch(Exception) { language.Items.Clear(); }
+        if(language.Items.Count>0) language.SelectedIndex=0;
+        else {
+            language.Enabled=voice.Enabled=false;
+            status.Text="Mic off · no supported local speech engine";
+        }
+        box.Controls.AddRange(new Control[]{status,language,voice,pin,shortcut,guide,inspect,stop,focus,scroll});
         Controls.Add(box);
         KeyPreview=true;
         KeyDown += delegate(object sender,KeyEventArgs e) {
             if(e.KeyCode!=Keys.Escape) return;
-            if((DateTime.UtcNow-lastEscape).TotalMilliseconds<600) Stop();
+            if((DateTime.UtcNow-lastEscape).TotalMilliseconds<600) { Stop(); return; }
             lastEscape=DateTime.UtcNow;
         };
         FormClosing += delegate { Stop(); };
+    }
+    void ReleaseShortcut() {
+        if(registered && IsHandleCreated) UnregisterHotKey(Handle,StopId);
+        registered=false;
+    }
+    protected override void OnHandleDestroyed(EventArgs e) {
+        ReleaseShortcut();
+        shortcut.Checked=false;
+        base.OnHandleDestroyed(e);
+    }
+    protected override void WndProc(ref Message message) {
+        if(message.Msg==HotKeyMessage && message.WParam==(IntPtr)StopId && registered) {
+            Stop();
+            return;
+        }
+        base.WndProc(ref message);
     }
     void Mute() {
         var old=engine;
@@ -84,26 +142,37 @@ sealed class FlyPanel : Form {
         }
         status.Text="Microphone off";
         voice.Text="Start listening";
+        language.Enabled=language.Items.Count>0;
+    }
+    static Grammar LocalGrammar(System.Globalization.CultureInfo culture) {
+        var grammar=new GrammarBuilder { Culture=culture };
+        grammar.Append(new Choices(Phrases(culture.TwoLetterISOLanguageName)));
+        return new Grammar(grammar);
     }
     void Listen() {
         try {
-            var active=new SpeechRecognitionEngine(new System.Globalization.CultureInfo("en-US"));
+            var culture=language.SelectedItem as System.Globalization.CultureInfo;
+            if(culture==null) return;
+            string code=culture.TwoLetterISOLanguageName;
+            var phrases=Phrases(code);
+            var active=new SpeechRecognitionEngine(culture);
             engine=active;
-            active.LoadGrammar(new Grammar(new GrammarBuilder(new Choices("stop","guide","mute")) {
-                Culture=active.RecognizerInfo.Culture
-            }));
+            active.LoadGrammar(LocalGrammar(culture));
             active.SpeechRecognized += delegate(object sender,SpeechRecognizedEventArgs e) {
-                if(active!=engine || e.Result.Confidence<0.75 || !Supported(e.Result.Text)) return;
-                if(e.Result.Text=="stop") Stop();
-                else if(e.Result.Text=="mute") Mute();
-                else Schedule();
+                if(active!=engine || e.Result.Confidence<0.75) return;
+                switch(Command(code,e.Result.Text)) {
+                    case "stop": Stop(); break;
+                    case "mute": Mute(); break;
+                    case "guide": Schedule(); break;
+                }
             };
             active.RecognizeCompleted += delegate { if(active==engine) Mute(); };
             active.SetInputToDefaultAudioDevice();
             active.RecognizeAsync(RecognizeMode.Multiple);
             voice.Text="Mute";
-            status.Text="Listening locally · say guide, mute or stop";
-        } catch(Exception) { Mute(); status.Text="Mic off · check English (US) speech and microphone access."; }
+            language.Enabled=false;
+            status.Text="Listening locally · "+string.Join(" / ",phrases);
+        } catch(Exception) { Mute(); status.Text="Mic off · check local speech and microphone access."; }
     }
     void ResetGuide() {
         generation++;
@@ -113,7 +182,7 @@ sealed class FlyPanel : Form {
         if(marker!=null) { marker.Dispose(); marker=null; }
         guide.Text="Guide reads the control type under your pointer after 3 seconds.";
     }
-    void Stop() { ResetGuide(); Mute(); }
+    void Stop() { lastEscape=DateTime.MinValue; ResetGuide(); Mute(); }
     void Schedule() {
         ResetGuide();
         guide.Text="Move pointer to a control · reading in 3 seconds";

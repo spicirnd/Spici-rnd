@@ -1,0 +1,61 @@
+# Windows PowerShell 5.1. Hidden forms only. No key injection or microphone access.
+$ErrorActionPreference='Stop'
+$exe = Join-Path $env:TEMP ("FlyHigh-"+[guid]::NewGuid()+".exe")
+& "$PSScriptRoot\..\..\native\fly-high\windows\build.ps1" -OutputPath $exe | Out-Null
+Add-Type -AssemblyName System.Windows.Forms
+$type = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($exe)).GetType('FlyPanel',$true)
+$flags = [Reflection.BindingFlags]'Instance,NonPublic'
+function Get-PanelValue($panel,$name) { $type.GetField($name,$flags).GetValue($panel) }
+$first = [Activator]::CreateInstance($type,$true)
+$second = [Activator]::CreateInstance($type,$true)
+try {
+    $static = [Reflection.BindingFlags]'NonPublic,Static'
+    $command = $type.GetMethod('Command',$static)
+    $shared = Get-Content "$PSScriptRoot\..\..\native\fly-high\apple\commands.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach ($lang in 'en','hi','te') {
+        $words = $type.GetMethod('Phrases',$static).Invoke($null,@($lang))
+        foreach ($word in $words[0..2]) {
+            if (!$shared.$word -or $command.Invoke($null,@($lang,$word)) -ne $shared.$word) {throw "Command mismatch $lang"}
+        }
+        if ($command.Invoke($null,@($lang,$words[3])) -ne 'guide' -or $command.Invoke($null,@($lang,'send'))) {throw "Unsafe grammar $lang"}
+    }
+    $languages = Get-PanelValue $first 'language'
+    if ((Get-PanelValue $first 'engine') -or ((Get-PanelValue $first 'voice').Enabled -ne ($languages.Items.Count -gt 0))) {throw 'Voice startup'}
+    Write-Output "PASS three language command maps. Installed engines: $($languages.Items.Count)"
+    Add-Type -AssemblyName System.Speech
+    foreach ($culture in $languages.Items) {
+        $recognizer = [System.Speech.Recognition.SpeechRecognitionEngine]::new($culture)
+        try {
+            $recognizer.LoadGrammar($type.GetMethod('LocalGrammar',$static).Invoke($null,@($culture)))
+            $words = $type.GetMethod('Phrases',$static).Invoke($null,@($culture.TwoLetterISOLanguageName))
+            foreach ($word in $words) {
+                if ($recognizer.EmulateRecognize($word).Text -ne $word) {throw 'Recognition mismatch'}
+            }
+            Write-Output "PASS offline speech emulation $($culture.Name)"
+        } finally { $recognizer.Dispose() }
+    }
+    $toggle = Get-PanelValue $first 'shortcut'
+    $other = Get-PanelValue $second 'shortcut'
+    if ($toggle.Checked -or $other.Checked) {throw 'Shortcut must default off'}
+    $toggle.Checked = $true
+    if (!(Get-PanelValue $first 'registered')) {throw 'Shortcut unavailable on this desktop'}
+    $other.Checked = $true
+    if ($other.Checked -or $other.Text -notmatch 'unavailable') {throw 'Collision handling'}
+    $timer = Get-PanelValue $first 'timer'
+    $type.GetMethod('Schedule',$flags).Invoke($first,@())
+    foreach ($id in 102,101) {
+        $msg = [Windows.Forms.Message]::Create($first.Handle,0x312,[IntPtr]$id,[IntPtr]::Zero)
+        $type.GetMethod('WndProc',$flags).Invoke($first,@($msg))
+        if ($timer.Enabled -ne ($id -eq 102)) {throw 'Wrong emergency stop dispatch'}
+    }
+    $toggle.Checked = $false
+    $other.Checked = $true
+    if (!$other.Checked) {throw 'Disable failed to release shortcut'}
+    $second.Dispose()
+    $toggle.Checked = $true
+    if (!$toggle.Checked) {throw 'Close failed to release shortcut'}
+    'PASS Windows registration, conflict, simulated Stop, disable and disposal'
+} finally {
+    $first.Dispose()
+    $second.Dispose()
+}
