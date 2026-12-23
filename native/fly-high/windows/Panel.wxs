@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Spici Fly High Preview" Language="1033" Version="0.6.0"
+           Manufacturer="Spici" UpgradeCode="4A016AEB-360C-46D6-B0A9-3044142C085D">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited"/>
+    <MajorUpgrade DowngradeErrorMessage="A newer version is installed."/>
+    <MediaTemplate EmbedCab="yes"/>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramMenuFolder"/>
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="APPDIR" Name="Spici Fly High Preview">
+          <Component Id="Panel" Guid="0F3225B7-4389-4E1E-B04C-A42313A2693A">
+            <File Id="PanelExe" Source="$(var.PanelPath)" Name="SpiciFlyHigh.exe"/>
+            <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Spici Fly High Preview"
+                      Target="[APPDIR]SpiciFlyHigh.exe" WorkingDirectory="APPDIR"/>
+            <RemoveFolder Id="RemoveAppDir" Directory="APPDIR" On="uninstall"/>
+            <RegistryValue Root="HKCU" Key="Software\Spici\FlyHighPreview" Name="Installed" Type="integer" Value="1" KeyPath="yes"/>
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="Main" Title="Fly High panel" Level="1">
+      <ComponentRef Id="Panel"/>
+    </Feature>
+  </Product>
+</Wix>

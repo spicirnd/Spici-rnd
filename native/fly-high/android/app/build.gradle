@@ -1,0 +1,34 @@
+plugins { id 'com.android.application' version '8.10.1' }
+
+android {
+    namespace 'io.spici.flyhigh'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'io.spici.flyhigh'
+        minSdk 31
+        targetSdk 36
+        versionCode 3
+        versionName '0.3.0'
+    }
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/flyAssets'))
+    sourceSets.main.res.srcDir(layout.buildDirectory.dir('generated/flyRes'))
+}
+def spiciPublic = new File(rootDir, '../../../public')
+def exportCommands = tasks.register('flyCommands', Exec) {
+    workingDir rootDir
+    inputs.files(new File(rootDir, 'export.mjs'), new File(spiciPublic, 'fly-high/core.mjs'))
+    def out = layout.buildDirectory.file('generated/flyAssets/commands.json')
+    outputs.file(out)
+    commandLine 'node', 'export.mjs', out.get().asFile.absolutePath
+}
+def notices = tasks.register('flyNotices', Copy) {
+    from(new File(spiciPublic, 'fly-high')) { include 'android-privacy.txt', 'android-terms.txt' }
+    into layout.buildDirectory.dir('generated/flyNotices')
+}
+android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/flyNotices'))
+def icon = tasks.register('flyIcon', Copy) {
+    from(new File(spiciPublic, 'spici-icon-192.png'))
+    rename { 'spici.png' }
+    into layout.buildDirectory.dir('generated/flyRes/drawable-xxxhdpi')
+}
+tasks.named('preBuild').configure { dependsOn exportCommands, notices, icon }

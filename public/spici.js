@@ -595,7 +595,7 @@
       merged.botHistoryOpen = false;
       merged.aiConfig = Object.assign(structuredClone(INITIAL_STATE.aiConfig), parsed.aiConfig || {});
       merged.aiConfig.modelMode = 'auto';
-      merged.aiConfig.voiceLang = 'en-IN';
+      merged.aiConfig.voiceLang = SpiciLocales.saved() === 'auto' ? (parsed.aiConfig?.voiceLang || 'en-IN') : SpiciLocales.saved();
       if (!merged.aiConfig.botName || /spici\s*bot/i.test(merged.aiConfig.botName)) {
         merged.aiConfig.botName = 'Spici AI';
       }
@@ -1086,7 +1086,7 @@
   function renderWithFocusPreserved() {
     const active = document.activeElement;
     let savedDraftFocus = null;
-    if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
+    if (active && active.type !== 'file' && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
       const cf = active.closest('.comment-form');
       const rf = active.closest('.reel-comment-form');
       const df = active.closest('#messages-send-form') || active.closest('#dm-send-form');
@@ -1118,6 +1118,7 @@
       else if (savedDraftFocus.kind === 'id') el = document.getElementById(savedDraftFocus.id);
       if (el) {
         el.value = savedDraftFocus.val;
+        if (el.id === 'messages-chat-input') updateDmComposer(el.form);
         el.focus();
         try { if (typeof savedDraftFocus.pos === 'number') el.setSelectionRange(savedDraftFocus.pos, savedDraftFocus.pos); } catch (e) { }
       }
@@ -1193,9 +1194,14 @@
     return h;
   }
 
+  let logoutPending = false;
+  let authGeneration = 0;
   async function syncFromBackend({ initialHash = '', fromRealtime = false } = {}) {
+    if (logoutPending) return;
+    const generation = authGeneration;
     try {
       let data = await spiciApi('/api/state');
+      if (generation !== authGeneration) return;
       if (data && data.entitlements) {
         state.entitlements = data.entitlements;
         if (state.spiciSettings && state.spiciSettings.account) {
@@ -1210,11 +1216,13 @@
               method: 'POST',
               body: { deviceToken: devAuth.deviceToken }
             });
+            if (generation !== authGeneration) return;
             if (resumed && resumed.user) {
               saveDeviceAuth(resumed.user, resumed.deviceToken);
               data = { success: true, currentUser: resumed.user, state: resumed.state };
             }
           } catch (resumeErr) {
+            if (generation !== authGeneration) return;
             if (resumeErr && (resumeErr.status === 401 || resumeErr.status === 403 || /expired/i.test(String(resumeErr.message || '')))) {
               clearDeviceAuth();
             }
@@ -1226,6 +1234,7 @@
           saveDeviceAuth(data.currentUser);
           spiciApi('/api/auth/me')
             .then((meData) => {
+              if (generation !== authGeneration) return;
               if (meData && meData.user && meData.deviceToken) {
                 saveDeviceAuth(meData.user, meData.deviceToken);
               }
@@ -1236,6 +1245,7 @@
       if (!fromRealtime) {
         spiciApi('/api/auth/me')
           .then((meData) => {
+            if (generation !== authGeneration) return;
             if (meData && meData.user) {
               saveDeviceAuth(meData.user, meData.deviceToken);
             }
@@ -1247,6 +1257,7 @@
             }
           })
           .catch((authErr) => {
+            if (generation !== authGeneration) return;
             if (authErr && authErr.status === 401) {
               clearDeviceAuth();
               clearSpiciUserCache();
@@ -3885,7 +3896,7 @@
     box.innerHTML = `
           <div class="surface rounded-3xl p-5 space-y-4">
             <!-- Instagram-style Profile Top Bar -->
-            <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="profile-toolbar flex flex-wrap items-center gap-2 max-lg:justify-between">
               <div class="flex flex-wrap items-center gap-1.5 min-w-0">
                 ${!isOwnProfile ? `
                   <button type="button" id="profile-back-btn" title="Back to Feed" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-[#05070E] text-slate-200 hover:border-cyan-400 hover:text-cyan-300">
@@ -5155,15 +5166,27 @@
     }
   }
 
+  function hasMapCoordinates(place) {
+    return Number.isFinite(place?.lat) && Math.abs(place.lat) <= 90 &&
+      Number.isFinite(place.lng) && Math.abs(place.lng) <= 180;
+  }
+
+  function placeSearchLink(question) {
+    const query = String(question || '').trim();
+    if (!/^(?:best|top|popular|tourist) (?:\d+ )?places (?:to visit )?(?:in|near) [\p{L}\p{M} .'-]{2,70}[?]?$/iu.test(query)) return '';
+    return '<a class="block my-3 font-semibold text-sky-600 underline" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/search/?api=1&amp;query=' +
+      encodeURIComponent(query) + '">Search Google Maps for ' + esc(query) + '</a>';
+  }
+
   function renderSpiciMapCarouselHTML(rawJson) {
     try {
       const data = JSON.parse(rawJson);
-      const places = Array.isArray(data && data.places) ? data.places.filter((p) => p && p.name) : [];
+      const places = Array.isArray(data && data.places) ? data.places.filter((p) => p?.name && hasMapCoordinates(p)) : [];
       if (!places.length) return '';
       const mapId = 'spici-map-' + Math.random().toString(36).slice(2, 9);
       const fallbackThumb = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#0284c7"/><text x="32" y="40" text-anchor="middle" font-size="24" fill="#fff">📍</text></svg>');
       const payloadB64 = encodeURIComponent(JSON.stringify({
-        center: Array.isArray(data.center) && data.center.length === 2 ? data.center : [Number(places[0].lat) || 20.5937, Number(places[0].lng) || 78.9629],
+        center: [places[0].lat, places[0].lng],
         zoom: Number(data.zoom) || 11,
         places: places.map((p) => ({ name: p.name, rating: p.rating, category: p.category, lat: Number(p.lat), lng: Number(p.lng), mapsUrl: p.mapsUrl }))
       }));
@@ -5263,6 +5286,7 @@
       try {
         const cfg = JSON.parse(decodeURIComponent(el.dataset.spiciLeafletMap || ''));
         const map = window.L.map(el, { scrollWheelZoom: false, zoomControl: true }).setView(cfg.center || [20.5937, 78.9629], cfg.zoom || 11);
+        el.dataset.leafletReady = '1';
         window.L.tileLayer(tileUrl, {
           attribution: '&copy; OpenStreetMap contributors',
           maxZoom: 19,
@@ -5441,7 +5465,7 @@
     return out;
   }
 
-  function formatAgentReplyHTML(text, highlightPhrase = '', { isStreaming = false } = {}) {
+  function formatAgentReplyHTML(text, highlightPhrase = '', { isStreaming = false, question = '' } = {}) {
     let raw = String(text || '').replace(/\r\n/g, '\n');
     let badgeHtml = '';
 
@@ -5527,6 +5551,11 @@
         }
       }
       if (!parsed.length) return '';
+      if (!mapCarousels.payloads.length) {
+        const places = parsed.flatMap(list => list.items).filter(hasMapCoordinates)
+          .map(item => ({ ...item, name: item.name || item.title, category: item.category || item.tag }));
+        if (places.length) mapCarousels.payloads.push(JSON.stringify({ places }));
+      }
       if (parsed.length === 1) return renderSpiciMediaListHTML(JSON.stringify(parsed[0]));
       const merged = {
         title: /^\d+\./.test(String(parsed[0].title || '')) || !parsed[0].title ? 'Top Picks' : parsed[0].title,
@@ -5536,7 +5565,7 @@
       return renderSpiciMediaListHTML(JSON.stringify(merged));
     })();
     const richMapHtml = isStreaming ? '' : mapCarousels.payloads.map(renderSpiciMapCarouselHTML).join('');
-    const baseHtml = `${badgeHtml}${contentHtml}${richMediaHtml}${richMapHtml}`;
+    const baseHtml = `${badgeHtml}${contentHtml}${richMediaHtml}${richMapHtml}${isStreaming ? '' : placeSearchLink(question)}`;
     return highlightPhrase ? highlightPhraseInHtmlContainer(baseHtml, highlightPhrase) : baseHtml;
   }
 
@@ -5667,7 +5696,10 @@
     }
   }
 
+  let cancelReadAloud;
   function stopTtsAudio() {
+    cancelReadAloud?.();
+    cancelReadAloud = null;
     if (activeTtsAudio) {
       try { activeTtsAudio.onended = null; activeTtsAudio.onerror = null; activeTtsAudio.pause(); activeTtsAudio.src = ''; } catch { }
       activeTtsAudio = null;
@@ -5721,7 +5753,7 @@
       stopTtsAudio();
 
       const gender = (state.aiConfig && state.aiConfig.voiceGender) || 'female';
-      const detectedFromSpeech = detectInputLanguage(cleanSpeech);
+      const detectedFromSpeech = SpiciLocales.detect(cleanSpeech, SpiciLocales.saved()) || detectInputLanguage(cleanSpeech);
       const targetLang = (detectedFromSpeech && detectedFromSpeech !== 'en-IN')
         ? detectedFromSpeech
         : (forceLang || (state.aiConfig && state.aiConfig.voiceLang) || 'en-IN');
@@ -5796,7 +5828,7 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',
-          body: JSON.stringify({ text: chunks[chunkIdx] })
+          body: JSON.stringify({ text: chunks[chunkIdx], language: targetLang })
         })
           .then((res) => {
             if (!res.ok) throw new Error('TTS failed');
@@ -5825,9 +5857,12 @@
 
       const startSpeakingChunks = () => {
         if (mySession !== speechSessionId) return;
-        playServerAudioChunkAt(0, () => {
-          finishSpeech();
-        });
+        const fallback = index => {
+          cancelReadAloud = SpiciLocales.speakLocal(chunks[index], targetLang,
+            () => playServerAudioChunkAt(index + 1, fallback),
+            () => { showToast('Voice unavailable for this language.', 'error'); finishSpeech(); });
+        };
+        playServerAudioChunkAt(0, fallback);
       };
 
       startSpeakingChunks();
@@ -6167,6 +6202,7 @@
       const fd = new FormData();
       const ext = recorded.mimeType.includes('mp4') ? 'm4a' : recorded.mimeType.includes('aac') ? 'aac' : 'webm';
       fd.append('audio', recorded.blob, `dictate.${ext}`);
+      fd.append('language', SpiciLocales.saved());
       const resp = await fetch('/api/ai/transcribe', { method: 'POST', credentials: 'same-origin', body: fd });
       const data = await resp.json().catch(() => ({}));
       updateBotMicButtonUi(false);
@@ -6206,6 +6242,17 @@
 
   function renderBotToggleHTML(id, checked) {
     return `<button type="button" data-setting-toggle="${esc(id)}" role="switch" aria-checked="${checked ? 'true' : 'false'}" class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition ${checked ? 'bg-slate-900' : 'bg-slate-300'}"><span class="inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${checked ? 'translate-x-4' : 'translate-x-0.5'}"></span></button>`;
+  }
+
+  function memorySearchHTML(count) {
+    return count ? '<input type="search" data-memory-search aria-label="Search saved memories" placeholder="Search saved memories" autocomplete="off" class="w-full rounded-lg border border-slate-200 bg-transparent p-2 text-sm"><p hidden data-memory-empty role="status">No matching memories.</p>' : '';
+  }
+
+  function voiceOptionsHTML() {
+    const hint = SpiciLocales.saved();
+    return '<option value="auto">Auto-detect</option>' + SpiciLocales.codes.map(code =>
+      `<option value="${code}" ${code === hint ? 'selected' : ''}>${SpiciLocales.names[code]}</option>`
+    ).join('');
   }
 
   function renderBotSettingsAndModalsHTML() {
@@ -6603,19 +6650,9 @@
                 <form id="bot-style-form" class="space-y-3 rounded-2xl border border-slate-200 p-3.5 text-xs">
                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
-                      <label class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Default Mic &amp; Speech Language</label>
+                      <label class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Voice recognition hint</label>
                       <select id="bot-mic-lang-select" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
-                        <option value="en-IN" ${vLang === 'en-IN' ? 'selected' : ''}>English (India / Global)</option>
-                        <option value="te-IN" ${vLang === 'te-IN' ? 'selected' : ''}>తెలుగు (Telugu)</option>
-                        <option value="hi-IN" ${vLang === 'hi-IN' ? 'selected' : ''}>हिन्दी (Hindi)</option>
-                        <option value="ta-IN" ${vLang === 'ta-IN' ? 'selected' : ''}>தமிழ் (Tamil)</option>
-                        <option value="kn-IN" ${vLang === 'kn-IN' ? 'selected' : ''}>ಕನ್ನಡ (Kannada)</option>
-                        <option value="ml-IN" ${vLang === 'ml-IN' ? 'selected' : ''}>മലയാളം (Malayalam)</option>
-                        <option value="bn-IN" ${vLang === 'bn-IN' ? 'selected' : ''}>বাংলা (Bengali)</option>
-                        <option value="mr-IN" ${vLang === 'mr-IN' ? 'selected' : ''}>मराठी (Marathi)</option>
-                        <option value="gu-IN" ${vLang === 'gu-IN' ? 'selected' : ''}>ગુજરાતી (Gujarati)</option>
-                        <option value="ru-RU" ${vLang === 'ru-RU' ? 'selected' : ''}>Русский (Russian)</option>
-                        <option value="ja-JP" ${vLang === 'ja-JP' ? 'selected' : ''}>日本語 (Japanese)</option>
+                        ${voiceOptionsHTML()}
                       </select>
                     </div>
                     <div class="flex items-end">
@@ -6639,6 +6676,7 @@
 
                 <div class="rounded-2xl border border-slate-200 p-3.5 space-y-2 text-xs">
                   <p class="font-bold text-slate-900">Agent Long-Term Memory (${botMemories.length})</p>
+                  ${memorySearchHTML(botMemories.length)}
                   <div class="space-y-1.5 max-h-40 overflow-y-auto">
                     ${botMemories.length ? botMemories.map((m) => `
                       <div class="flex items-start justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
@@ -7265,7 +7303,8 @@
               </button>
             </div>
             <div id="bot-composer-row" class="flex items-center gap-2 w-full">
-              <form id="bot-chat-form" autocomplete="off" class="grok-pill-composer flex-1 min-w-0 flex flex-nowrap items-center gap-1.5 rounded-full px-3 py-1.5 sm:px-3.5 sm:py-2">
+              <form id="bot-chat-form" autocomplete="off" class="flex-1 min-w-0 flex items-center gap-2">
+                <div class="agent-input-bar flex-1 min-w-0 flex items-center gap-1.5 rounded-full px-3 py-1.5 sm:px-3.5 sm:py-2">
                 <input id="bot-media-input" type="file" accept="image/*,video/*" class="hidden" />
                 <button type="button" id="bot-upload-media-btn" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900" title="Attach image or video">
                   <i data-lucide="plus" class="h-4 w-4"></i>
@@ -7277,6 +7316,7 @@
                 <button type="submit" id="bot-send-btn" class="grok-send-btn ${(botPromptDraft && botPromptDraft.trim()) || pendingBotMedia ? 'inline-flex' : 'hidden'} h-8 w-8 shrink-0 items-center justify-center rounded-full transition" title="Send" aria-label="Send">
                   <i data-lucide="arrow-up" class="h-4 w-4"></i>
                 </button>
+                </div>
               </form>
               <button type="button" id="bot-live-voice-btn" style="display:none" class="hidden h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white shadow-sm transition hover:bg-sky-600 ${spiciVoiceMode ? 'active ring-2 ring-sky-400' : ''}" title="Gemini Live Audio" aria-label="Gemini Live Audio">
                 <i data-lucide="audio-lines" class="h-4 w-4"></i>
@@ -7302,7 +7342,7 @@
         ` : '';
 
     const chatBodyHTML = isFresh ? `
-                <div class="mx-auto flex w-full max-w-[680px] min-h-0 flex-1 flex-col px-4 py-4 sm:py-8 overflow-y-auto">
+                <div class="agent-welcome mx-auto flex w-full max-w-[680px] min-h-0 flex-1 flex-col px-4 py-4 sm:py-8 overflow-y-auto">
                   <div class="my-auto flex w-full flex-col items-center">
                     ${state.botTempMode ? `
                       <div class="mb-4 flex w-full items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900 px-4 py-3 text-white shadow-sm">
@@ -7317,8 +7357,91 @@
                       </div>
                     ` : ''}
                     ${activeProj ? `<span class="mb-3 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-[11px] font-semibold text-sky-700">Project: ${esc(activeProj.name)}</span>` : ''}
-                    <h2 class="mb-1.5 text-center text-3xl sm:text-4xl font-bold tracking-tight"><span class="dual-text">${state.botTempMode ? 'Incognito Chat' : 'Namaste'}</span></h2>
-                    <p class="text-center text-sm font-medium text-slate-500">${state.botTempMode ? 'Chats are temporary and stay private to this session.' : 'You name it, we have it.'}</p>
+                    <div class="agent-art" aria-hidden="true">
+                      <svg class="agent-orbits" viewBox="-180 -100 360 200" fill="none">
+                        <defs>
+                          <linearGradient id="agent-halo"><stop stop-color="#ffbd68"/><stop offset=".5" stop-color="#fff3d6"/><stop offset="1" stop-color="#7feaff"/></linearGradient>
+                          <radialGradient id="agent-sun"><stop stop-color="white"/><stop offset=".18" stop-color="#fff2bb"/><stop offset=".36" stop-color="#ffb150" stop-opacity=".8"/><stop offset="1" stop-color="#ff9351" stop-opacity="0"/></radialGradient>
+                        </defs>
+                        <g stroke="url(#agent-halo)" stroke-width=".8">
+                          <circle r="75" stroke-dasharray="1 5" opacity=".8"/>
+                          <circle r="66" opacity=".45"/>
+                          <g class="agent-lotus">
+                            ${Array.from({length: 16}, (_, i) => `<path transform="rotate(${i * 22.5})" d="M0 0 Q-32 -28 0 -65 Q32 -28 0 0Z"/>`).join('')}
+                          </g>
+                          ${[-26, 0, 26].map((angle, i) => `<g transform="rotate(${angle})"><ellipse rx="148" ry="26" opacity=".6"/><g class="agent-satellites" style="--period:${17 + i * 4}s;--phase:-${i * 6}s"><circle r="2.8" fill="#99f6ff"/><circle r="2.2" fill="#ffcb74"/></g></g>`).join('')}
+                        </g>
+                        <circle r="31" fill="url(#agent-sun)"/>
+                        <circle r="6" fill="#fffbe4"/>
+                      </svg>
+                      <svg class="agent-current" viewBox="0 0 1000 200" preserveAspectRatio="none" fill="none">
+                        <defs>
+                          <linearGradient id="spici-spectrum">
+                            <stop stop-color="#e7ad52"/><stop offset=".27" stop-color="#ec895c"/>
+                            <stop offset=".48" stop-color="#a38adb"/><stop offset=".68" stop-color="#587bc8"/>
+                            <stop offset="1" stop-color="#27bbaa"/>
+                          </linearGradient>
+                        </defs>
+                        <g stroke="url(#spici-spectrum)" stroke-width=".85">
+                          ${Array.from({ length: 42 }, (_, i) => `<path d="M-40 ${106+i} C160 ${-58+i*4} 275 ${244-i*3} 485 ${99-i} S760 ${200-i*5} 1040 ${54+i*2}"/>`).join('')}
+                        </g>
+                      </svg>
+                    </div>
+                    <h2>${state.botTempMode ? 'Incognito Chat' : 'Namaste'}</h2>
+                    <p class="${state.botTempMode ? 'text-center' : 'text-center agent-tagline'}">${state.botTempMode ? 'Chats are temporary and stay private to this session.' : 'You name it, we have it'}</p>
+                    <div id="bot-composer-wrap" class="mx-auto mt-5 w-full max-w-[680px] px-4 shrink-0 text-left">
+                      ${composerHTML}
+                    </div>
+                    <div class="agent-starters">
+                      ${(() => {
+                        const pools = [
+                          {
+                            icon: 'wind', title: 'Mind & body',
+                            items: [
+                              ['How breath affects the body', 'How does breathing affect my nervous system?'],
+                              ['Why deep sleep heals focus', 'How does deep sleep restore focus and memory?'],
+                              ['How posture shifts your mood', 'Can body posture actually change how stressed I feel?'],
+                              ['Why walking sparks ideas', 'Why does a short walk improve creative thinking?'],
+                              ['How cold water wakes the brain', 'What happens to the brain during a cold shower?']
+                            ]
+                          },
+                          {
+                            icon: 'orbit', title: 'Explore science',
+                            items: [
+                              ['Why stars twinkle', 'Why do stars twinkle but planets usually don’t?'],
+                              ['How memory lives in neurons', 'How does the brain store a single memory?'],
+                              ['Why time slows near gravity', 'Explain gravitational time dilation simply.'],
+                              ['How light carries color', 'Why does the sky turn orange at sunset?'],
+                              ['Why quantum particles entangle', 'Explain quantum entanglement in plain language.']
+                            ]
+                          },
+                          {
+                            icon: 'leaf', title: 'Find calm',
+                            items: [
+                              ['A minute of meditation', 'Guide me through a one-minute meditation.'],
+                              ['Box breathing reset', 'Walk me through 4-4-4-4 box breathing right now.'],
+                              ['Quiet an overthinking mind', 'Give me one calm grounding exercise for overthinking.'],
+                              ['Evening wind-down ritual', 'Suggest a simple 3-minute calm routine before sleep.'],
+                              ['Gratitude pause', 'Guide a quick 60-second gratitude reflection.']
+                            ]
+                          }
+                        ];
+                        if (!window.__spiciStarterSeed) {
+                          const k = 'spici_starter_idx';
+                          let prev = -1;
+                          try { prev = Number(localStorage.getItem(k) || '-1'); } catch {}
+                          let next = Math.floor(Math.random() * 5);
+                          if (next === prev) next = (next + 1) % 5;
+                          try { localStorage.setItem(k, String(next)); } catch {}
+                          window.__spiciStarterSeed = next + 1;
+                        }
+                        const offset = (window.__spiciStarterSeed - 1);
+                        return pools.map((p, idx) => {
+                          const [label, prompt] = p.items[(offset + idx) % p.items.length];
+                          return `<button type="button" data-agent-starter="${esc(prompt)}"><i data-lucide="${p.icon}"></i><span>${p.title}</span><small>${esc(label)}</small><i data-lucide="arrow-up-right"></i></button>`;
+                        }).join('');
+                      })()}
+                    </div>
                   </div>
                 </div>
         ` : `
@@ -7364,7 +7487,7 @@
                           </div>
                           ${isMsgStreaming && !m.text
           ? `<div class="py-1"><span class="spici-stream-cursor" aria-hidden="true"></span></div>`
-          : `<div class="leading-relaxed space-y-1.5 text-[13.5px] ${state.spiciSettings?.appearance?.wrapCodeBlocks ? 'break-words' : 'overflow-x-auto'}">${formatAgentReplyHTML(m.text, isSpeakingThis ? activeSpeechChunkText : '', { isStreaming: isMsgStreaming })}</div>`}
+          : `<div class="leading-relaxed space-y-1.5 text-[13.5px] ${state.spiciSettings?.appearance?.wrapCodeBlocks ? 'break-words' : 'overflow-x-auto'}">${formatAgentReplyHTML(m.text, isSpeakingThis ? activeSpeechChunkText : '', { isStreaming: isMsgStreaming, question: msgs[idx - 1]?.role === 'user' ? msgs[idx - 1].text : '' })}</div>`}
                           ${m.images && m.images.length ? `
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
                               ${m.images.map((imgItem, iIdx) => `
@@ -7666,8 +7789,13 @@
                   </button>
                 </div>
                 <div class="pointer-events-none absolute left-1/2 -translate-x-1/2 flex items-center gap-2 select-none">
-                  <span class="h-7 w-7 shrink-0 overflow-hidden rounded-lg border border-slate-200 shadow-xs">${SPICI_BOT_LOGO_SVG}</span>
-                  <span class="text-sm sm:text-base font-extrabold tracking-tight text-slate-900">Spici <span class="text-sky-600">AI</span></span>
+                  <button type="button" popovertarget="fly-high-switch" class="pointer-events-auto flex items-center gap-2 rounded-lg" aria-label="Spici AI options">
+                    <span class="h-7 w-7 shrink-0 overflow-hidden rounded-lg border border-slate-200 shadow-xs">${SPICI_BOT_LOGO_SVG}</span>
+                    <span class="text-sm sm:text-base font-extrabold tracking-tight text-slate-900">Spici <span class="text-sky-600">AI</span> ▾</span>
+                  </button>
+                  <div popover id="fly-high-switch" class="pointer-events-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-xl" style="margin:0;padding:4px">
+                    <button type="button" id="shift-fly-high" class="flex items-center justify-center gap-1 whitespace-nowrap rounded-lg px-4 py-2 text-sm sm:text-base font-extrabold tracking-tight text-[var(--text)] hover:bg-sky-500/10 transition" onclick="window.spiciFlyHighOverlay && window.spiciFlyHighOverlay.open()">Spici <span class="text-sky-500">Fly High</span></button>
+                  </div>
                   ${renderPlanBadgeHTML(state.entitlements || getCurrentUser(), 'agent')}
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0 z-10">
@@ -7731,7 +7859,7 @@
             <div id="bot-sidebar-host" class="contents">${sidebarHTML}</div>
 
             <!-- Main Spici AI Workspace Canvas -->
-            <div class="relative flex min-w-0 min-h-0 flex-1 flex-col justify-between bg-white">
+            <div class="agent-canvas relative flex min-w-0 min-h-0 flex-1 flex-col justify-between bg-white">
               <div id="bot-header-host" class="shrink-0">${headerHTML}</div>
 
               <!-- Normal Workspace Content (Chat / Library / Project) -->
@@ -7928,20 +8056,10 @@
                       <form id="bot-style-form" class="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
-                            <label class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Default Mic &amp; Speech Language</label>
+                            <label class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Voice recognition hint</label>
                             <select id="bot-mic-lang-select" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
-                              <option value="en-IN" ${lang === 'en-IN' ? 'selected' : ''}>English (India / Global)</option>
-                              <option value="te-IN" ${lang === 'te-IN' ? 'selected' : ''}>తెలుగు (Telugu)</option>
-                              <option value="hi-IN" ${lang === 'hi-IN' ? 'selected' : ''}>हिन्दी (Hindi)</option>
-                              <option value="ta-IN" ${lang === 'ta-IN' ? 'selected' : ''}>தமிழ் (Tamil)</option>
-                              <option value="kn-IN" ${lang === 'kn-IN' ? 'selected' : ''}>ಕನ್ನಡ (Kannada)</option>
-                              <option value="ml-IN" ${lang === 'ml-IN' ? 'selected' : ''}>മലയാളം (Malayalam)</option>
-                              <option value="bn-IN" ${lang === 'bn-IN' ? 'selected' : ''}>বাংলা (Bengali)</option>
-                              <option value="mr-IN" ${lang === 'mr-IN' ? 'selected' : ''}>मराठी (Marathi)</option>
-                              <option value="gu-IN" ${lang === 'gu-IN' ? 'selected' : ''}>ગુજરાતી (Gujarati)</option>
-                              <option value="ru-RU" ${lang === 'ru-RU' ? 'selected' : ''}>Русский (Russian)</option>
-                              <option value="ja-JP" ${lang === 'ja-JP' ? 'selected' : ''}>日本語 (Japanese)</option>
-                            </select>
+                        ${voiceOptionsHTML()}
+                      </select>
                           </div>
                           <div class="flex items-end">
                             <button type="button" id="bot-auto-speak-btn" class="w-full rounded-xl border py-2 text-xs font-bold ${cfg.autoSpeak ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-50 text-slate-700'}">
@@ -7964,6 +8082,7 @@
 
                       <div class="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5">
                         <p class="font-bold text-slate-900">Agent Long-Term Memory (${memories.length})</p>
+                        ${memorySearchHTML(memories.length)}
                         <div class="space-y-2 max-h-56 overflow-y-auto">
                           ${memories.length ? memories.map((m) => `
                             <div class="flex items-start justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
@@ -8009,9 +8128,9 @@
                 <div id="bot-main-body" class="flex min-h-0 flex-1 flex-col">
                   ${chatBodyHTML}
                 </div>
-                <div id="bot-composer-wrap" class="max-w-3xl mx-auto w-full px-4 pb-5 pt-2 shrink-0">
+                ${isFresh ? '' : `<div id="bot-composer-wrap" class="max-w-3xl mx-auto w-full px-4 pb-5 pt-2 shrink-0">
                   ${composerHTML}
-                </div>
+                </div>`}
               `}
               <div id="bot-voice-overlay-host">${voiceOverlayHTML}</div>
             </div>
@@ -8398,6 +8517,48 @@
     });
   }
 
+  let dmDraft = null;
+
+  function dmAttachment(text) {
+    const prefix = '[spici-file:1]';
+    if (!text?.startsWith(prefix)) return null;
+    try {
+      const file = JSON.parse(text.slice(prefix.length));
+      return /^[a-f0-9-]{36}$/.test(file.id) && typeof file.name === 'string' && typeof file.type === 'string' ? file : null;
+    } catch { return null; }
+  }
+
+  function dmContent(text, peer) {
+    const file = dmAttachment(text);
+    if (!file) return esc(text);
+    const url = '/api/dms/files/' + encodeURIComponent(peer) + '/' + file.id;
+    const photo = file.type.startsWith('image/') ? '<img loading="lazy" class="max-h-64 rounded-lg" src="' + url + '" alt="Photo">' : '';
+    return '<a class="block break-all underline" href="' + url + '" download="' + esc(file.name) + '">' + photo + esc(file.name) + '</a>' + esc(file.caption || '');
+  }
+
+  function updateDmComposer(form) {
+    const draft = dmDraft?.key === form.dataset.dmKey ? dmDraft : null;
+    const remove = form.querySelector('#dm-remove');
+    remove.hidden = !draft;
+    remove.textContent = draft ? draft.file.name + (draft.sending ? ' ?' : ' ?') : '';
+    remove.disabled = !!draft?.sending;
+    const input = form.querySelector('#messages-chat-input');
+    input.disabled = form.querySelector('#dm-file').disabled = !!draft?.sending;
+    form.querySelector('#messages-send-btn').disabled = !!draft?.sending || (!draft && !input.value.trim());
+  }
+
+  document.addEventListener('change', e => {
+    if (e.target.id !== 'dm-file') return;
+    const file = e.target.files[0];
+    if (!file) return;
+    e.target.value = '';
+    if (!file.size || file.size >= 5 * 1024 * 1024 || !/^(image\/(jpeg|png|webp)|application\/pdf|text\/plain)$/.test(file.type)) {
+      return showToast('Select a JPEG, PNG, WebP, PDF or TXT under 5 MB.', 'error');
+    }
+    dmDraft = { key: e.target.form.dataset.dmKey, file };
+    updateDmComposer(e.target.form);
+  });
+
   function renderMessagesView() {
     const box = document.getElementById('messages-view-content');
     if (!box) return;
@@ -8437,7 +8598,7 @@
     const renderPartnerRow = ({ user, lastMsg }, labelFallback = 'Tap to chat') => {
       const isSelected = activePartner && activePartner.id === user.id;
       const preview = lastMsg
-        ? `${lastMsg.fromId === me.id ? 'You: ' : ''}${lastMsg.text}`
+        ? `${lastMsg.fromId === me.id ? 'You: ' : ''}${dmAttachment(lastMsg.text)?.name || lastMsg.text}`
         : labelFallback;
       const timeLabel = lastMsg ? formatIstTime(lastMsg.createdTs || lastMsg.time) : '';
       return `
@@ -8523,7 +8684,7 @@
             return `${dividerHtml}
                     <div class="flex ${m.fromId === me.id ? 'justify-end' : 'justify-start'}">
                       <div class="max-w-[78%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed ${m.fromId === me.id ? 'bg-gradient-to-r from-[#F5B041]/25 to-[#22D3EE]/25 border border-cyan-400/25 text-white' : 'surface-subtle text-slate-200'}">
-                        <p class="whitespace-pre-wrap break-words">${esc(m.text)}</p>
+                        <p class="whitespace-pre-wrap break-words">${dmContent(m.text, activePartner.id)}</p>
                         <p class="mt-1 text-[9.5px] text-slate-400 text-right">${esc(bubbleTime)}</p>
                       </div>
                     </div>`;
@@ -8537,8 +8698,13 @@
                     </div>
                   `}
                 </div>
-                <form id="messages-send-form" data-peer-id="${esc(activePartner.id)}" data-dm-key="${esc(dmKey)}" autocomplete="off" class="flex items-center gap-2 border-t border-white/10 p-3">
-                  <input id="messages-chat-input" type="text" required autocomplete="off" aria-autocomplete="none" placeholder="Message @${esc(activePartner.username)}..." class="min-w-0 flex-1 rounded-full border border-white/10 bg-[#05070E] px-4 py-2 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
+                <form id="messages-send-form" data-peer-id="${esc(activePartner.id)}" data-dm-key="${esc(dmKey)}" autocomplete="off" class="flex flex-wrap items-center gap-2 border-t border-white/10 p-3">
+                  <button type="button" hidden id="dm-remove" class="w-full truncate text-left text-xs" aria-label="Remove attachment"></button>
+                  <label class="cursor-pointer p-2" title="Attach photo or document (under 5 MB)">
+                    <i data-lucide="paperclip" class="h-5 w-5"></i>
+                    <input class="sr-only" aria-label="Attach photo or document" type="file" id="dm-file" accept="image/jpeg,image/png,image/webp,application/pdf,text/plain">
+                  </label>
+                  <input id="messages-chat-input" type="text" maxlength="4000" autocomplete="off" aria-autocomplete="none" placeholder="Message @${esc(activePartner.username)}..." class="min-w-0 flex-1 rounded-full border border-white/10 bg-[#05070E] px-4 py-2 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none" />
                   <button type="submit" id="messages-send-btn" disabled class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-4 py-2 text-xs font-bold text-slate-950 hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed disabled:saturate-50">
                     <i data-lucide="send" class="h-3.5 w-3.5"></i>
                     <span>Send</span>
@@ -8554,6 +8720,11 @@
             </div>
           </div>
         `;
+    const form = box.querySelector('#messages-send-form');
+    if (form) {
+      form.querySelector('#dm-remove').onclick = () => { dmDraft = null; updateDmComposer(form); };
+      updateDmComposer(form);
+    }
     const threadEl = document.getElementById('messages-thread-scroll');
     if (threadEl) threadEl.scrollTop = threadEl.scrollHeight;
   }
@@ -9201,12 +9372,25 @@
   }
 
   async function logoutCurrentUser() {
+    if (logoutPending) return;
+    logoutPending = true;
+    authGeneration++;
+    try {
+      const deviceToken = loadDeviceAuth()?.deviceToken || '';
+      const result = await spiciApi('/api/auth/logout', { method: 'POST', body: { deviceToken } });
+      if (result.success !== true) throw new Error();
+    } catch {
+      showToast('Could not log out. Please try again.', 'error');
+      return;
+    } finally {
+      logoutPending = false;
+    }
     clearDeviceAuth();
     clearSpiciUserCache();
     clearTodayFeedCache();
-    try {
-      await spiciApi('/api/auth/logout', { method: 'POST' });
-    } catch (err) { }
+    dmDraft = null;
+    state.dms = {};
+    state.activeDmPartnerId = null;
     lastSnapshotUserId = null;
     state.currentUserId = null;
     state.viewingProfileId = null;
@@ -9226,6 +9410,8 @@
   // ---------- GLOBAL CLICK DELEGATION ----------
   document.addEventListener('click', async (e) => {
     const t = e.target;
+
+    if (t.closest('#sidebar-logout-btn, #signin-page-logout-btn')) return logoutCurrentUser();
 
     document.querySelectorAll('details.comment-options-menu[open]').forEach((d) => {
       if (!d.contains(t)) d.removeAttribute('open');
@@ -10089,7 +10275,6 @@
       return;
     }
 
-    if (t.closest('#sidebar-logout-btn') || t.closest('#signin-page-logout-btn')) { logoutCurrentUser(); return; }
     if (t.closest('#open-edit-profile-btn')) {
       const me = getCurrentUser(); if (!me) return;
       document.getElementById('edit-name').value = me.name || '';
@@ -10486,6 +10671,7 @@
       state.botPanelOpen = false;
       state.botMessages = [];
       state.activeBotSessionId = null;
+      window.__spiciStarterSeed = 0;
       state.botTempMode = false;
       pendingBotMedia = null;
       botPromptDraft = '';
@@ -11036,6 +11222,7 @@
       isBotThinking = false;
       state.botMessages = [];
       state.activeBotSessionId = null;
+      window.__spiciStarterSeed = 0;
       state.botTempMode = false;
       state.botPanelOpen = false;
       state.botProjectViewOpen = false;
@@ -11111,7 +11298,7 @@
       state.aiConfig.voiceGender = chosenGender;
       saveState();
       renderBotView(); if (window.lucide) window.lucide.createIcons();
-      const matchedV = pickSweetFemaleVoice(vLang);
+      const matchedV = SpiciLocales.localVoice(vLang);
       const sampleByLang = {
         'te-IN': chosenGender === 'male' ? 'నమస్తే! నేను మీ స్పైసీ మేల్ వాయిస్.' : 'నమస్తే! నేను మీ స్పైసీ ఫీమేల్ వాయిస్.',
         'hi-IN': chosenGender === 'male' ? 'नमस्ते! मैं आपका स्पाइसी मेल वॉइस हूँ।' : 'नमस्ते! मैं आपकी स्पाइसी फीमेल वॉइस हूँ।'
@@ -11235,6 +11422,16 @@
       }
       return;
     }
+    const starter = t.closest('[data-agent-starter]');
+    if (starter) {
+      const input = document.getElementById('bot-prompt-input');
+      if (!input.value.trim()) {
+        input.value = starter.dataset.agentStarter;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      input.focus();
+      return;
+    }
     const followupChipBtn = t.closest('[data-followup-chip]');
     if (followupChipBtn) {
       if (isBotStreaming || isBotThinking) return;
@@ -11354,19 +11551,43 @@
     const delMemBtn = t.closest('[data-delete-memory]');
     if (delMemBtn) {
       const memId = delMemBtn.dataset.deleteMemory;
-      state.agentMemory = (state.agentMemory || []).filter((m) => m.id !== memId);
-      saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
-      if (getCurrentUser()) {
-        spiciApi(`/api/agent/memory/${encodeURIComponent(memId)}`, { method: 'DELETE' })
-          .then((d) => { if (Array.isArray(d.memory)) { state.agentMemory = d.memory; saveState(); } })
-          .catch(() => { });
+      const owner = getCurrentUser()?.id;
+      if (delMemBtn.disabled) return;
+      delMemBtn.disabled = true;
+      try {
+        if (owner) {
+          const data = await spiciApi(`/api/agent/memory/${encodeURIComponent(memId)}`, { method: 'DELETE' });
+          if (owner !== getCurrentUser()?.id) return;
+          if (!Array.isArray(data.memory) || data.memory.some(m => String(m.id) === memId)) throw new Error();
+          state.agentMemory = data.memory;
+        } else {
+          state.agentMemory = (state.agentMemory || []).filter(m => String(m.id) !== memId);
+        }
+      } catch {
+        delMemBtn.disabled = false;
+        showToast('Could not remove this memory. Try again.', 'error');
+        return;
       }
+      saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons();
       showToast('Memory cleared');
       return;
     }
   });
 
   document.addEventListener('input', (e) => {
+    if (e.target.matches('[data-memory-search]')) {
+      const query = e.target.value.trim().toLowerCase();
+      const panel = e.target.parentElement;
+      let matches = 0;
+      for (const button of panel.querySelectorAll('[data-delete-memory]')) {
+        const row = button.parentElement;
+        const visible = row.textContent.toLowerCase().includes(query);
+        row.classList.toggle('hidden', !visible);
+        if (visible) matches++;
+      }
+      panel.querySelector('[data-memory-empty]').hidden = matches > 0;
+      return;
+    }
     if (!e.target) return;
     if (e.target.matches && e.target.matches('.comment-form input[type="text"]')) {
       const cf = e.target.closest('.comment-form');
@@ -11375,8 +11596,7 @@
       return;
     }
     if (e.target.id === 'messages-chat-input') {
-      const sendBtn = document.getElementById('messages-send-btn');
-      if (sendBtn) sendBtn.disabled = !e.target.value.trim();
+      updateDmComposer(e.target.form);
       return;
     }
     if (e.target.id === 'bot-prompt-input') {
@@ -11468,12 +11688,16 @@
       showToast('Preference saved');
       return;
     }
+    if (e.target.id === 'spici-settings-voice-lang') {
+      state.aiConfig.voiceLang = e.target.value === 'auto' ? 'en-IN' : e.target.value;
+      saveState();
+    }
     if (e.target.id === 'bot-voice-overlay-lang' || e.target.id === 'bot-mic-lang-select') {
-      state.aiConfig.voiceLang = e.target.value || 'en-IN';
+      state.aiConfig.voiceLang = e.target.value === 'auto' ? 'en-IN' : e.target.value || 'en-IN';
       voiceNoSpeechRetries = 0;
       saveState();
       renderBotView(); if (window.lucide) window.lucide.createIcons();
-      showToast(`Voice language: ${state.aiConfig.voiceLang}`);
+      showToast(e.target.value === 'auto' ? 'Automatic language detection' : `Recognition hint: ${state.aiConfig.voiceLang}`);
       return;
     }
     if (e.target.id === 'bot-set-dob') {
@@ -12109,7 +12333,7 @@
       state.aiConfig.botName = document.getElementById('bot-cfg-name').value.trim() || 'Spici AI';
       state.aiConfig.styleRule = document.getElementById('bot-cfg-style').value.trim() || state.aiConfig.styleRule;
       const micSel = document.getElementById('bot-mic-lang-select');
-      if (micSel) state.aiConfig.voiceLang = micSel.value;
+      if (micSel) state.aiConfig.voiceLang = micSel.value === 'auto' ? 'en-IN' : micSel.value;
       const gk = document.getElementById('bot-cfg-gemini-key');
       if (gk) state.aiConfig.geminiKey = gk.value.trim();
       saveState(); showToast('Spici AI style, language & config saved!'); renderBotView(); if (window.lucide) window.lucide.createIcons();
@@ -12146,11 +12370,41 @@
     if (msgForm) {
       e.preventDefault();
       const me = getCurrentUser(); if (!me) return;
-      const inp = msgForm.querySelector('input');
-      const txt = inp ? inp.value.trim() : ''; if (!txt) return;
+      const inp = msgForm.querySelector('#messages-chat-input, #dm-input');
+      const txt = inp ? inp.value.trim() : '';
+      const draft = dmDraft?.key === msgForm.dataset.dmKey ? dmDraft : null;
+      if ((!txt && !draft) || draft?.sending) return;
       const peerId = msgForm.dataset.peerId || state.activeDmPartnerId || (msgForm.dataset.dmKey || '').split('::').find((id) => id !== me.id);
       if (!peerId) return;
       const key = [me.id, peerId].sort().join('::');
+      if (draft) {
+        if (key !== draft.key) return;
+        draft.sending = true;
+        updateDmComposer(msgForm);
+        const body = new FormData();
+        body.append('peerId', peerId);
+        body.append('text', txt);
+        body.append('file', draft.file);
+        try {
+          const res = await fetch('/api/dms', { method: 'POST', body });
+          const result = await res.json();
+          if (!res.ok || !result.state) throw new Error(result.error || 'Attachment failed.');
+          if (dmDraft === draft) dmDraft = null;
+          if (state.currentUserId !== me.id) return;
+          applyServerSnapshot(result.state);
+          saveState();
+          if (state.appTab === 'messages') {
+            renderMessagesView();
+            window.lucide?.createIcons();
+          }
+        } catch (err) {
+          draft.sending = false;
+          const form = document.getElementById('messages-send-form');
+          if (form) updateDmComposer(form);
+          showToast(err.message || 'Attachment failed.', 'error');
+        }
+        return;
+      }
       if (!state.dms) state.dms = {};
       if (!Array.isArray(state.dms[key])) state.dms[key] = [];
       const nowTs = Date.now();

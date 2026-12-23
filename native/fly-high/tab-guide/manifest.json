@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Spici Fly High · Tab Guide",
+  "version": "0.1.0",
+  "description": "Highlight controls on a page you select. Runs locally for two minutes.",
+  "permissions": ["activeTab", "scripting"],
+  "action": { "default_title": "Start or stop Fly High guide on this tab" },
+  "background": { "service_worker": "action.js" }
+}

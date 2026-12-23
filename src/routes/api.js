@@ -64,6 +64,23 @@ async function requireAuth(req, res, next) {
   return next();
 }
 
+if (process.env.FLY_HIGH_MCP_ORIGIN) {
+  const planner = require('../fly-high/mcp');
+  router.all('/fly-high/mcp', planner.guard, requireAuth, planner.handle);
+}
+
+if (process.env.FLY_HIGH_LIVE === '1') {
+  router.get('/fly-high/live-ready', requireAuth, (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!req.secure) return res.sendStatus(403);
+    res.json({ live: true });
+  });
+}
+
+if (process.env.FLY_HIGH_ASSIST_ORIGIN) {
+  require('../fly-high/assist').register(router, requireAuth, rateLimitApi('fly-assist', 8, 60000), enforcePlanQuota);
+}
+
 const apiRateMap = new Map();
 function pruneMapIfLarge(map, maxSize = 2000) {
   if (map.size <= maxSize) return;
@@ -380,11 +397,11 @@ const dictateUpload = require('multer')({
   limits: { fileSize: 4 * 1024 * 1024 }
 });
 
-function detectTranscriptScriptLang(txt) {
-  const s = String(txt || '');
-  if (/[\u0C00-\u0C7F]/.test(s)) return 'te-IN';
-  if (/[\u0900-\u097F]/.test(s)) return 'hi-IN';
-  return 'en-IN';
+const locales = require('../../public/js/voice-locales');
+function transcriptionPrompt(req) {
+  const language = locales.names[locales.normalize(req.body?.language)];
+  return 'Transcribe verbatim in the original language and native script, preserving code switching. Never translate or romanize. Output only the transcript.' +
+    (language ? ' Expected language: ' + language + '.' : '');
 }
 
 function getSpiciAiErrorResponse(err) {
@@ -432,7 +449,8 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
     const mime = rawMime || 'audio/webm';
 
     let transcript = '';
-    let detectedLang = 'en-IN';
+    const preference = locales.normalize(req.body.language);
+    let detectedLang = 'auto';
     const geminiKey = String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
     if (geminiKey) {
       const b64 = file.buffer.toString('base64');
@@ -481,9 +499,9 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
         if (resp.ok && parsed) {
           transcript = String(parsed.transcript || '').trim();
           if (!transcript) {
-            return res.json({ ok: true, empty: true, language: 'en-IN', transcript: '', reply: '' });
+            return res.json({ ok: true, empty: true, language: 'auto', transcript: '', reply: '' });
           }
-          detectedLang = parsed.language || detectTranscriptScriptLang(transcript);
+          detectedLang = locales.resolveTurn(transcript, parsed.language, req.body.languageHint);
           break;
         }
         lastProviderError = { status: resp.status, message: data?.error?.message || `Voice STT status ${resp.status}` };
@@ -498,7 +516,8 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
       const ext = mime.includes('mp4') ? 'm4a' : mime.includes('aac') ? 'aac' : mime.includes('ogg') ? 'ogg' : 'webm';
       form.append('file', new Blob([file.buffer], { type: mime }), `voice.${ext}`);
       form.append('model', 'whisper-large-v3-turbo');
-      form.append('prompt', 'Transcribe verbatim in original spoken language and native script: Telugu (తెలుగు), Hindi (हिन्दी), or English.');
+      form.append('response_format', 'verbose_json');
+      form.append('prompt', transcriptionPrompt(req));
       const sttResp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
         method: 'POST',
         headers: { Authorization: `Bearer ${groqKey}` },
@@ -507,11 +526,11 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
       const sttData = await sttResp.json().catch(() => ({}));
       const groqText = String(sttData?.text || '').trim();
       if (sttResp.ok && !groqText) {
-        return res.json({ ok: true, empty: true, language: 'en-IN', transcript: '', reply: '' });
+        return res.json({ ok: true, empty: true, language: 'auto', transcript: '', reply: '' });
       }
       if (sttResp.ok && groqText) {
         transcript = groqText;
-        detectedLang = detectTranscriptScriptLang(transcript);
+        detectedLang = locales.resolveTurn(transcript, sttData.language, req.body.languageHint);
       } else {
         lastProviderError = { status: sttResp.status, message: sttData?.error?.message || `Voice fallback STT status ${sttResp.status}` };
         console.error('Voice AI fallback STT error:', sttResp.status, sttData?.error || sttData);
@@ -552,7 +571,7 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
         history: voiceHistory,
         modelMode: 'auto',
         tempMode: !req.currentUser,
-        preferredLang: detectedLang,
+        preferredLang: preference === 'auto' ? detectedLang : preference,
         voiceMode: true,
         onProgress: (ev) => sendSse('progress', ev)
       });
@@ -579,7 +598,7 @@ router.post('/ai/voice', sttUpload.single('audio'), async (req, res) => {
       history: voiceHistory,
       modelMode: 'auto',
       tempMode: !req.currentUser,
-      preferredLang: detectedLang,
+      preferredLang: preference === 'auto' ? detectedLang : preference,
       voiceMode: true
     });
     const reply = String(agentRes?.reply || '').trim();
@@ -637,7 +656,10 @@ router.post('/ai/live-token', async (req, res) => {
     let voiceUser = null;
     if (req.session && req.session.userUuid) {
       try {
-        voiceUser = await db.findByUuid(req.session.userUuid);
+        voiceUser = await Promise.race([
+          db.findByUuid(req.session.userUuid).catch(() => null),
+          new Promise((resolve) => setTimeout(() => resolve(null), 800))
+        ]);
       } catch {}
     }
     const greeting = buildVoiceGreeting(voiceUser);
@@ -649,12 +671,14 @@ router.post('/ai/live-token', async (req, res) => {
     const nowMs = Date.now();
     const expireTime = new Date(nowMs + 30 * 60 * 1000).toISOString();
     const newSessionExpireTime = new Date(nowMs + 2 * 60 * 1000).toISOString();
+    const preferredVoice = locales.names[locales.normalize(req.body?.language)];
     const systemText = [
+      preferredVoice ? 'Use ' + preferredVoice + ' for spoken replies unless the user changes language. Follow the language of each tool result.' : 'Mirror any spoken language and code switching. Follow the language of each tool result.',
       'You are Spici AI, a warm, sharp podcast-style voice friend for Spirituality, Science, and everyday conversation.',
       noDoubleGreeting,
       'MANDATORY RELAY RULE: NEVER answer any user question independently from your own memory.',
-      'For EVERY user utterance, IMMEDIATELY call the `spici_langgraph_query` tool with the user\'s question and detected language.',
-      'Once `spici_langgraph_query` returns the synthesized answer, speak ONLY that synthesized answer naturally—mirroring the user\'s exact language and code-switching (Tenglish, Hinglish, Telugu, Hindi, English) in 2-4 crisp conversational sentences (~35-70 words) with zero markdown or headings.',
+      'Detect the spoken language independently on EVERY turn, including when the user switches languages. Immediately call `spici_langgraph_query` with the original native-script question and its BCP-47 language tag. Preserve code-switching and explicit requests to reply in another language.',
+      'Once `spici_langgraph_query` returns the synthesized answer, speak ONLY that synthesized answer naturally—preserving its language and code-switching in 2-4 crisp conversational sentences (~35-70 words) with zero markdown or headings.',
       'Never reveal third-party APIs, providers, or model names; always identify only as Spici AI.'
     ].join(' ');
 
@@ -701,7 +725,7 @@ router.post('/ai/live-token', async (req, res) => {
                             description: 'Detected BCP-47 language code (e.g. en-IN, te-IN, hi-IN)'
                           }
                         },
-                        required: ['query']
+                        required: ['query', 'language']
                       }
                     }
                   ]
@@ -759,7 +783,8 @@ router.post('/ai/transcribe', dictateUpload.single('audio'), async (req, res) =>
       const ext = cleanMime.includes('mp4') ? 'm4a' : cleanMime.includes('aac') ? 'aac' : cleanMime.includes('ogg') ? 'ogg' : 'webm';
       form.append('file', new Blob([file.buffer], { type: cleanMime }), `voice.${ext}`);
       form.append('model', 'whisper-large-v3-turbo');
-      form.append('prompt', 'Transcribe accurately in native script: Telugu (తెలుగు), Hindi (हिन्दी), or English.');
+      form.append('response_format', 'verbose_json');
+      form.append('prompt', transcriptionPrompt(req));
       const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
         method: 'POST',
         headers: { Authorization: `Bearer ${groqKey}` },
@@ -768,7 +793,7 @@ router.post('/ai/transcribe', dictateUpload.single('audio'), async (req, res) =>
       const data = await resp.json().catch(() => ({}));
       if (resp.ok && data.text) {
         const text = String(data.text).trim();
-        return res.json({ success: true, text, lang: detectTranscriptScriptLang(text) });
+        return res.json({ success: true, text, lang: locales.resolveTurn(text, data.language, req.body.language) });
       }
       lastProviderError = { status: resp.status, message: data?.error?.message || `STT primary status ${resp.status}` };
       console.error('STT primary provider (Groq) error:', resp.status, data?.error || data);
@@ -795,7 +820,7 @@ router.post('/ai/transcribe', dictateUpload.single('audio'), async (req, res) =>
             body: JSON.stringify({
               contents: [{
                 parts: [
-                  { text: 'Transcribe the exact spoken words verbatim in their native script: Telugu script (తెలుగు) for Telugu, Hindi Devanagari (हिन्दी) for Hindi, or English for English. NEVER Romanize Telugu or Hindi. Output ONLY the transcription.' },
+                  { text: transcriptionPrompt(req) },
                   { inlineData: { mimeType: cleanMime, data: b64 } }
                 ]
               }],
@@ -815,7 +840,7 @@ router.post('/ai/transcribe', dictateUpload.single('audio'), async (req, res) =>
               .join('')
           : '').trim();
         if (resp.ok && text) {
-          return res.json({ success: true, text, lang: detectTranscriptScriptLang(text) });
+          return res.json({ success: true, text, lang: locales.resolveTurn(text, 'auto', req.body.language) });
         }
         lastProviderError = { status: resp.status, message: data?.error?.message || `STT fallback status ${resp.status}` };
         console.error(`STT fallback provider error (${geminiModel}):`, resp.status, data?.error || data);
@@ -868,12 +893,12 @@ router.post('/ai/tts', async (req, res) => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          contents: [{ parts: [{ text }] }],
+          contents: [{ parts: [{ text: 'Read aloud verbatim in ' + (locales.names[locales.normalize(req.body.language)] || 'the original language') + ', preserving code switching: ' + text }] }],
           generationConfig: {
             responseModalities: ['AUDIO'],
             speechConfig: {
               voiceConfig: {
-                prebuiltVoiceConfig: { voiceName: 'Aoede' }
+                prebuiltVoiceConfig: { voiceName: 'Sulafat' }
               }
             }
           }
@@ -1793,9 +1818,8 @@ router.get('/agent/tts', async (req, res) => {
     const rawText = String(req.query.text || '').trim().slice(0, 200);
     if (!rawText) return res.status(400).end();
     const rawLang = String(req.query.lang || 'en-IN').trim();
-    const shortLang = rawLang.split('-')[0].toLowerCase();
-    const allowedLangs = new Set(['en', 'te', 'hi', 'ta', 'kn', 'ml', 'bn', 'mr', 'gu', 'ru', 'ja', 'ar', 'zh']);
-    const tl = allowedLangs.has(shortLang) ? shortLang : 'en';
+    const locale = locales.detect(rawText, rawLang) || locales.normalize(rawLang);
+    const tl = locale === 'auto' ? 'en' : (locale.startsWith('zh-') ? locale : locale.split('-')[0]);
     const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(rawText)}`;
     const upstream = await fetch(ttsUrl, {
       headers: {
@@ -1809,7 +1833,7 @@ router.get('/agent/tts', async (req, res) => {
     }
     const buf = Buffer.from(await upstream.arrayBuffer());
     res.setHeader('Content-Type', 'audio/mpeg');
-    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.setHeader('Cache-Control', 'private, no-store');
     return res.send(buf);
   } catch (err) {
     return res.status(502).json({ success: false, error: 'TTS fetch failed.' });
@@ -2896,18 +2920,22 @@ router.post('/notifications/read', requireAuth, async (req, res) => {
   }
 });
 
-router.post('/dms', requireAuth, rateLimitApi('dm_send', 40, 15 * 60 * 1000), async (req, res) => {
+const dmFiles = require('./dmFiles');
+router.get('/dms/files/:peer/:id', requireAuth, dmFiles.download(db));
+router.post('/dms', requireAuth, rateLimitApi('dm_send', 40, 15 * 60 * 1000), dmFiles.receive, async (req, res) => {
   try {
     const peerId = String(req.body.peerId || '').trim();
     const text = String(req.body.text || '').trim();
-    if (!peerId || !text) return res.status(400).json({ success: false, error: 'Recipient and message text are required.' });
+    if (!peerId || (!text && !req.file) || text.startsWith(dmFiles.prefix)) return res.status(400).json({ success: false, error: 'Invalid recipient or message.' });
     if (peerId === req.currentUser.uuid) return res.status(400).json({ success: false, error: 'Cannot send a DM to yourself.' });
     if (text.length > 4000) return res.status(400).json({ success: false, error: 'Message text is too long (max 4000 chars).' });
     const peer = await db.findByUuid(peerId);
     if (!peer || !peer.is_active) return res.status(404).json({ success: false, error: 'Recipient not found.' });
     const key = [req.currentUser.uuid, peerId].sort().join('::');
     const timeLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    await db.sendDm(key, req.currentUser.uuid, text, timeLabel);
+    const message = req.file ? await dmFiles.prepare(req.file, req.currentUser.uuid, peerId, text) : text;
+    if (!message) return res.status(400).json({ success: false, error: 'Choose a valid JPEG, PNG, WebP, PDF or TXT file.' });
+    await db.sendDm(key, req.currentUser.uuid, message, timeLabel, req.file);
     realtime.broadcast('sync', { event: 'dm_sent' });
     return await sendSnapshot(res, req.currentUser.uuid, {}, 201);
   } catch (err) {

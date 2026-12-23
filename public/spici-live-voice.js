@@ -22,6 +22,7 @@
   let livePlaybackCooldownUntil = 0;
   let liveUserTranscript = '';
   let liveAssistantTranscript = '';
+  let liveTurnLanguage = 'auto';
   let liveReconnectAttempts = 0;
   let microAckTimer = null;
   let microAckNodes = [];
@@ -236,7 +237,10 @@
     return { stop: stopRecording, promise };
   }
 
+  let cancelLocal;
   function cancelSpeech() {
+    cancelLocal?.();
+    cancelLocal = null;
     if (currentSpeechTimer) {
       clearTimeout(currentSpeechTimer);
       currentSpeechTimer = null;
@@ -280,8 +284,9 @@
     if (!cleanText) return Promise.resolve();
     cancelSpeech();
 
-    const chunks = cleanText.match(/[^.!?।\n]+[.!?।\n]*/g) || [cleanText];
-    const resolvedLang = String(lang || 'en-IN').trim() || 'en-IN';
+    const chunks = SpiciLocales.chunks(cleanText);
+    const baseLang = SpiciLocales.normalize(lang) === 'auto' ? navigator.language : lang;
+    const resolvedLang = SpiciLocales.detect(cleanText, baseLang) || baseLang;
     let idx = 0;
 
     return new Promise((resolve) => {
@@ -294,44 +299,65 @@
         resolve();
       };
 
+      const stopChunkAudio = () => {
+        if (currentSpeechTimer) {
+          clearTimeout(currentSpeechTimer);
+          currentSpeechTimer = null;
+        }
+        cancelLocal?.();
+        cancelLocal = null;
+        if (currentTtsAudio) {
+          try {
+            currentTtsAudio.onended = null;
+            currentTtsAudio.onerror = null;
+            currentTtsAudio.onplaying = null;
+            currentTtsAudio.pause();
+            currentTtsAudio.src = '';
+          } catch {}
+          currentTtsAudio = null;
+        }
+      };
+
       const playNextChunk = () => {
+        stopChunkAudio();
         if (finished || !active || idx >= chunks.length) {
           done();
           return;
         }
-        const chunk = String(chunks[idx++] || '').trim().slice(0, 200);
+        const chunk = String(chunks[idx++] || '').trim();
         if (!chunk) {
           playNextChunk();
           return;
         }
         const audio = new Audio(`/api/agent/tts?text=${encodeURIComponent(chunk)}&lang=${encodeURIComponent(resolvedLang)}`);
         currentTtsAudio = audio;
-        const estMs = Math.max(5000, chunk.length * 140);
+        const estMs = Math.max(12000, chunk.length * 240);
         currentSpeechTimer = setTimeout(() => {
-          if (currentSpeechTimer) {
-            clearTimeout(currentSpeechTimer);
-            currentSpeechTimer = null;
-          }
-          playNextChunk();
+          currentSpeechTimer = null;
+          if (!finished && currentTtsAudio === audio) playNextChunk();
         }, estMs);
         audio.onplaying = () => {
           cancelMicroAckPulse();
         };
-        audio.onended = () => {
+        const advanceChunk = () => {
+          if (finished || currentTtsAudio !== audio) return;
+          playNextChunk();
+        };
+        audio.onended = advanceChunk;
+        let failed = false;
+        const fallback = () => {
+          if (failed || finished || currentTtsAudio !== audio) return;
+          failed = true;
+          audio.onended = audio.onerror = audio.onplaying = null;
+          try { audio.pause(); } catch {}
           if (currentSpeechTimer) {
             clearTimeout(currentSpeechTimer);
             currentSpeechTimer = null;
           }
-          playNextChunk();
+          cancelLocal = SpiciLocales.speakLocal(chunk, resolvedLang, advanceChunk, done);
         };
-        audio.onerror = () => {
-          if (currentSpeechTimer) {
-            clearTimeout(currentSpeechTimer);
-            currentSpeechTimer = null;
-          }
-          playNextChunk();
-        };
-        audio.play().catch(() => playNextChunk());
+        audio.onerror = fallback;
+        audio.play().catch(fallback);
       };
 
       playNextChunk();
@@ -441,7 +467,7 @@
       fetch('/api/ai/live-token', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ language: 'auto' }),
         signal: tokenCtrl.signal
       }).then(async (r) => (r.ok ? r.json().catch(() => null) : null)).catch(() => null).finally(() => clearTimeout(tokenTid)),
       navigator.mediaDevices && navigator.mediaDevices.getUserMedia
@@ -474,7 +500,7 @@
     };
 
     ws.onmessage = async (ev) => {
-      if (!active || gen !== sessionGen) return;
+      if (ws !== liveWs || !active || gen !== sessionGen) return;
       let msg = null;
       try {
         const raw = ev.data instanceof Blob ? await ev.data.text() : ev.data;
@@ -489,7 +515,8 @@
         for (const fc of msg.toolCall.functionCalls) {
           if (fc.name === 'spici_langgraph_query') {
             const q = String(fc.args?.query || liveUserTranscript || '').trim();
-            const qLang = String(fc.args?.language || 'auto').trim();
+            const qLang = SpiciLocales.resolveTurn(q, fc.args?.language, navigator.language);
+            liveTurnLanguage = qLang;
             if (q && typeof callbacks.onTranscript === 'function') {
               callbacks.onTranscript(q, qLang);
             }
@@ -498,10 +525,11 @@
               const r = await fetch('/api/voice/chat', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ message: q, language: qLang, preferredLanguage: qLang })
+                body: JSON.stringify({ message: q, language: qLang, preferredLanguage: 'auto' })
               });
               const d = await r.json().catch(() => ({}));
               spoken = String(d?.spokenSummary || d?.reply || '').trim();
+              if (d?.detectedLang && d.detectedLang !== 'auto') liveTurnLanguage = d.detectedLang;
               if (spoken && typeof callbacks.onReply === 'function') {
                 callbacks.onReply({ transcript: q, reply: spoken, language: d?.detectedLang || qLang, sources: d?.sources || [] });
               }
@@ -524,6 +552,7 @@
       const sc = msg.serverContent;
       if (sc) {
         if (sc.interrupted) {
+          liveTurnLanguage = 'auto';
           cancelSpeech();
           setStatus('listening');
         }
@@ -550,14 +579,15 @@
           if (aTxt) conversationHistory.push({ role: 'bot', text: aTxt });
           if (conversationHistory.length > 32) conversationHistory = conversationHistory.slice(-32);
           if (typeof callbacks.onTurnResult === 'function' && aTxt) {
-            callbacks.onTurnResult({ language: 'en-IN', transcript: uTxt, reply: aTxt, sessionId: voiceSessionId });
+            callbacks.onTurnResult({ language: SpiciLocales.resolveTurn(uTxt || aTxt, liveTurnLanguage, navigator.language), transcript: uTxt, reply: aTxt, sessionId: voiceSessionId });
           }
+          liveTurnLanguage = 'auto';
         }
       }
     };
 
     ws.onclose = () => {
-      if (!active || gen !== sessionGen) return;
+      if (ws !== liveWs || !active || gen !== sessionGen) return;
       teardownGeminiLive();
       if (liveReconnectAttempts < 2) {
         liveReconnectAttempts += 1;
@@ -650,6 +680,8 @@
         const fd = new FormData();
         const ext = recorded.mimeType.includes('mp4') ? 'm4a' : recorded.mimeType.includes('aac') ? 'aac' : 'webm';
         fd.append('audio', recorded.blob, `voice.${ext}`);
+        fd.append('language', 'auto');
+        fd.append('languageHint', navigator.language);
         if (voiceSessionId) fd.append('sessionId', voiceSessionId);
         if (conversationHistory.length > 0) {
           fd.append('history', JSON.stringify(conversationHistory.slice(-16)));
@@ -689,8 +721,8 @@
 
         consecutiveErrors = 0;
         if (data.sessionId) voiceSessionId = String(data.sessionId);
-        const language = String(data.language || data.lang || '').trim() || 'en-IN';
         const transcript = String(data.transcript || '').trim();
+        const language = SpiciLocales.resolveTurn(transcript, data.language || data.lang, navigator.language);
         const reply = String(data.reply || '').trim();
         if (transcript) conversationHistory.push({ role: 'user', text: transcript });
         if (reply) conversationHistory.push({ role: 'bot', text: reply });
@@ -722,6 +754,9 @@
   }
 
   function start(opts) {
+    try { if (window.SpiciVoiceModal?.isOpen?.()) window.SpiciVoiceModal.close(); } catch {}
+    try { if (window.spiciFlyHighOverlay?.isOpen?.()) window.spiciFlyHighOverlay.close(); } catch {}
+    try { window.speechSynthesis?.cancel(); } catch {}
     stop();
     sessionGen += 1;
     const gen = sessionGen;
