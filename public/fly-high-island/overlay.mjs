@@ -8,7 +8,7 @@ const STYLES = `
   [hidden] { display: none !important; }
   .island {
     position: fixed;
-    top: max(10px, env(safe-area-inset-top));
+    top: max(4px, env(safe-area-inset-top));
     left: 50%;
     transform: translateX(-50%);
     z-index: 2147483000;
@@ -22,9 +22,9 @@ const STYLES = `
     overflow: hidden;
   }
   .island.compact {
-    width: 144px;
-    height: 36px;
-    padding: 0 11px;
+    width: 140px;
+    height: 32px;
+    padding: 0 10px;
     border-radius: 999px;
   }
   .island.expanded {
