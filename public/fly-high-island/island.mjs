@@ -1,5 +1,5 @@
-import { ACTIONS, matchCommand, loadLearned, clearLearned, spokenReply } from './commands.mjs?v=9';
-import { changedRegion } from '../fly-high/screen.mjs?v=9';
+import { ACTIONS, matchCommand, loadLearned, clearLearned, spokenReply } from './commands.mjs?v=10';
+import { changedRegion } from '../fly-high/screen.mjs?v=10';
 
 (() => {
   const $ = s => document.querySelector(s);
@@ -8,7 +8,10 @@ import { changedRegion } from '../fly-high/screen.mjs?v=9';
   const backSpici = $('#back-spici');
   const orb = $('.orb');
   const statusEl = $('#status');
+  const holdBtn = $('#hold');
   const stopBtn = $('#stop');
+  const PAUSE_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M7 5h3.5v14H7zm6.5 0H17v14h-3.5z"/></svg>';
+  const PLAY_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>';
   const pop = $('#pop');
   const transcriptEl = $('#transcript');
   const confirmCard = $('#confirm-card');
@@ -177,18 +180,7 @@ import { changedRegion } from '../fly-high/screen.mjs?v=9';
       return;
     }
     if (actionId === 'pause' || actionId === 'resume') {
-      paused = actionId === 'pause';
-      if (paused) {
-        autoResume = false;
-        stopMic();
-        stopScreen();
-        silence();
-        closeConfirm();
-        setState('paused', spokenReply(lang, 'paused'));
-      } else {
-        setState('idle', IDLE_LABEL);
-        startMic();
-      }
+      setPaused(actionId === 'pause');
       return;
     }
     if (paused) { setState('paused', spokenReply(lang, 'paused')); return; }
@@ -249,6 +241,25 @@ import { changedRegion } from '../fly-high/screen.mjs?v=9';
     }, 350);
   }
 
+  function setPaused(next) {
+    paused = next;
+    holdBtn.setAttribute('aria-pressed', String(paused));
+    holdBtn.setAttribute('aria-label', paused ? 'Resume' : 'Hold');
+    holdBtn.title = paused ? 'Resume' : 'Hold';
+    holdBtn.innerHTML = paused ? PLAY_SVG : PAUSE_SVG;
+    if (paused) {
+      autoResume = false;
+      clearTimeout(restartTimer);
+      stopMic();
+      silence();
+      closeConfirm();
+      setState('paused', 'On Hold');
+    } else {
+      setState('idle', IDLE_LABEL);
+      startMic();
+    }
+  }
+
   function stopAll() {
     clearTimeout(resetTimer);
     clearTimeout(restartTimer);
@@ -259,6 +270,9 @@ import { changedRegion } from '../fly-high/screen.mjs?v=9';
     silence();
     closeConfirm();
     paused = false;
+    holdBtn.setAttribute('aria-pressed', 'false');
+    holdBtn.setAttribute('aria-label', 'Hold');
+    holdBtn.innerHTML = PAUSE_SVG;
     transcriptEl.hidden = true;
     transcriptEl.textContent = '';
     syncLayout();
@@ -329,11 +343,13 @@ import { changedRegion } from '../fly-high/screen.mjs?v=9';
   }
 
   orbBtn.onclick = () => {
-    const turningOn = !recognition && !paused;
+    if (paused) { setPaused(false); return; }
+    const turningOn = !recognition;
     startMic();
     if (turningOn && !screenStream) requestScreen();
   };
   backSpici.onclick = () => stopAll();
+  holdBtn.onclick = () => setPaused(!paused);
   stopBtn.onclick = stopAll;
 
   $('#confirm-yes').onclick = () => {

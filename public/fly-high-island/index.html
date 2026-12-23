@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Fly High · Feel the vibes</title>
   <link rel="icon" href="/spici-icon-192.png">
-  <link rel="stylesheet" href="island.css?v=9">
-  <script type="module" src="island.mjs?v=9"></script>
+  <link rel="stylesheet" href="island.css?v=10">
+  <script type="module" src="island.mjs?v=10"></script>
 </head>
 <body>
   <section id="island" class="island" data-state="idle" aria-label="Fly High Feel the vibes">
@@ -18,9 +18,14 @@
         <strong class="brand">Fly High</strong>
         <output id="status" aria-live="polite">Feel the vibes</output>
       </a>
-      <button type="button" id="stop" class="end-btn" aria-label="End call" title="End (Esc twice)">
-        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 9c-2.6 0-5.1.8-7.2 2.2-.8.5-1.1 1.5-.7 2.4l1 2.2c.3.7 1.1 1 1.8.8l2.5-.8c.6-.2 1-.8.9-1.4l-.2-1.9c1.2-.3 2.5-.3 3.8 0l-.2 1.9c-.1.6.3 1.2.9 1.4l2.5.8c.7.2 1.5-.1 1.8-.8l1-2.2c.4-.9.1-1.9-.7-2.4C17.1 9.8 14.6 9 12 9z"/></svg>
-      </button>
+      <div class="island-actions">
+        <button type="button" id="hold" class="hold-btn" aria-label="Hold" aria-pressed="false" title="Hold">
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M7 5h3.5v14H7zm6.5 0H17v14h-3.5z"/></svg>
+        </button>
+        <button type="button" id="stop" class="end-btn" aria-label="End call" title="End (Esc twice)">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 9c-2.6 0-5.1.8-7.2 2.2-.8.5-1.1 1.5-.7 2.4l1 2.2c.3.7 1.1 1 1.8.8l2.5-.8c.6-.2 1-.8.9-1.4l-.2-1.9c1.2-.3 2.5-.3 3.8 0l-.2 1.9c-.1.6.3 1.2.9 1.4l2.5.8c.7.2 1.5-.1 1.8-.8l1-2.2c.4-.9.1-1.9-.7-2.4C17.1 9.8 14.6 9 12 9z"/></svg>
+        </button>
+      </div>
     </div>
 
     <div id="pop" class="pop" hidden>
