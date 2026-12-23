@@ -9,10 +9,11 @@ import java.util.*;
 import java.io.*;
 import org.json.JSONObject;
 
-public final class Voice extends Service implements RecognitionListener {
+public final class Voice extends Service {
     // Activity and service share one process. All callbacks run on the main looper.
     static String language="en", draft="", message="Ready";
     static boolean running;
+    static boolean allowBackground;
     static int ticket;
     static Runnable update;
     private static final String CHANNEL="voice-turn";
@@ -23,6 +24,7 @@ public final class Voice extends Service implements RecognitionListener {
     static void cancel(Context context,String why,boolean clear) {
         ticket++;
         running=false;
+        allowBackground=false;
         if (clear) draft="";
         message=why;
         if (active!=null) active.release();
@@ -39,7 +41,7 @@ public final class Voice extends Service implements RecognitionListener {
         }
         stopForeground(STOP_FOREGROUND_REMOVE);
     }
-    private boolean valid() { return running && ticket==mine && mic!=null; }
+    private boolean valid(int turn) { return running && ticket==turn && mine==turn && mic!=null; }
     @Override public IBinder onBind(Intent i) { return null; }
     @Override public int onStartCommand(Intent i,int flags,int startId) {
         if (i!=null && "pause".equals(i.getAction())) {
@@ -50,8 +52,11 @@ public final class Voice extends Service implements RecognitionListener {
             cancel(this,"Stopped",true);
             return START_NOT_STICKY;
         }
-        mine=i.getIntExtra("ticket",-1);
-        if (mine!=ticket || !running) { stopSelf(startId); return START_NOT_STICKY; }
+        final int turn=i.getIntExtra("ticket",-1);
+        if (!running) { stopSelf(startId); return START_NOT_STICKY; }
+        if (turn!=ticket || valid(turn)) return START_NOT_STICKY;
+        if (mic!=null) release();
+        mine=turn;
         active=this;
         try {
             NotificationManager manager=getSystemService(NotificationManager.class);
@@ -69,12 +74,12 @@ public final class Voice extends Service implements RecognitionListener {
                 .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"Stop",stop).build()).build();
             startForeground(7,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
             mic=SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
-            mic.setRecognitionListener(this);
+            mic.setRecognitionListener(new TurnListener(turn));
             Intent request=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE,language+"-IN")
                 .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true);
-            clock.postDelayed(()->{ if(valid()) cancel(this,"Time limit reached",false); },30000);
+            clock.postDelayed(()->{ if(valid(turn)) cancel(this,"Time limit reached",false); },30000);
             mic.startListening(request);
             message="Listening locally";
             if (update!=null) update.run();
@@ -86,15 +91,18 @@ public final class Voice extends Service implements RecognitionListener {
         if (active==this) active=null;
         if (mine==ticket && running) {
             running=false;
+            allowBackground=false;
             message="Stopped";
             if (update!=null) update.run();
         }
         super.onDestroy();
     }
-    @Override public void onResults(Bundle results) {
-        if (!valid()) return;
-        List<String> items=results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-        if (items==null || items.isEmpty()) { cancel(this,"No speech detected",false); return; }
+    private void acceptResults(Bundle results) {
+        List<String> items=results==null?null:results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+        if (items==null || items.isEmpty() || items.get(0)==null || items.get(0).trim().isEmpty()) {
+            cancel(this,"No speech detected",false);
+            return;
+        }
         String value=items.get(0).trim();
         try (BufferedReader in=new BufferedReader(new InputStreamReader(getAssets().open("commands.json"),"UTF-8"))) {
             String cmd=new JSONObject(in.readLine()).optString(value.toLowerCase(Locale.ROOT).replaceAll("[.!?।]+$","").trim());
@@ -107,12 +115,19 @@ public final class Voice extends Service implements RecognitionListener {
             cancel(this,"Ready",false);
         } catch(Exception ex) { cancel(this,"Command list unavailable",false); }
     }
-    @Override public void onError(int code) { if(valid()) cancel(this,"Recognition unavailable. Check the language pack.",false); }
-    public void onReadyForSpeech(Bundle b) {}
-    public void onBeginningOfSpeech() {}
-    public void onRmsChanged(float v) {}
-    public void onBufferReceived(byte[] b) {}
-    public void onEndOfSpeech() {}
-    public void onPartialResults(Bundle b) {}
-    public void onEvent(int event,Bundle b) {}
+    private final class TurnListener implements RecognitionListener {
+        private final int turn;
+        TurnListener(int turn) { this.turn=turn; }
+        public void onResults(Bundle results) { if(valid(turn)) acceptResults(results); }
+        public void onError(int code) {
+            if(valid(turn)) cancel(Voice.this,"Recognition unavailable. Check the language pack.",false);
+        }
+        public void onReadyForSpeech(Bundle b) {}
+        public void onBeginningOfSpeech() {}
+        public void onRmsChanged(float v) {}
+        public void onBufferReceived(byte[] b) {}
+        public void onEndOfSpeech() {}
+        public void onPartialResults(Bundle b) {}
+        public void onEvent(int event,Bundle b) {}
+    }
 }

@@ -25,6 +25,7 @@ public final class Panel extends Activity {
     private TextToSpeech speaker;
     private int playback;
     private Button start;
+    private CheckBox background;
     private Button bubble;
     private ObjectAnimator pulse;
     private int dp(int n) { return Math.round(n*getResources().getDisplayMetrics().density); }
@@ -66,7 +67,11 @@ public final class Panel extends Activity {
         action(box,"Stop and clear",()->stop(true));
         start=action(box,"Start one voice turn",this::listen);
         action(box,"Mute / Pause",()->stop(false));
-        text(box,"One tap listens locally for up to 30 seconds, even if you switch apps. Stop from the notification. No transcript is sent to Spici. Requires installed speech support.",16);
+        background=new CheckBox(this);
+        background.setText("Keep listening if I switch apps this turn");
+        background.setSaveEnabled(false);
+        box.addView(background);
+        text(box,"Listen locally for up to 30 seconds. Leaving the app pauses listening unless you opt in for this turn. Stop from the notification. No transcript is sent to Spici. Requires installed speech support.",16);
         text(box,"A new dictation replaces the draft. Read aloud passes the draft to your device’s speech engine using an installed offline voice.",15);
         transcript=new EditText(this);
         transcript.setHint("Type or edit a draft");
@@ -154,6 +159,7 @@ public final class Panel extends Activity {
         if (speaker!=null) { speaker.stop(); speaker.shutdown(); speaker=null; }
     }
     private void stop(boolean clear) {
+        background.setChecked(false);
         silence();
         Voice.cancel(this,clear?"Stopped":"Paused",clear);
     }
@@ -213,6 +219,7 @@ public final class Panel extends Activity {
             return;
         }
         if (Voice.running) return;
+        Voice.allowBackground=background.isChecked();
         Voice.running=true;
         Voice.message="Starting…";
         refresh();
@@ -231,6 +238,8 @@ public final class Panel extends Activity {
         if (!Voice.draft.contentEquals(transcript.getText())) transcript.setText(Voice.draft);
         transcript.setEnabled(!Voice.running);
         start.setEnabled(!Voice.running);
+        if (Voice.running || !background.isEnabled()) background.setChecked(Voice.running && Voice.allowBackground);
+        background.setEnabled(!Voice.running);
         GradientDrawable circle=new GradientDrawable();
         circle.setShape(GradientDrawable.OVAL);
         circle.setColor(Color.parseColor(Voice.running?"#A61C42":"#3737AF"));
@@ -241,7 +250,16 @@ public final class Panel extends Activity {
         if (!Voice.running) { pulse.cancel(); bubble.setAlpha(1f); }
     }
     @Override protected void onStart() { super.onStart(); Voice.update=this::refresh; refresh(); }
-    @Override protected void onStop() { Voice.update=null; pulse.cancel(); silence(); super.onStop(); }
+    @Override protected void onStop() {
+        Voice.update=null;
+        pulse.cancel();
+        silence();
+        if (!isChangingConfigurations()) {
+            background.setChecked(false);
+            if (Voice.running && !Voice.allowBackground) Voice.cancel(this,"Paused",false);
+        }
+        super.onStop();
+    }
     @Override protected void onDestroy() {
         if (isFinishing()) Voice.cancel(this,"Stopped",true);
         super.onDestroy();
