@@ -1,7 +1,7 @@
-import { ACTIONS, matchCommand, loadLearned, spokenReply } from './commands.mjs?v=22';
-import { changedRegion } from '../fly-high/screen.mjs?v=22';
-import { converse } from '../fly-high/core.mjs?v=22';
-import { sendBridgeAction, validBridgeToken } from './bridge.mjs?v=22';
+import { ACTIONS, matchCommand, loadLearned, spokenReply } from './commands.mjs?v=25';
+import { changedRegion } from '../fly-high/screen.mjs?v=25';
+import { converse } from '../fly-high/core.mjs?v=25';
+import { sendBridgeAction, validBridgeToken } from './bridge.mjs?v=25';
 
 const STYLES = `
   * { box-sizing: border-box; }
@@ -202,6 +202,7 @@ function detectLanguage(text, fallback = 'te') {
   let lastPixels = null, screenChanged = false, pendingConfirm = null;
   let autoResume = false, restartTimer = null, resetTimer = null, lastEscape = -Infinity;
   let activeTurn = null, sessionHistory = [], wakeLock = null, bridgeToken = '';
+  let activeAudio = null, activeAudioAbort = null, activeAudioUrl = null, speakGen = 0;
 
   function safeStorage() { try { return window.localStorage; } catch { return null; } }
 
@@ -319,7 +320,17 @@ function detectLanguage(text, fallback = 'te') {
     lock?.release?.().catch(() => {});
   }
 
-  function silence() { try { synth?.cancel(); } catch { /* Optional API. */ } }
+  function silence() {
+    speakGen += 1;
+    try { activeAudioAbort?.abort(); } catch { /* Ignore. */ }
+    activeAudioAbort = null;
+    if (activeAudio) {
+      try { activeAudio.onended = activeAudio.onerror = null; activeAudio.pause(); activeAudio.src = ''; } catch { /* Ignore. */ }
+      activeAudio = null;
+    }
+    if (activeAudioUrl) { try { URL.revokeObjectURL(activeAudioUrl); } catch { /* Ignore. */ } activeAudioUrl = null; }
+    try { synth?.cancel(); } catch { /* Optional API. */ }
+  }
 
   function cancelTurn() {
     activeTurn?.abort();
@@ -371,17 +382,50 @@ function detectLanguage(text, fallback = 'te') {
     if (confirmCard) confirmCard.hidden = true;
   }
 
-  function speak(text, onDone) {
-    if (!synth || paused || spiciMuted || !text) { onDone?.(); return; }
+  // Same primary natural voice as Spici Voice Mode (Sulafat via /api/ai/tts), single active source only.
+  async function speak(text, onDone) {
+    if (paused || spiciMuted || !text) { onDone?.(); return; }
     silence();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = `${lang}-IN`;
-    utter.onstart = () => { if (!recognition && !paused) setState('speaking', statusEl.textContent); };
-    utter.onend = utter.onerror = () => {
+    const myGen = speakGen;
+    const clean = String(text).trim().slice(0, 800);
+    const done = () => {
+      if (myGen !== speakGen) return;
+      silence();
       if (!recognition && !pendingConfirm && !paused && host && !host.hidden) setState('idle', 'Feel the vibes');
       onDone?.();
     };
-    try { synth.speak(utter); } catch { onDone?.(); }
+    const controller = activeAudioAbort = new AbortController();
+    try {
+      const res = await fetch('/api/ai/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: clean, language: `${lang}-IN` }),
+        signal: controller.signal
+      });
+      if (myGen !== speakGen || controller.signal.aborted) return;
+      if (res.ok && res.headers.get('content-type')?.startsWith('audio/')) {
+        const blob = await res.blob();
+        if (myGen !== speakGen || controller.signal.aborted) return;
+        const url = activeAudioUrl = URL.createObjectURL(blob);
+        const audio = activeAudio = new Audio(url);
+        audio.onended = audio.onerror = done;
+        setState('speaking', statusEl.textContent);
+        await audio.play();
+        return;
+      }
+    } catch {
+      if (myGen !== speakGen || controller.signal.aborted) return;
+    }
+    // Single fallback: /api/agent/tts (never runs concurrently with /api/ai/tts).
+    try {
+      const fallbackUrl = `/api/agent/tts?text=${encodeURIComponent(clean.slice(0, 200))}&lang=${encodeURIComponent(`${lang}-IN`)}`;
+      const audio = activeAudio = new Audio(fallbackUrl);
+      audio.onended = audio.onerror = done;
+      setState('speaking', statusEl.textContent);
+      await audio.play();
+    } catch {
+      done();
+    }
   }
 
   function setMicMuted(next) {
@@ -615,6 +659,9 @@ function detectLanguage(text, fallback = 'te') {
   }
 
   function open() {
+    // Prevent overlapping mic/audio with Spici Voice Mode.
+    try { if (window.SpiciVoiceModal?.isOpen?.()) window.SpiciVoiceModal.close(); } catch { /* Optional bridge. */ }
+    silence();
     mount();
     haptic([18, 30, 28]);
     try { document.getElementById('fly-high-switch')?.hidePopover?.(); } catch { /* Optional API. */ }
