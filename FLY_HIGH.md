@@ -107,3 +107,9 @@ Each build uses a fresh debug key. It cannot update an APK signed with another k
 The standalone panel now supports editable drafts and user-initiated read-aloud through an installed offline voice. It includes the Spici icon, privacy policy and terms. The portable build produced a debug-signed APK and unsigned AAB in native/fly-high/android/out/0.2.0. Bundletool also generated a universal test APK. Both APKs passed signature verification and declared the same four permissions. The generated APK and AAB are not evidence of device operation.
 
 Run `python -B tests/fly-high/verify_android.py native/fly-high/android/out/0.2.0` to compare the notices and command map against source and check the packaged launcher icon. The [Play review draft](native/fly-high/android/PLAY_REVIEW.md) identifies outstanding evidence and submission requirements.
+
+## Local preview verification
+
+Run `powershell.exe -NoProfile -NonInteractive -STA -File .\tests\fly-high\verify_windows.ps1` on Windows with the locally built 0.2.0 MSI. The hidden panel check covers extraction, initial microphone state, a pending Guide countdown, Stop, double Escape and eight target-eligibility combinations. It does not install the MSI or interact with live accessibility targets.
+
+Run `python -B native/fly-high/releases/package.py` after building the platform previews. The local ZIP includes the APK, unsigned AAB, MSI, AppImage, Apple sources with generated commands, unpacked tab guide, Android notices, device test instructions and SHA-256 manifest. Packaging verifies integrity only. No release key, user configuration or web server is included.
