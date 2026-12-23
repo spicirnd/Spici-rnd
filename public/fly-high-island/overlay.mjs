@@ -1,7 +1,7 @@
-import { ACTIONS, matchCommand, loadLearned, spokenReply } from './commands.mjs?v=19';
-import { changedRegion } from '../fly-high/screen.mjs?v=19';
-import { converse } from '../fly-high/core.mjs?v=19';
-import { sendBridgeAction, validBridgeToken } from './bridge.mjs?v=19';
+import { ACTIONS, matchCommand, loadLearned, spokenReply } from './commands.mjs?v=22';
+import { changedRegion } from '../fly-high/screen.mjs?v=22';
+import { converse } from '../fly-high/core.mjs?v=22';
+import { sendBridgeAction, validBridgeToken } from './bridge.mjs?v=22';
 
 const STYLES = `
   * { box-sizing: border-box; }
@@ -150,18 +150,18 @@ const STYLES = `
     color: #fff; border-radius: 999px; padding: 8px 16px; font: inherit; font-size: 13px; cursor: pointer;
   }
   .controls {
-    display: flex; align-items: center; justify-content: center; gap: 28px; padding-top: 2px;
+    display: flex; align-items: center; justify-content: center; gap: 20px; padding-top: 2px;
   }
-  .hold-btn, .end-btn {
+  .ctl-btn, .hold-btn, .end-btn {
     width: 48px; height: 48px; border: 0; border-radius: 50%;
     display: grid; place-items: center; cursor: pointer; color: #fff;
-    -webkit-tap-highlight-color: transparent;
+    -webkit-tap-highlight-color: transparent; flex-shrink: 0;
   }
-  .hold-btn {
+  .ctl-btn, .hold-btn {
     background: rgba(255, 255, 255, 0.16);
     border: 1px solid rgba(255, 255, 255, 0.18);
   }
-  .hold-btn[aria-pressed="true"] {
+  .ctl-btn[aria-pressed="true"], .hold-btn[aria-pressed="true"] {
     background: #f5b041; border-color: #fde68a; color: #111827;
   }
   .end-btn {
@@ -174,6 +174,10 @@ const STYLES = `
 `;
 
 const WAVE_HTML = '<span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>';
+const MIC_ON_SVG = '<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3zm5-3a1 1 0 1 0-2 0 3 3 0 0 1-6 0 1 1 0 1 0-2 0 5 5 0 0 0 4 4.9V19H8a1 1 0 1 0 0 2h8a1 1 0 1 0 0-2h-3v-3.1A5 5 0 0 0 17 11z"/></svg>';
+const MIC_OFF_SVG = '<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path fill="currentColor" d="M4.3 2.9 2.9 4.3 9 10.4V11a3 3 0 0 0 5.1 2.1l1.5 1.5A5 5 0 0 1 7 11a1 1 0 1 0-2 0 7 7 0 0 0 6 6.9V19H8a1 1 0 1 0 0 2h8a1 1 0 1 0 0-2h-3v-1.1a7 7 0 0 0 4.1-2.1l2.6 2.6 1.4-1.4L4.3 2.9zM15 10.9V6a3 3 0 0 0-5.8-1L15 10.9z"/></svg>';
+const SPK_ON_SVG = '<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path fill="currentColor" d="M3 9v6h4l5 4V5L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>';
+const SPK_OFF_SVG = '<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path fill="currentColor" d="M4.3 2.9 2.9 4.3 7.6 9H3v6h4l5 4v-5.6l4.4 4.4A6.9 6.9 0 0 1 14 18.7v2.1a9 9 0 0 0 3.8-1.6l1.9 1.9 1.4-1.4L4.3 2.9zM12 5l-2.3 1.8L12 9.1V5zm4.5 7A4.5 4.5 0 0 0 14 8v1.2l2.4 2.4c.1-.2.1-.4.1-.6z"/></svg>';
 const PAUSE_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M7 5h3.5v14H7zm6.5 0H17v14h-3.5z"/></svg>';
 const PLAY_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>';
 const END_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 9c-2.6 0-5.1.8-7.2 2.2-.8.5-1.1 1.5-.7 2.4l1 2.2c.3.7 1.1 1 1.8.8l2.5-.8c.6-.2 1-.8.9-1.4l-.2-1.9c1.2-.3 2.5-.3 3.8 0l-.2 1.9c-.1.6.3 1.2.9 1.4l2.5.8c.7.2 1.5-.1 1.8-.8l1-2.2c.4-.9.1-1.9-.7-2.4C17.1 9.8 14.6 9 12 9z"/></svg>';
@@ -189,10 +193,11 @@ function detectLanguage(text, fallback = 'te') {
   if (window.spiciFlyHighOverlay) return;
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const synth = window.speechSynthesis;
-  let host, root, island, compactBar, cardView, cardHead, statusEl, holdBtn, endBtn, transcriptEl, confirmCard, confirmText, confirmYes, confirmNo;
+  let host, root, island, compactBar, cardView, cardHead, statusEl, muteMicBtn, muteSpiciBtn, holdBtn, endBtn, transcriptEl, confirmCard, confirmText, confirmYes, confirmNo;
   let lang = /^hi/i.test(navigator.language) ? 'hi' : 'te';
   let learned = {};
   let expanded = false;
+  let micMuted = false, spiciMuted = false;
   let paused = false, recognition = null, screenStream = null, screenTimer = null;
   let lastPixels = null, screenChanged = false, pendingConfirm = null;
   let autoResume = false, restartTimer = null, resetTimer = null, lastEscape = -Infinity;
@@ -231,6 +236,8 @@ function detectLanguage(text, fallback = 'te') {
             </div>
           </div>
           <div class="controls">
+            <button type="button" class="ctl-btn mute-mic-btn" aria-label="Mute mic" aria-pressed="false" title="Mute mic">${MIC_ON_SVG}</button>
+            <button type="button" class="ctl-btn mute-spici-btn" aria-label="Mute Spici" aria-pressed="false" title="Mute Spici">${SPK_ON_SVG}</button>
             <button type="button" class="hold-btn" aria-label="Hold" aria-pressed="false" title="Hold">${PAUSE_SVG}</button>
             <button type="button" class="end-btn" aria-label="End call" title="End (Esc twice)">${END_SVG}</button>
           </div>
@@ -243,6 +250,8 @@ function detectLanguage(text, fallback = 'te') {
     cardView = root.querySelector('.card-view');
     cardHead = root.querySelector('.card-head');
     statusEl = root.querySelector('.status');
+    muteMicBtn = root.querySelector('.mute-mic-btn');
+    muteSpiciBtn = root.querySelector('.mute-spici-btn');
     holdBtn = root.querySelector('.hold-btn');
     endBtn = root.querySelector('.end-btn');
     transcriptEl = root.querySelector('.transcript');
@@ -256,6 +265,8 @@ function detectLanguage(text, fallback = 'te') {
       if (!recognition && !paused) startMic();
     };
     cardHead.onclick = () => setExpanded(false);
+    muteMicBtn.onclick = () => setMicMuted(!micMuted);
+    muteSpiciBtn.onclick = () => setSpiciMuted(!spiciMuted);
     holdBtn.onclick = () => setPaused(!paused);
     endBtn.onclick = close;
     confirmYes.onclick = () => {
@@ -361,7 +372,7 @@ function detectLanguage(text, fallback = 'te') {
   }
 
   function speak(text, onDone) {
-    if (!synth || paused || !text) { onDone?.(); return; }
+    if (!synth || paused || spiciMuted || !text) { onDone?.(); return; }
     silence();
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = `${lang}-IN`;
@@ -371,6 +382,33 @@ function detectLanguage(text, fallback = 'te') {
       onDone?.();
     };
     try { synth.speak(utter); } catch { onDone?.(); }
+  }
+
+  function setMicMuted(next) {
+    micMuted = next;
+    haptic(14);
+    muteMicBtn.setAttribute('aria-pressed', String(micMuted));
+    muteMicBtn.setAttribute('aria-label', micMuted ? 'Unmute mic' : 'Mute mic');
+    muteMicBtn.title = micMuted ? 'Unmute mic' : 'Mute mic';
+    muteMicBtn.innerHTML = micMuted ? MIC_OFF_SVG : MIC_ON_SVG;
+    if (micMuted) {
+      autoResume = false;
+      clearTimeout(restartTimer);
+      stopMic();
+      if (!paused) setState('idle', 'Mic muted');
+    } else if (!paused) {
+      startMic();
+    }
+  }
+
+  function setSpiciMuted(next) {
+    spiciMuted = next;
+    haptic(14);
+    muteSpiciBtn.setAttribute('aria-pressed', String(spiciMuted));
+    muteSpiciBtn.setAttribute('aria-label', spiciMuted ? 'Unmute Spici' : 'Mute Spici');
+    muteSpiciBtn.title = spiciMuted ? 'Unmute Spici' : 'Mute Spici';
+    muteSpiciBtn.innerHTML = spiciMuted ? SPK_OFF_SVG : SPK_ON_SVG;
+    if (spiciMuted) silence();
   }
 
   function haptic(pattern) {
@@ -403,9 +441,9 @@ function detectLanguage(text, fallback = 'te') {
 
   function queueRestart(delayMs = 260) {
     clearTimeout(restartTimer);
-    if (!autoResume || paused || pendingConfirm || activeTurn || !host || host.hidden || document.hidden) return;
+    if (!autoResume || paused || micMuted || pendingConfirm || activeTurn || !host || host.hidden || document.hidden) return;
     restartTimer = setTimeout(() => {
-      if (autoResume && !recognition && !paused && !pendingConfirm && !activeTurn && host && !host.hidden && !document.hidden) startMic();
+      if (autoResume && !recognition && !paused && !micMuted && !pendingConfirm && !activeTurn && host && !host.hidden && !document.hidden) startMic();
     }, delayMs);
   }
 
@@ -415,6 +453,8 @@ function detectLanguage(text, fallback = 'te') {
     closeConfirm();
     cancelTurn();
     if (actionId === 'stop') return close();
+    if (actionId === 'mute') { setSpiciMuted(true); queueRestart(); return; }
+    if (actionId === 'unmute') { setSpiciMuted(false); queueRestart(); return; }
     if (actionId === 'pause') return setPaused(true);
     if (actionId === 'resume') return setPaused(false);
     if (paused) return;
@@ -519,7 +559,7 @@ function detectLanguage(text, fallback = 'te') {
   }
 
   function startMic() {
-    if (recognition || paused || !host || host.hidden || !Recognition) return;
+    if (recognition || paused || micMuted || !host || host.hidden || !Recognition) return;
     clearTimeout(restartTimer);
     silence();
     closeConfirm();
@@ -580,6 +620,14 @@ function detectLanguage(text, fallback = 'te') {
     try { document.getElementById('fly-high-switch')?.hidePopover?.(); } catch { /* Optional API. */ }
     learned = loadLearned(safeStorage());
     paused = false;
+    micMuted = false;
+    spiciMuted = false;
+    muteMicBtn.setAttribute('aria-pressed', 'false');
+    muteMicBtn.setAttribute('aria-label', 'Mute mic');
+    muteMicBtn.innerHTML = MIC_ON_SVG;
+    muteSpiciBtn.setAttribute('aria-pressed', 'false');
+    muteSpiciBtn.setAttribute('aria-label', 'Mute Spici');
+    muteSpiciBtn.innerHTML = SPK_ON_SVG;
     holdBtn.setAttribute('aria-pressed', 'false');
     holdBtn.setAttribute('aria-label', 'Hold');
     holdBtn.innerHTML = PAUSE_SVG;
