@@ -443,7 +443,39 @@ function detectLanguage(text, fallback = 'te') {
     if (host) host.hidden = true;
   }
 
+  function syncDropdownTheme(switcher, popEl) {
+    const header = switcher.closest('.border-b') || switcher.parentElement;
+    const bg = header ? getComputedStyle(header).backgroundColor : 'rgb(15, 23, 42)';
+    const nums = bg.match(/\d+/g);
+    const isLight = nums ? (0.299 * +nums[0] + 0.587 * +nums[1] + 0.114 * +nums[2]) >= 140 : false;
+    Object.assign(popEl.style, {
+      position: 'fixed',
+      margin: '0',
+      inset: 'auto',
+      top: `${Math.round(switcher.getBoundingClientRect().bottom + 6)}px`,
+      left: `${Math.round(switcher.getBoundingClientRect().left + switcher.getBoundingClientRect().width / 2)}px`,
+      transform: 'translateX(-50%)',
+      backgroundColor: bg && bg !== 'rgba(0, 0, 0, 0)' ? bg : '#0f172a',
+      border: isLight ? '1px solid rgba(15, 23, 42, 0.14)' : '1px solid rgba(255, 255, 255, 0.18)',
+      borderRadius: '12px',
+      padding: '4px',
+      boxShadow: '0 12px 32px rgba(0, 0, 0, 0.35)'
+    });
+    const btn = popEl.querySelector('#shift-fly-high');
+    if (btn) {
+      btn.style.color = isLight ? '#0f172a' : '#f8fafc';
+      const accent = btn.querySelector('span');
+      if (accent) accent.style.color = isLight ? '#0284c7' : '#38bdf8';
+    }
+  }
+
   document.addEventListener('click', event => {
+    const switcher = event.target?.closest?.('[popovertarget="fly-high-switch"]');
+    if (switcher) {
+      const popEl = document.getElementById('fly-high-switch');
+      if (popEl) syncDropdownTheme(switcher, popEl);
+      return;
+    }
     const trigger = event.target?.closest?.('#shift-fly-high, a[href^="/fly-high-island/"], a[href="/fly-high/index.html"]');
     if (!trigger) return;
     event.preventDefault();
