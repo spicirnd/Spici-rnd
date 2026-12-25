@@ -34,7 +34,137 @@ import {validBridgeToken,sendBridgeAction} from '../fly-high-island/bridge.mjs?v
 
 
   const input = get('#command'), log = get('#log'), lang = get('#lang'), mode = get('#mode');
-  const mic = get('#mic'), online = get('#online'), synth = window.speechSynthesis;
+  const mic = get('#mic'), synth = window.speechSynthesis;
+  const online = { checked: false, onchange: null };
+  // Pure BYOK: encrypted on device via Web Crypto AES-GCM (non-extractable key in IndexedDB).
+  const BYOK_SERVICES = [
+    { id: 'openai', name: 'OpenAI', model: 'gpt-6.1-terra', url: 'https://api.openai.com/v1/chat/completions', rx: /^sk-(?:proj|svcacct|admin)-/ },
+    { id: 'gemini', name: 'Google', model: 'gemini-2.5-flash', url: 'https://generativelanguage.googleapis.com/v1beta/models/', rx: /^(?:AIza|AQ\.)/ },
+    { id: 'openrouter', name: 'OpenRouter', model: 'openai/gpt-4o-mini', url: 'https://openrouter.ai/api/v1/chat/completions', rx: /^sk-or-/ },
+    { id: 'vercel', name: 'Vercel', model: 'openai/gpt-4o-mini', url: 'https://ai-gateway.vercel.sh/v1/chat/completions', rx: /^vck_/ },
+    { id: 'deepseek', name: 'DeepSeek', model: 'deepseek-chat', url: 'https://api.deepseek.com/chat/completions', rx: null },
+    { id: 'trustedrouter', name: 'TrustedRouter', model: 'anthropic/claude-haiku-5.5', url: 'https://api.trustedrouter.com/v1/chat/completions', rx: /^tr[-_]/ },
+    { id: 'aimlapi', name: 'AI/ML API', model: 'openai/gpt-4o-mini', url: 'https://api.aimlapi.com/v1/chat/completions', rx: null },
+  ];
+  let byok = null; // { id, name, model, key } held only in memory after decrypt
+  const idbOpen = () => new Promise((resolve, reject) => {
+    if (!window.indexedDB || !crypto?.subtle) return reject(Error('no-crypto'));
+    const req = indexedDB.open('fly-high-byok', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('kv');
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  async function idbGet(k) {
+    const db = await idbOpen();
+    return new Promise((res, rej) => { const r = db.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  }
+  async function idbSet(k, v) {
+    const db = await idbOpen();
+    return new Promise((res, rej) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); });
+  }
+  async function idbDel(k) {
+    const db = await idbOpen();
+    return new Promise((res, rej) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').delete(k); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); });
+  }
+  async function byokCryptoKey() {
+    let ck = await idbGet('ck');
+    if (!ck) {
+      ck = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+      await idbSet('ck', ck);
+    }
+    return ck;
+  }
+  async function saveByok(svc, rawKey) {
+    byok = { id: svc.id, name: svc.name, model: svc.model, url: svc.url, key: rawKey };
+    online.checked = true;
+    try {
+      const ck = await byokCryptoKey();
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, ck, new TextEncoder().encode(JSON.stringify(byok)));
+      await idbSet('enc', { iv, ct });
+    } catch { /* Memory-only fallback if storage is blocked. */ }
+    render();
+  }
+  async function loadByok() {
+    try {
+      const ck = await idbGet('ck');
+      const enc = await idbGet('enc');
+      if (!ck || !enc) return;
+      const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: enc.iv }, ck, enc.ct);
+      const parsed = JSON.parse(new TextDecoder().decode(pt));
+      if (parsed?.id && parsed?.key) { byok = parsed; online.checked = true; render(); }
+    } catch { /* Ignore corrupted/missing key. */ }
+  }
+  async function clearByok() {
+    byok = null;
+    online.checked = false;
+    try { await idbDel('enc'); } catch {}
+    render();
+  }
+  async function askByok(text, turns, language, signal) {
+    if (!byok?.key) throw Error('No API key');
+    const sys = 'You are Fly High, a concise assistant. Reply briefly in ' + (language === 'te' ? 'Telugu' : language === 'hi' ? 'Hindi' : 'English') + '.';
+    if (byok.id === 'gemini') {
+      const contents = [...turns.slice(-6).map(t => ({ role: t.role === 'assistant' ? 'model' : 'user', parts: [{ text: t.text }] })), { role: 'user', parts: [{ text }] }];
+      const res = await fetch(byok.url + encodeURIComponent(byok.model) + ':generateContent', {
+        method: 'POST', signal,
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': byok.key },
+        body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents }),
+      });
+      if (!res.ok) throw Error('Provider returned ' + res.status);
+      const json = await res.json();
+      const out = json.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('').trim();
+      if (!out) throw Error('Empty reply');
+      return out;
+    }
+    const messages = [{ role: 'system', content: sys }, ...turns.slice(-6).map(t => ({ role: t.role, content: t.text })), { role: 'user', content: text }];
+    const res = await fetch(byok.url, {
+      method: 'POST', signal,
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + byok.key },
+      body: JSON.stringify({ model: byok.model, messages }),
+    });
+    if (!res.ok) throw Error('Provider returned ' + res.status);
+    const json = await res.json();
+    const out = json.choices?.[0]?.message?.content?.trim();
+    if (!out) throw Error('Empty reply');
+    return out;
+  }
+  const byokDialog = get('#byok-dialog'), byokKey = get('#byok-key'), byokChips = get('#byok-chips'), byokStatus = get('#byok-status'), byokSave = get('#byok-save');
+  let byokChosen = null;
+  const chipBtns = BYOK_SERVICES.map(s => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = s.name;
+    b.onclick = () => { byokChosen = s; syncByok(); };
+    byokChips.append(b);
+    return { s, b };
+  });
+  function syncByok() {
+    const val = byokKey.value.trim();
+    byokKey.type = val ? 'password' : 'text';
+    const auto = BYOK_SERVICES.find(s => s.rx && s.rx.test(val));
+    if (auto) byokChosen = auto;
+    for (const c of chipBtns) {
+      c.b.setAttribute('aria-pressed', String(byokChosen === c.s));
+      c.b.style.outline = byokChosen === c.s ? '2px solid var(--blue)' : 'none';
+    }
+    byokStatus.textContent = byokChosen ? byokChosen.name + ' · ' + byokChosen.model : '';
+    byokSave.disabled = !val || !byokChosen;
+  }
+  byokKey.oninput = syncByok;
+  get('#add-api-key').onclick = () => { byokKey.value = ''; byokChosen = null; syncByok(); byokDialog.showModal(); byokKey.focus(); };
+  get('#byok-cancel').onclick = () => byokDialog.close();
+  byokSave.onclick = async () => {
+    const val = byokKey.value.trim();
+    if (!val || !byokChosen) return;
+    byokSave.disabled = true;
+    byokStatus.textContent = 'Saving encrypted on this device…';
+    await saveByok(byokChosen, val);
+    byokKey.value = '';
+    byokDialog.close();
+    report(byokChosen.name + ' API key saved on this device.');
+  };
+  get('#byok-clear').onclick = async () => { await clearByok(); report('API key removed.'); };
   const draftMic = get('#draft-mic'), draft = get('#draft'), phone = get('#phone');
   const contact = get('#contact'), numbers = get('#numbers'), composer = get('#composer');
   const form=get('form'), askBar=get('#ask'), menu=get('#menu');
@@ -695,9 +825,12 @@ import {validBridgeToken,sendBridgeAction} from '../fly-high-island/bridge.mjs?v
   }
   function render() {
     orb.classList.toggle('active',!!(recognition || speech || closeLive));
-    get('#provider span').textContent=closeLive ? 'Gemini Live' : online.checked ? 'Spici AI' : 'Local commands';
+    get('#provider span').textContent=closeLive ? 'Gemini Live' : byok ? byok.name : 'Local commands';
     get('#quick-ai').textContent=get('#provider span').textContent;
-    get('#connection-state').textContent=online.checked ? 'Spici AI enabled' : 'Local commands only';
+    get('#connection-state').textContent=byok ? byok.name + ' connected' : 'Local commands only';
+    get('#byok-provider').textContent=byok ? byok.name : 'Local commands';
+    get('#byok-detail').textContent=byok ? byok.model + ' · Encrypted on this device' : 'No API key required for built-in commands.';
+    get('#byok-clear').hidden=!byok;
     get('#quick-live').textContent=closeLive ? liveState : get('#live-panel').hidden ? 'Check availability in Voice' : 'Ready to start in Voice';
     get('#quick-mode').textContent=mode.selectedOptions[0].textContent;
     for (const choice of quick.querySelectorAll('[data-mode]')) choice.setAttribute('aria-pressed',String(choice.dataset.mode===mode.value));
@@ -708,7 +841,7 @@ import {validBridgeToken,sendBridgeAction} from '../fly-high-island/bridge.mjs?v
     get('#controller').textContent=paused ? 'Paused · Resume ›' : windowsKey ? 'Windows controller ready ›' : 'Browser controls ready ›';
     get('#controller').onclick=()=>paused ? get('#pause').click() : show('tasks');
     get('#live-help').hidden=!get('#live-panel').hidden;
-    get('#live-help').textContent=online.checked ? 'Live voice is unavailable here. Check HTTPS, sign-in and model access.' : 'Enable online chat in Connections to check availability over HTTPS.';
+    get('#live-help').textContent=online.checked ? 'Live voice is unavailable here. Check HTTPS, sign-in and model access.' : 'Add your API key in Connections to use AI replies.';
     get('#mute').textContent = muted ? 'Unmute' : 'Mute';
     get('#mute').disabled = !synth && !closeLive;
     get('#pause').textContent = paused ? 'Resume' : 'Pause';
@@ -791,7 +924,8 @@ import {validBridgeToken,sendBridgeAction} from '../fly-high-island/bridge.mjs?v
     get('#live-panel').hidden = true;
     if (setup.open) setup.close();
     stopScreen();
-    paused = online.checked = false;
+    paused = false;
+    online.checked = !!byok;
     muted = true;
     mode.value = 'dry';
     clear();
@@ -1137,10 +1271,10 @@ import {validBridgeToken,sendBridgeAction} from '../fly-high-island/bridge.mjs?v
       show('home');
       input.value=text;
       input.select();
-      return report('Unknown command. Try “show controls” or enable online chat in Connections.');
+      return report('Unknown command. Try “show controls” or add your API key in Connections.');
     }
     const background = mode.value === 'background';
-    if (background && !confirm('Send this question and recent online context to Spici AI and continue while this tab is hidden?\n\n'+text)) {
+    if (background && !confirm('Send this question directly to ' + (byok?.name || 'your provider') + ' and continue while this tab is hidden?\n\n'+text)) {
       input.value = text;
       return report('Question not sent.');
     }
@@ -1166,12 +1300,14 @@ import {validBridgeToken,sendBridgeAction} from '../fly-high-island/bridge.mjs?v
       row.textContent = 'Reply timed out.';
       report('Reply timed out. Try again.');
     },120000);
-    report('Waiting for Spici AI…');
+    report('Waiting for ' + (byok?.name || 'provider') + '…');
     try {
-      const reply = await converse(text,historyTurns,lang.value,current.signal,count=>{
-        if (request === current) row.textContent = 'Receiving reply… ' + count;
-        if (backgroundTask === current) get('#task-state').textContent = 'Receiving reply · '+count;
-      });
+      const reply = byok
+        ? await askByok(text,historyTurns,lang.value,current.signal)
+        : await converse(text,historyTurns,lang.value,current.signal,count=>{
+            if (request === current) row.textContent = 'Receiving reply… ' + count;
+            if (backgroundTask === current) get('#task-state').textContent = 'Receiving reply · '+count;
+          });
       if (request !== current) return;
       row.textContent = reply;
       log.scrollTop = log.scrollHeight;
@@ -1195,4 +1331,5 @@ import {validBridgeToken,sendBridgeAction} from '../fly-high-island/bridge.mjs?v
     if (text) run(text);
   };
   render();
+  loadByok();
 })();

@@ -7795,7 +7795,6 @@
                   </button>
                   <div popover id="fly-high-switch" class="pointer-events-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-xl" style="margin:0;padding:4px">
                     <a href="/fly-high/index.html" aria-label="Shift to Spici Fly High" class="block whitespace-nowrap rounded-lg px-4 py-2 font-bold text-[var(--text)] hover:bg-sky-500/10">Fly High</a>
-                    <button type="button" id="shift-fly-high" class="block whitespace-nowrap rounded-lg px-4 py-2 text-sm text-[var(--text)] hover:bg-sky-500/10">Floating controls</button>
                   </div>
                   ${renderPlanBadgeHTML(state.entitlements || getCurrentUser(), 'agent')}
                 </div>

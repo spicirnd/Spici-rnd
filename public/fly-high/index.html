@@ -7,7 +7,7 @@
 <link rel="apple-touch-icon" href="/spici-icon-192.png">
 <link rel="icon" href="/spici-icon-192.png">
 <link rel="stylesheet" href="style.css?v=3">
-<script type="module" src="SpiciFlyHigh.js?v=4"></script>
+<script type="module" src="SpiciFlyHigh.js?v=5"></script>
 <body>
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
   <symbol id="microphone" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10a7 7 0 0 0 14 0m-7 7v5"/></symbol>
@@ -165,10 +165,15 @@
       <p>Type “guide”, “pause”, “resume”, “take a note” or “show controls”. No account is needed for these commands.</p>
       </div>
       <div class="card">
-      <h3>Spici AI</h3>
-      <label><input type="checkbox" id="online" autocomplete="off"> Allow Spici AI to process new chat turns online</label>
-      <p>New questions and up to eight recent online messages go to Spici and its providers. Live voice requires a separate start.</p>
-      <button data-page="voice">Voice settings</button>
+      <small>Current connection</small>
+      <h3 id="byok-provider">Local commands</h3>
+      <p id="byok-detail">No API key required for built-in commands.</p>
+      <button id="byok-clear" hidden>Remove key</button>
+      </div>
+      <div class="card">
+      <h3>Provider API key</h3>
+      <p>OpenAI, Google Gemini, OpenRouter and more. Paste your key and choose your service. Encrypted on this device and only ever sent to the service it belongs to.</p>
+      <button id="add-api-key" class="primary">Add API key</button>
       </div>
       <div class="card">
       <h3>Windows controller</h3>
@@ -223,7 +228,7 @@
     <details>
       <summary>Privacy and preview terms</summary>
       <p>Use Fly High only on devices and content you have permission to access. Check suggestions before acting. Never share passwords, payment details or one-time codes. Do not use Fly High for fraud, harassment or unauthorized access.</p>
-      <p>Online chat sends new questions and up to eight earlier messages to Spici and its AI providers. Live voice sends audio to Google. Browser speech services may send audio or text to their providers. Provider retention depends on their settings.</p>
+      <p>Online chat sends your requests directly to the provider whose API key you added. Live voice sends audio to Google. Browser speech services may send audio or text to their providers. Provider retention depends on their settings.</p>
       <p>Stop clears this session and releases capture. It cannot retract submitted reports, shared drafts or provider requests. Remove saved settings with Forget preferences. For account deletion, return to Spici and choose Delete Account in account settings.</p>
     </details>
     </section>
@@ -280,7 +285,7 @@
         <div class="demo"><img class="logo" src="/spici-icon-192.png" alt=""><span>Take a note</span><span>✓</span></div>
         <svg hidden><use href="#microphone"/></svg>
         <div class="phrases" hidden>Things you can say<strong>“Show controls”</strong><strong>“Take a note”</strong><strong>“Find a video”</strong></div>
-        <div class="providers" hidden><strong>Local commands</strong><span>Spici AI</span><span>Gemini Live</span></div>
+        <div class="providers" hidden><strong>Local commands</strong><span>Your API key</span><span>Gemini Live</span></div>
         <div class="keys" hidden><kbd>Ctrl</kbd><kbd>Space</kbd></div>
       </div>
       <h2 id="setup-title"></h2><p id="setup-copy"></p>
@@ -288,6 +293,18 @@
         <button id="setup-back" aria-label="Previous step">‹</button>
         <button id="setup-skip">Skip</button>
         <button id="setup-next" class="primary"></button>
+      </div>
+    </dialog>
+    <dialog id="byok-dialog" aria-labelledby="byok-title" style="max-width:28rem;width:min(94vw,28rem);border:1px solid var(--line);border-radius:1rem;background:var(--bg);color:var(--ink);padding:1.4rem;box-shadow:0 20px 50px var(--shadow)">
+      <h2 id="byok-title" style="font-size:1.45rem;margin-bottom:.35rem">Paste your API key</h2>
+      <p style="color:var(--muted);font-size:.92rem;margin-bottom:1rem">Fly High works out who it’s from and saves it encrypted on this device.</p>
+      <input id="byok-key" type="text" placeholder="Paste a key" aria-label="API key" autocomplete="off" spellcheck="false" style="width:100%;font-family:monospace;border:2px solid var(--blue);border-radius:.75rem;padding:.75rem .9rem">
+      <p style="color:var(--teal);font-size:.82rem;margin:.6rem 0">Encrypted on this device. Only ever sent to the service it belongs to.</p>
+      <div id="byok-chips" class="row" style="flex-wrap:wrap;gap:.4rem;margin:.6rem 0"></div>
+      <p id="byok-status" role="status" style="font-size:.85rem;color:var(--muted);min-height:1.25rem;margin:.4rem 0"></p>
+      <div class="row" style="justify-content:flex-end;margin-top:.8rem">
+        <button id="byok-cancel" type="button">Cancel</button>
+        <button id="byok-save" type="button" class="primary" disabled>Continue</button>
       </div>
     </dialog>
   </section>
