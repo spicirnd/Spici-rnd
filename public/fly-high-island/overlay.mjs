@@ -741,6 +741,7 @@ function detectLanguage(text, fallback = 'te') {
     const flyLink = event.target?.closest?.('a[href="/fly-high/index.html"]');
     if (flyLink) {
       if (window.spiciDesktop?.launchFlyHigh) {
+        event.preventDefault();
         window.spiciDesktop.launchFlyHigh().catch(() => {});
       } else if (window.Capacitor?.Plugins?.SpiciNative?.launchFlyHigh) {
         window.Capacitor.Plugins.SpiciNative.launchFlyHigh().catch(() => {});

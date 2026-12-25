@@ -37,7 +37,7 @@ jobs:
             artifact_path: dist-installers/android/SpiciRnD-mobile.apk
 
     env:
-      SPICI_APP_URL: ${{ github.event.inputs.app_url || vars.SPICI_APP_URL || 'https://spicirnd.up.railway.app' }}
+      SPICI_APP_URL: ${{ github.event.inputs.app_url || vars.SPICI_APP_URL || 'https://spici-rnd-production.up.railway.app' }}
 
     steps:
       - name: Checkout repository
@@ -95,6 +95,29 @@ jobs:
         if: matrix.platform == 'windows'
         working-directory: native/fly-high/desktop
         run: npm install --omit=dev --no-audit --no-fund
+
+      - name: Bundle offline Whisper runtime (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dest = 'native\fly-high\desktop\vendor\whisper\win-x64'
+          $tmp = Join-Path $env:RUNNER_TEMP 'whisper-dl'
+          New-Item -ItemType Directory -Force $dest, $tmp | Out-Null
+          curl.exe -sSL --fail -o "$tmp\whisper.zip" 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip'
+          Expand-Archive -Path "$tmp\whisper.zip" -DestinationPath "$tmp\extract" -Force
+          $binDir = Get-ChildItem "$tmp\extract" -Recurse -Filter 'whisper-server.exe' | Select-Object -First 1 -ExpandProperty DirectoryName
+          if (-not $binDir) { throw 'whisper-server.exe not found in archive' }
+          Copy-Item "$binDir\whisper-server.exe" $dest -Force
+          Copy-Item "$binDir\*.dll" $dest -Force
+          if (Test-Path "$tmp\extract\LICENSE") { Copy-Item "$tmp\extract\LICENSE" $dest -Force }
+          else { Set-Content -Path "$dest\LICENSE" -Value 'MIT License — ggml-org/whisper.cpp' -Encoding UTF8 }
+          curl.exe -sSL --fail -o "$dest\ggml-base-q5_1.bin" 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin'
+          $sha = (Get-FileHash "$dest\ggml-base-q5_1.bin" -Algorithm SHA256).Hash.ToLower()
+          if ($sha -ne '422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898') {
+            throw "Unexpected ggml-base-q5_1.bin SHA-256: $sha"
+          }
+          Write-Output "WHISPER_READY=True SHA256=$sha"
 
       - name: Configure desktop URL & version (Windows)
         if: matrix.platform == 'windows'
