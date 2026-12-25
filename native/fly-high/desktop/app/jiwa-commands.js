@@ -67,7 +67,7 @@ function translateCommand(s, platform = process.platform) {
     return "press meta+d";
   return raw
     .replace(
-      /^(?:ab |phir |अब |फिर |ఇప్పుడు |తర్వాత )?(notepad|(?:google )?chrome|calculator|settings|paint|vscode|edge|कैलकुलेटर|(?:गूगल )?क्रोम|నోట్\s*‌?\s*ప్యాడ్|కాలిక్యులేటర్|(?:గూగుల్ )?క్రోమ్|సెట్టింగ్స్|పెయింట్|ఎడ్జ్) (?:ko |को |ను )?(kholo|khol lo|khol do|open karo|open kar do|open chey+i?|open cheyandi|kavali(?: open chey+i?)?|खोलो|खोल लो|खोल दो|teruvu|తెరువు|తెరవండి|ఓపెన్ చేయి|ఓపెన్ చేయండి|కావాలి(?: ఓపెన్ చేయి)?)[.!?।]?$/i,
+      /^(?:ab |phir |अब |फिर |ఇప్పుడు |తర్వాత )?(notepad|(?:google )?chrome|calculator|settings|paint|vscode|edge|downloads?|documents?|pictures?|videos?|desktop folder|file explorer|files|कैलकुलेटर|(?:गूगल )?क्रोम|फाइल एक्सप्लोरर|फ़ाइल एक्सप्लोरर|डाउनलोड्स?|डॉक्यूमेंट्स?|पिक्चर्स|वीडियोज़|నోట్\s*‌?\s*ప్యాడ్|కాలిక్యులేటర్|(?:గూగుల్ )?క్రోమ్|సెట్టింగ్స్|పెయింట్|ఎడ్జ్|డౌన్\s*‌?\s*లోడ్స్?|డాక్యుమెంట్స్?|పిక్చర్స్|వీడియోస్|వీడియోలు|ఫైల్\s*ఎక్స్\s*‌?\s*ప్లోరర్|ఫైల్స్|డెస్క్\s*‌?\s*టాప్ ఫోల్డర్) (?:ko |को |ను |ని )?(kholo|khol lo|khol do|open karo|open kar do|open chey+i?|open cheyandi|kavali(?: open chey+i?)?|खोलो|खोल लो|खोल दो|teruvu|తెరువు|తెరవండి|ఓపెన్ చేయి|ఓపెన్ చేయండి|కావాలి(?: ఓపెన్ చేయి)?)[.!?।]?$/i,
       "open $1",
     )
     .replace(/^open (?:कैलकुलेटर|కాలిక్యులేటర్)$/, "open calculator")
@@ -76,6 +76,12 @@ function translateCommand(s, platform = process.platform) {
     .replace(/^open సెట్టింగ్స్$/i, "open settings")
     .replace(/^open పెయింట్$/i, "open paint")
     .replace(/^open ఎడ్జ్$/i, "open edge")
+    .replace(/^open (?:डाउनलोड्स?|డౌన్\s*‌?\s*లోడ్స్?|downloads?)$/i, "open downloads")
+    .replace(/^open (?:डॉक्यूमेंट्स?|డాక్యుమెంట్స్?|documents?)$/i, "open documents")
+    .replace(/^open (?:पिक्चर्स|పిక్చర్స్|pictures?)$/i, "open pictures")
+    .replace(/^open (?:वीडियोज़|వీడియోస్|వీడియోలు|videos?)$/i, "open videos")
+    .replace(/^open (?:फाइल एक्सप्लोरर|फ़ाइल एक्सप्लोरर|ఫైల్\s*ఎక్స్\s*‌?\s*ప్లోరర్|ఫైల్స్|file explorer)$/i, "open files")
+    .replace(/^open (?:డెస్క్\s*‌?\s*టాప్ ఫోల్డర్|desktop folder)$/i, "open desktop")
     .replace(/^(likho|लिखो|type karo|టైప్ చేయి|రాయి|type cheyi) +/i, "type ")
     .replace(/^(?:(\d+) pe click karo|(\d+) (?:పై |meeda )?క్లిక్ చేయి|(\d+) meeda click cheyi)$/i, (_, a, b, c) => "click " + (a || b || c));
 }

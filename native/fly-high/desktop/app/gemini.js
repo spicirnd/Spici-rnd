@@ -1282,6 +1282,8 @@ class Gemini {
                 "gmail_compose",
                 "select_file",
                 "attach_file",
+                "delete_file",
+                "rename_file",
               ].includes(s.action) ||
               (s.action === "save_screenshot" && s.text === "choose") ||
               s.effect === "send",
@@ -1329,6 +1331,8 @@ class Gemini {
                   "save_screenshot",
                   "select_file",
                   "attach_file",
+                  "delete_file",
+                  "rename_file",
                 ].includes(turn.builtin?.action)
               ? results[0].response.output
               : "Done",

@@ -178,7 +178,7 @@ function showPlan(value) {
   hub?.notify("sync");
 }
 const layouts = new Layouts();
-const { TaskFiles, windowsChooser, gmailURL } = require("./task-files");
+const { TaskFiles, windowsChooser, gmailURL, parseRename } = require("./task-files");
 const taskFiles = new TaskFiles((name) => app.getPath(name));
 const { Numbers, numberCommand } = require("./controls/numbers");
 const { platformAccess } = require("./controls/platform");
@@ -543,9 +543,9 @@ const guard = new Guard({
   reviewMode,
   patchMatches: comparePatch,
 });
-// Fly High asks Allow/Deny only for sensitive actions unless changed in Settings.
+// Fly High defaults to hands-free (turbo) mode unless changed in Settings.
 function reviewMode() {
-  return config.reviewMode || "matters";
+  return config.reviewMode || "never";
 }
 // The answer to a question is always recognized on this computer. Without a
 // speech server here, people click or use the keys. It never goes to an AI.
@@ -1470,6 +1470,8 @@ function doing({ action, text }) {
   if (action === "browser_reload") return "Checking the browser Reload button";
   if (action === "minimize_all") return "Minimizing app windows";
   if (action === "save_screenshot") return "Saving screenshot";
+  if (action === "delete_file") return "Moving file to Recycle Bin";
+  if (action === "rename_file") return "Renaming file";
   if (action === "attach_file") return "Checking attachment";
   if (action === "focus") return tr("Switching to {name}", { name: text });
   if (action === "open")
@@ -2406,6 +2408,59 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
         result =
           "File picker submitted. Verify the file name and wait for upload completion before sending.";
         await verify();
+        inspectNext();
+        break;
+      }
+      if (a === "delete_file") {
+        await check();
+        const file = await taskFiles.find(s.text, signal);
+        const { response } = await dialog.showMessageBox({
+          type: "warning",
+          title: "Fly High",
+          message: "Move this file to the Recycle Bin?",
+          detail: file + "\n\nYou can restore it from the Recycle Bin later.",
+          buttons: ["Cancel", "Move to Recycle Bin"],
+          cancelId: 0,
+          defaultId: 0,
+          noLink: true,
+        });
+        if (response !== 1) throw Error("Action cancelled");
+        await check(true);
+        await shell.trashItem(file);
+        if (taskFiles.current?.file === file) taskFiles.current = null;
+        result = "Moved to Recycle Bin: " + path.basename(file);
+        stepNote(result);
+        inspectNext();
+        break;
+      }
+      if (a === "rename_file") {
+        await check();
+        const parsed = parseRename(s.text);
+        if (!parsed)
+          throw Error('Use "new-name.ext" or "old-name.ext -> new-name.ext".');
+        const source = await taskFiles.find(parsed.from, signal);
+        if (reviewMode() !== "never") {
+          const { response } = await dialog.showMessageBox({
+            type: "question",
+            title: "Fly High",
+            message: "Rename this file?",
+            detail:
+              path.basename(source) +
+              "  →  " +
+              parsed.to +
+              "\n\nFolder: " +
+              path.dirname(source),
+            buttons: ["Cancel", "Rename"],
+            cancelId: 0,
+            defaultId: 0,
+            noLink: true,
+          });
+          if (response !== 1) throw Error("Action cancelled");
+          await check(true);
+        }
+        const renamedFile = await taskFiles.rename(parsed.from, parsed.to, signal);
+        result = "Renamed to: " + path.basename(renamedFile);
+        stepNote(result);
         inspectNext();
         break;
       }
@@ -4058,7 +4113,7 @@ else
         slow: true,
         ...config,
         onboarded: true,
-        reviewMode: config.reviewMode || "matters",
+        reviewMode: config.reviewMode || "never",
       };
     session.defaultSession.setDisplayMediaRequestHandler(
       async (req, callback) => {
@@ -4081,7 +4136,8 @@ else
           }
           const video =
             sources.find((s) => s.display_id === String(primary().id)) ||
-            (sources.length === 1 ? sources[0] : null);
+            sources[0] ||
+            null;
           callback(video ? { video } : {});
         } catch {
           callback({});

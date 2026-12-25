@@ -106,7 +106,7 @@ class Guard {
     patchMatches,
     showLabel,
     delay = wait,
-    reviewMode = () => "matters",
+    reviewMode = () => "never",
     front = () => null,
     activeWindow = () => null,
   }) {

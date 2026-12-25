@@ -22,6 +22,8 @@ class Attempts {
       ![
         "type",
         "attach_file",
+        "delete_file",
+        "rename_file",
         "gmail_compose",
         "close_tab",
         "close_window",

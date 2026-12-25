@@ -7,8 +7,29 @@ const fileActions = [
   "save_screenshot",
   "select_file",
   "attach_file",
+  "delete_file",
+  "rename_file",
   "gmail_compose",
 ];
+const safeName = (value) =>
+  typeof value === "string" &&
+  value.length > 0 &&
+  value.length <= 200 &&
+  !/^[. ]|[\\/:*?"<>|\p{Cc}\p{Cf}]|[. ]$/u.test(value);
+function parseRename(text) {
+  if (typeof text !== "string" || !text.trim()) return null;
+  const parts = text.split(/\s*->\s*/);
+  if (parts.length === 1) {
+    const next = parts[0].trim();
+    return safeName(next) ? { from: null, to: next } : null;
+  }
+  if (parts.length === 2) {
+    const from = parts[0].trim();
+    const to = parts[1].trim();
+    return safeName(from) && safeName(to) ? { from, to } : null;
+  }
+  return null;
+}
 function validateFile(s) {
   if (s.action === "gmail_compose") {
     if (
@@ -30,6 +51,12 @@ function validateFile(s) {
         /^[. ]|[\\/:*?"<>|\p{Cc}\p{Cf}]|[. ]$/u.test(s.text))
     )
       throw Error("Choose a file by name, not a path.");
+  } else if (s.action === "delete_file") {
+    if (s.text != null && !safeName(s.text))
+      throw Error("Specify a file name only, not a path.");
+  } else if (s.action === "rename_file") {
+    if (!parseRename(s.text))
+      throw Error('Use "new-name.ext" or "old-name.ext -> new-name.ext".');
   } else if (s.action === "attach_file" && s.text)
     throw Error("Choose the file before attaching.");
 }
@@ -100,6 +127,44 @@ class TaskFiles {
     const file = found.length === 1 ? found[0] : await pick();
     if (!file) throw Error("File selection cancelled.");
     return this.remember(file, signal);
+  }
+  async find(name, signal) {
+    if (!name) return this.verified(this.current);
+    if (!safeName(name)) throw Error("Specify a file name only, not a path.");
+    const searchDirs = [
+      ...folders.map((f) => this.folder(f)),
+      path.join(this.folder("pictures"), "Fly High"),
+      path.join(this.folder("pictures"), "Screenshots"),
+    ];
+    const found = [];
+    for (const dir of [...new Set(searchDirs)]) {
+      const file = path.join(dir, name);
+      try {
+        await identity(file);
+        found.push(file);
+      } catch {}
+    }
+    signal.throwIfAborted();
+    if (found.length === 1) return found[0];
+    if (found.length > 1)
+      throw Error("Multiple files match that name. Specify which one.");
+    throw Error("File not found in Desktop, Downloads, Documents or Pictures.");
+  }
+  async rename(oldName, newName, signal) {
+    if (!safeName(newName)) throw Error("Invalid target file name.");
+    const source = await this.find(oldName, signal);
+    const dest = path.join(path.dirname(source), newName);
+    if (path.resolve(source) === path.resolve(dest)) return source;
+    try {
+      await fs.lstat(dest);
+      throw Error("A file with that name already exists.");
+    } catch (error) {
+      if (error && error.code !== "ENOENT") throw error;
+    }
+    signal.throwIfAborted();
+    await fs.rename(source, dest);
+    await this.remember(dest, signal);
+    return dest;
   }
   async verified(expected) {
     if (
@@ -195,6 +260,7 @@ function windowsChooser() {
 }
 module.exports = {
   fileActions,
+  parseRename,
   validateFile,
   gmailURL,
   TaskFiles,

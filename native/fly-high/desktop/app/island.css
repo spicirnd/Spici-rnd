@@ -241,10 +241,10 @@ body {
 }
 #mark {
   flex: none;
-  width: 14px;
-  height: 14px;
-  fill: var(--tone);
-  transition: fill 0.3s;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  object-fit: contain;
 }
 #label {
   min-width: 0;

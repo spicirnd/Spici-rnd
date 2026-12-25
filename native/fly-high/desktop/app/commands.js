@@ -96,6 +96,25 @@ const aliases = {
   "సెట్టింగ్స్": "settings",
   "పెయింట్": "paint",
   "ఫైల్ ఎక్స్‌ప్లోరర్": "files",
+  "ఫైల్ ఎక్స్ప్లోరర్": "files",
+  "ఫైల్స్": "files",
+  "డౌన్‌లోడ్స్": "downloads",
+  "డౌన్లోడ్స్": "downloads",
+  "డౌన్‌లోడ్": "downloads",
+  "డౌన్లోడ్": "downloads",
+  download: "downloads",
+  "డాక్యుమెంట్స్": "documents",
+  "పిక్చర్స్": "pictures",
+  "వీడియోస్": "videos",
+  "వీడియోలు": "videos",
+  "డెస్క్‌టాప్ ఫోల్డర్": "desktop",
+  "డెస్క్టాప్ ఫోల్డర్": "desktop",
+  "desktop folder": "desktop",
+  "डाउनलोड्स": "downloads",
+  "डाउनलोड": "downloads",
+  "डॉक्यूमेंट्स": "documents",
+  "पिक्चर्स": "pictures",
+  "वीडियोज़": "videos",
   "విజువల్ స్టూడియో కోడ్": "vscode",
   "వీఎస్ కోడ్": "vscode",
   "కమాండ్ ప్రాంప్ట్": "cmd",
@@ -503,7 +522,7 @@ const tool = {
               description:
                 "For close_tab use current, others, right, left, all, last, index:2, count:3 or title:YouTube. For focus give words of a title from the open windows list. On Windows, open accepts exact installed Start menu names. For window commands use active for this window on Windows, or the requested app name, e.g. paint, androidstudio, or (" +
                 Object.keys(windows.apps).join(", ") +
-                "). For save_screenshot omit text or use desktop, documents, downloads, pictures or choose. For select_file give a basename or omit it for a picker. For gmail_compose provide one email address. Omit text for attach_file. Otherwise literal typing, label, shortcut or app name: " +
+                "). For save_screenshot omit text or use desktop, documents, downloads, pictures or choose. For select_file give a basename or omit it for a picker. For delete_file give a basename (moved to Recycle Bin) or omit to delete the current file. For rename_file use \"new.png\" for the current file or \"old.png -> new.png\" (basenames only). For gmail_compose provide one email address. Omit text for attach_file. Otherwise literal typing, label, shortcut or app name: " +
                 appNames.join(", "),
             },
             target: {
