@@ -2440,7 +2440,7 @@
             ${renderAvatarHTML(me, 'h-9 w-9 text-xs')}
             <div class="min-w-0 flex-1">
               <p class="flex flex-wrap items-center gap-1.5 text-xs font-bold text-white"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(me.name)}</span> ${renderUserBadgeHTML(me, true)}</p>
-              <p class="truncate text-[11px] text-slate-400">@${esc(me.username)} • 🔥 ${me.streak || 1}d</p>
+              <p class="truncate text-[11px] text-slate-400">@${esc(me.username)}</p>
             </div>
           </button>
           <div class="mt-3 grid grid-cols-2 gap-2 text-center text-xs">
@@ -3905,17 +3905,11 @@
                 ` : ''}
                 <h2 class="font-display truncate text-lg font-bold text-white">@${esc(profileUser.username)}</h2>
                 ${renderUserBadgeHTML(profileUser, false)}
-                ${profileUser.isFounding ? `<span class="rounded-full bg-gradient-to-r from-amber-400/25 via-cyan-400/20 to-violet-400/25 border border-amber-400/40 px-2.5 py-0.5 text-[10px] font-bold text-amber-200">✦ Founding Prism</span>` : ''}
-                ${Number(profileUser.streakCount ?? profileUser.streak ?? 0) >= 1 ? `<span class="rounded-full bg-amber-400/15 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">🔥 ${Number(profileUser.streakCount ?? profileUser.streak ?? 0)}</span>` : ''}
                 ${followStatus === 'follow-back' ? '<span class="rounded-full bg-cyan-400/15 px-2 py-0.5 text-[10px] font-semibold text-cyan-300">Follows you</span>' : ''}
                 ${followStatus === 'mutual' ? '<span class="rounded-full bg-emerald-400/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">Mutual</span>' : ''}
               </div>
               <div class="flex items-center gap-2 shrink-0">
                 ${isOwnProfile ? `
-                  <button type="button" data-copy-invite-link="${esc(profileUser.username)}" title="Copy Referral Invite Link" class="inline-flex h-8 items-center gap-1 rounded-full border border-cyan-400/35 bg-cyan-400/10 px-2.5 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-400/20">
-                    <i data-lucide="link" class="h-3.5 w-3.5"></i>
-                    <span class="hidden sm:inline">Copy Invite Link</span>
-                  </button>
                   <button type="button" id="open-create-menu-btn" data-open-create-menu="true" title="Create Post, Reel, Go Live" class="inline-flex h-8 items-center gap-1 rounded-full bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-3 text-xs font-bold text-slate-950 hover:brightness-110">
                     <i data-lucide="plus" class="h-4 w-4"></i>
                     <span>Create</span>
@@ -9348,7 +9342,28 @@
                   </button>
                 `;
     }).join('')}
-              <div class="pt-2 border-t border-white/10">
+              <div class="pt-2 border-t border-white/10 space-y-2">
+                <button type="button" data-copy-invite-link="${esc(me.username || '')}" title="Copy Referral Invite Link" class="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-200 hover:border-cyan-400/40 hover:bg-white/10 hover:text-cyan-200">
+                  <i data-lucide="link" class="h-4 w-4 shrink-0"></i><span>Copy Invite Link</span>
+                </button>
+                <div class="grid grid-cols-2 gap-2">
+                  <a href="https://spici.in" target="_blank" rel="noopener noreferrer" class="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-cyan-400/30 bg-cyan-400/10 px-2.5 py-2.5 text-xs font-bold text-cyan-300 hover:bg-cyan-400/20">
+                    <i data-lucide="globe" class="h-4 w-4 shrink-0"></i><span class="truncate">Official Website</span>
+                  </a>
+                  <button type="button" id="ps-check-updates-btn" ${window._spiciPsUpdate?.checking ? 'disabled' : ''} class="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-amber-400/30 bg-amber-400/10 px-2.5 py-2.5 text-xs font-bold text-amber-300 hover:bg-amber-400/20 disabled:opacity-60">
+                    <i data-lucide="refresh-cw" class="h-4 w-4 shrink-0 ${window._spiciPsUpdate?.checking ? 'animate-spin' : ''}"></i><span class="truncate">${window._spiciPsUpdate?.checking ? 'Checking…' : 'Check for Updates'}</span>
+                  </button>
+                </div>
+                ${window._spiciPsUpdate?.message ? `
+                  <div class="rounded-2xl border ${window._spiciPsUpdate.available ? 'border-amber-400/35 bg-amber-400/10' : (window._spiciPsUpdate.error ? 'border-rose-500/30 bg-rose-500/10' : 'border-emerald-400/30 bg-emerald-400/10')} px-3 py-2 text-[11px] space-y-2">
+                    <p class="font-semibold ${window._spiciPsUpdate.available ? 'text-amber-200' : (window._spiciPsUpdate.error ? 'text-rose-200' : 'text-emerald-200')}">${esc(window._spiciPsUpdate.message)}</p>
+                    ${window._spiciPsUpdate.available ? `
+                      <button type="button" id="ps-download-update-btn" class="flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-3 py-2 text-xs font-bold text-slate-950 hover:brightness-110">
+                        <i data-lucide="download" class="h-3.5 w-3.5"></i><span>${window._spiciPsUpdate.readyToInstall ? 'Install & Restart' : `Download v${esc(window._spiciPsUpdate.latestVersion || 'Latest')}`}</span>
+                      </button>
+                    ` : ''}
+                  </div>
+                ` : ''}
                 <button type="button" id="ps-logout-btn" class="flex w-full items-center gap-2.5 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-left text-xs font-bold text-rose-300 hover:bg-rose-500/20">
                   <i data-lucide="log-out" class="h-4 w-4"></i><span>Log Out</span>
                 </button>
@@ -10854,6 +10869,132 @@
     }
     if (t.closest('#open-profile-settings-btn')) {
       openProfileSettingsModal('account', true);
+      return;
+    }
+    if (t.closest('#ps-download-update-btn')) {
+      const upd = window._spiciPsUpdate || {};
+      if (upd.readyToInstall && window.spiciDesktop?.installUpdate) {
+        window.spiciDesktop.installUpdate();
+        return;
+      }
+      const nativePlugin = window.Capacitor?.Plugins?.SpiciNative || window.Capacitor?.Plugins?.SpiciPermissions || null;
+      if (upd.isAndroid && nativePlugin && typeof nativePlugin.downloadAndInstallApk === 'function' && upd.downloadUrl) {
+        showToast(`Downloading v${upd.latestVersion || 'latest'}…`);
+        nativePlugin.downloadAndInstallApk({ url: upd.downloadUrl }).catch(() => {
+          window.location.href = upd.downloadUrl;
+        });
+        return;
+      }
+      if (upd.downloadUrl) {
+        const a = document.createElement('a');
+        a.href = upd.downloadUrl;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        showToast(`Downloading v${upd.latestVersion || 'latest'}…`);
+      }
+      return;
+    }
+    if (t.closest('#ps-check-updates-btn')) {
+      const refreshPsModal = () => {
+        const psModal = document.getElementById('profile-settings-modal');
+        if (psModal && !psModal.classList.contains('hidden')) renderProfileSettingsModal();
+      };
+      const isNewer = (latest, current) => {
+        const a = String(latest || '').replace(/^v/i, '').split(/[.-]/).map((n) => parseInt(n, 10) || 0);
+        const b = String(current || '').replace(/^v/i, '').split(/[.-]/).map((n) => parseInt(n, 10) || 0);
+        for (let i = 0; i < Math.max(a.length, b.length); i++) {
+          const av = a[i] || 0;
+          const bv = b[i] || 0;
+          if (av !== bv) return av > bv;
+        }
+        return false;
+      };
+      window._spiciPsUpdate = { checking: true, message: 'Checking for updates…', available: false, error: false };
+      refreshPsModal();
+
+      const ua = navigator.userAgent || '';
+      const isAndroid = /Android/i.test(ua);
+      const isMac = /Macintosh|Mac OS X/i.test(ua);
+
+      if (window.spiciDesktop?.checkForUpdates) {
+        if (window._spiciUpdateReady) {
+          window._spiciPsUpdate = { checking: false, available: true, readyToInstall: true, latestVersion: window._spiciPsUpdate?.latestVersion || 'Latest', message: 'Update downloaded and ready to install.' };
+          refreshPsModal();
+          return;
+        }
+        window.spiciDesktop.checkForUpdates().then((r) => {
+          if (!r || !r.checked) {
+            window._spiciPsUpdate = { checking: false, available: false, error: true, message: r?.error || 'Could not check updates.' };
+          } else if (r.updateAvailable) {
+            window._spiciPsUpdate = {
+              checking: false,
+              available: true,
+              error: false,
+              latestVersion: r.latestVersion,
+              downloadUrl: r.url || (isMac ? '/downloads/mac' : '/downloads/windows'),
+              message: `Update v${r.latestVersion} available (current v${r.currentVersion}).`
+            };
+          } else {
+            window._spiciPsUpdate = { checking: false, available: false, error: false, message: `Up to date — running latest version (v${r.currentVersion}).` };
+          }
+          window._spiciUpdateStatus = window._spiciPsUpdate.available ? `v${r.latestVersion}` : (window._spiciPsUpdate.error ? 'Error' : 'Up to date');
+          showToast(window._spiciPsUpdate.message);
+          refreshPsModal();
+        }).catch(() => {
+          window._spiciPsUpdate = { checking: false, available: false, error: true, message: 'Could not check updates.' };
+          refreshPsModal();
+        });
+      } else {
+        const readInstalledVersion = async () => {
+          try {
+            const p = window.Capacitor?.Plugins?.SpiciNative || window.Capacitor?.Plugins?.SpiciPermissions || null;
+            if (p && typeof p.getAppVersion === 'function') {
+              const info = await p.getAppVersion();
+              if (info?.version) return String(info.version).replace(/^v/i, '');
+            }
+            if (window.Capacitor?.Plugins?.App?.getInfo) {
+              const info = await window.Capacitor.Plugins.App.getInfo();
+              if (info?.version) return String(info.version).replace(/^v/i, '');
+            }
+          } catch { }
+          return '';
+        };
+        Promise.all([
+          readInstalledVersion(),
+          fetch('/api/app-version', { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).catch(() => null),
+          fetch('https://api.github.com/repos/spicirnd/Spici-rnd/releases/latest').then((r) => r.ok ? r.json() : null).catch(() => null)
+        ]).then(([installedV, appV, rel]) => {
+          const serverV = String(appV?.version || '').replace(/^v/i, '');
+          const relV = String(rel?.tag_name || '').replace(/^v/i, '');
+          const cur = installedV || serverV;
+          const latest = (relV && (!serverV || isNewer(relV, serverV))) ? relV : (serverV || relV);
+          if (!latest) {
+            window._spiciPsUpdate = { checking: false, available: false, error: true, message: 'Could not check updates.' };
+          } else if (cur && isNewer(latest, cur)) {
+            const fallbackUrl = isAndroid ? (appV?.apkUrl || '/downloads/android') : (isMac ? (appV?.macUrl || '/downloads/mac') : (appV?.windowsUrl || '/downloads/windows'));
+            window._spiciPsUpdate = {
+              checking: false,
+              available: true,
+              error: false,
+              isAndroid,
+              latestVersion: latest,
+              downloadUrl: fallbackUrl || rel?.html_url || '',
+              message: `Update v${latest} available (current v${cur}).`
+            };
+          } else {
+            window._spiciPsUpdate = { checking: false, available: false, error: false, message: `Up to date — running latest version (v${latest}).` };
+          }
+          window._spiciUpdateStatus = window._spiciPsUpdate.available ? `v${latest}` : (window._spiciPsUpdate.error ? 'Error' : 'Up to date');
+          showToast(window._spiciPsUpdate.message);
+          refreshPsModal();
+        }).catch(() => {
+          window._spiciPsUpdate = { checking: false, available: false, error: true, message: 'Could not check updates.' };
+          refreshPsModal();
+        });
+      }
       return;
     }
     if (t.closest('#profile-settings-mobile-back')) {
