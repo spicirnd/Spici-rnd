@@ -9389,6 +9389,9 @@
     clearDeviceAuth();
     clearSpiciUserCache();
     clearTodayFeedCache();
+    if (window.SpiciAppOnboarding && typeof window.SpiciAppOnboarding.resetSkipFlag === 'function') {
+      window.SpiciAppOnboarding.resetSkipFlag();
+    }
     dmDraft = null;
     state.dms = {};
     state.activeDmPartnerId = null;
@@ -13773,6 +13776,9 @@
       applyServerSnapshot(data.state, data.user);
       e.target.reset();
       showToast(`Welcome back, ${data.user.name}!`);
+      if (window.SpiciAppOnboarding && typeof window.SpiciAppOnboarding.resetSkipFlag === 'function') {
+        window.SpiciAppOnboarding.resetSkipFlag();
+      }
       completeAuthIntoApp(data.user, data.deviceToken);
     } catch (loginErr) {
       err.textContent = loginErr.message || 'Invalid username/email or password.';

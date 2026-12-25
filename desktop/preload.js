@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('spiciDesktop', {
   checkForUpdates: () => ipcRenderer.invoke('spici:check-for-updates'),
   installUpdate: () => ipcRenderer.invoke('spici:install-update'),
   retryLoad: () => ipcRenderer.invoke('spici:retry-load'),
+  getFlyHighStatus: () => ipcRenderer.invoke('spici:fly-high-status'),
+  launchFlyHigh: () => ipcRenderer.invoke('spici:launch-fly-high'),
   onUpdateEvent: (callback) => {
     if (typeof callback !== 'function') return () => {};
     const handler = (_event, payload) => callback(payload);

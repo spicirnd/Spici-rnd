@@ -20,7 +20,8 @@ sealed partial class FlyPanel {
     readonly ToolTip tips=new ToolTip();
     Face provider,hands,export,micState,stop,barToggle,barHint,controller,wake,micButton,barMic,send;
     Face note,controls,video;
-    bool barOn=true;
+    bool barOn;
+    static readonly Bitmap brand=new Bitmap(typeof(FlyPanel),"spici.png");
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]
     static extern IntPtr SendMessage(IntPtr handle,int message,IntPtr wParam,string text);
     [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
@@ -39,15 +40,12 @@ sealed partial class FlyPanel {
         p.CloseFigure();
         return p;
     }
-    static void Wing(Graphics g,Color color,int x,int y,int size) {
+    static void SpiciMark(Graphics g,int x,int y,int size) {
         var state=g.Save();
-        g.TranslateTransform(x,y);
-        g.ScaleTransform(size/32f,size/32f);
-        using(var b=new SolidBrush(color)) {
-            g.FillPolygon(b,new Point[]{new Point(1,27),new Point(16,1),new Point(31,27),
-                new Point(16,20),new Point(10,26),new Point(16,11),new Point(7,25)});
-            g.FillEllipse(b,13.3f,24,5.4f,5.4f);
-        }
+        var rect=new Rectangle(x,y,size,size);
+        using(var clip=Round(rect,size/4)) g.SetClip(clip,CombineMode.Intersect);
+        g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+        g.DrawImage(brand,rect);
         g.Restore(state);
     }
     sealed class Face : Button {
@@ -67,23 +65,36 @@ sealed partial class FlyPanel {
             bool border=Kind=="pill" || Kind=="stop" || Kind=="hands";
             bool nav=Kind=="nav" || Kind=="toggle";
             if(Kind=="theme") fill=Selected ? u.paper : u.hover;
-            if(nav && Selected) fill=u.hover;
-            if(Kind=="mic") fill=u.rail;
+            if((nav || Kind=="option") && Selected) fill=u.hover;
+            if(Kind=="mic" || Kind=="tool") fill=u.rail;
             if(Kind=="pill" || Kind=="hint" || Kind=="theme" && !Selected) text=u.muted;
-            if(Kind=="hands") text=u.dark ? Color.Turquoise : Color.Teal;
+            if(Kind=="hands" || Kind=="download") text=u.dark ? Color.Turquoise : Color.Teal;
             if(Kind=="link") text=u.blue;
             if(over && Enabled) fill=u.hover;
-            if(Kind=="primary") { fill=over ? u.blue : u.ink; text=u.paper; }
+            if(Kind=="primary" || Kind=="action") { fill=over ? u.blue : u.ink; text=u.paper; }
             if((Kind=="mic" || Kind=="primary" && Glyph=="\uE720") && u.engine!=null) { fill=Color.Crimson; text=Color.White; }
             if(!Enabled) text=u.muted;
             var rect=new Rectangle(0,0,Width-1,Height-1);
-            using(var p=Round(rect,nav || Kind=="stop" || Kind=="theme" ? u.Px(12) : Height))
+            using(var p=Round(rect,nav || Kind=="stop" || Kind=="theme" || Kind=="action" || Kind=="option" ? u.Px(12) : Height))
             using(var b=new SolidBrush(fill))
             using(var pen=new Pen(u.edge)) {
                 g.FillPath(b,p);
                 if(border) g.DrawPath(pen,p);
             }
             var flags=TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding;
+            if(Kind=="option" || Kind=="pin") {
+                using(var pen=new Pen(u.edge)) g.DrawLine(pen,u.Px(10),Height-1,Width-u.Px(10),Height-1);
+                bool detail=!String.IsNullOrEmpty(AccessibleDescription);
+                var line=new Rectangle(u.Px(11),detail ? u.Px(8) : 0,Width-u.Px(47),detail ? u.Px(25) : Height);
+                TextRenderer.DrawText(g,Text,Font,line,text,flags);
+                if(detail) {
+                    line.Y+=u.Px(24);
+                    using(var f=u.Typeface(16)) TextRenderer.DrawText(g,AccessibleDescription,f,line,u.muted,flags|TextFormatFlags.EndEllipsis);
+                }
+                if(Kind=="option")
+                    using(var f=u.Typeface(23)) TextRenderer.DrawText(g,Tag is int ? (Selected ? "●" : "○") : "›",f,new Rectangle(Width-u.Px(30),0,u.Px(24),Height),u.muted,flags);
+                rect.Width=0;
+            }
             if(nav || Glyph!=null) {
                 var area=nav ? new Rectangle(u.Px(15),0,u.Px(22),Height) : rect;
                 using(var icon=new Font("Segoe MDL2 Assets",u.Px(Kind=="primary" && Width<u.Px(40) ? 16 : 20),GraphicsUnit.Pixel))
@@ -91,11 +102,12 @@ sealed partial class FlyPanel {
                 if(!nav) rect.Width=0;
                 else rect.X=u.Px(51);
             } else flags|=TextFormatFlags.HorizontalCenter;
-            if(Kind=="toggle") {
+            if(Kind=="toggle" || Kind=="pin") {
+                bool on=Kind=="toggle" ? u.barOn : Selected;
                 var track=new Rectangle(Width-u.Px(51),(Height-u.Px(22))/2,u.Px(38),u.Px(22));
                 using(var p=Round(track,track.Height))
-                using(var b=new SolidBrush(u.barOn ? Color.FromArgb(20,103,200) : u.muted)) g.FillPath(b,p);
-                g.FillEllipse(Brushes.White,track.X+u.Px(u.barOn ? 19 : 3),track.Y+u.Px(3),u.Px(16),u.Px(16));
+                using(var b=new SolidBrush(on ? Color.FromArgb(20,103,200) : u.muted)) g.FillPath(b,p);
+                g.FillEllipse(Brushes.White,track.X+u.Px(on ? 19 : 3),track.Y+u.Px(3),u.Px(16),u.Px(16));
             }
             if(rect.Width>0) TextRenderer.DrawText(g,Kind=="stop" ? "■ Stop  Esc ×2" : Text,Font,rect,text,flags);
             if(Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g,Rectangle.Inflate(ClientRectangle,-4,-4),text,fill);
@@ -104,7 +116,7 @@ sealed partial class FlyPanel {
     Face ButtonOn(Control parent,string text,string kind,int size,Action click,string glyph=null) {
         var b=new Face { UI=this, Kind=kind, Text=text, AccessibleName=text, Glyph=glyph,
             Font=Typeface(size,kind!="hint"),Cursor=Cursors.Hand,FlatStyle=FlatStyle.Flat };
-        b.Click+=delegate { click(); };
+        if(click!=null) b.Click+=delegate { click(); };
         parent.Controls.Add(b);
         return b;
     }
@@ -119,7 +131,7 @@ sealed partial class FlyPanel {
         using(var bitmap=new Bitmap(64,64))
         using(var graphics=Graphics.FromImage(bitmap)) {
             graphics.SmoothingMode=SmoothingMode.AntiAlias;
-            Wing(graphics,Color.DodgerBlue,0,0,64);
+            SpiciMark(graphics,0,0,64);
             var handle=bitmap.GetHicon();
             try { Icon=(Icon)Icon.FromHandle(handle).Clone(); }
             finally { DestroyIcon(handle); }
@@ -130,7 +142,7 @@ sealed partial class FlyPanel {
         };
         sidebar.Paint+=delegate(object sender,PaintEventArgs e) {
             e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
-            Wing(e.Graphics,ink,Px(31),Px(31),Px(34));
+            SpiciMark(e.Graphics,Px(26),Px(26),Px(43));
             using(var f=Typeface(24,true)) TextRenderer.DrawText(e.Graphics,"Fly High",f,new Point(Px(76),Px(31)),ink);
             using(var pen=new Pen(edge)) e.Graphics.DrawLine(pen,sidebar.Width-1,0,sidebar.Width-1,sidebar.Height);
         };
@@ -146,14 +158,14 @@ sealed partial class FlyPanel {
             Controls.Add(panel);
             panel.Controls.Add(new Label { Text=names[i],Font=Typeface(35,true), AutoSize=true,Margin=new Padding(0,0,0,Px(28)) });
         }
-        barToggle=ButtonOn(sidebar,"Floating bar","toggle",18,ToggleBar,"\uE8A7");
+        barToggle=ButtonOn(sidebar,"Floating bar","toggle",18,delegate { ToggleBar(); if(barOn) OpenMenu(menuMain); },"\uE8A7");
         for(int i=0;i<3;i++) {
             int choice=i;
             themes[i]=ButtonOn(sidebar,new[]{"Light","Dark","Auto"}[i],"theme",15,delegate { ApplyTheme(choice); });
         }
         provider=ButtonOn(header,"Local commands   ⌄","plain",18,delegate { Navigate(2); });
         hands=ButtonOn(header,"Hands-free","hands",15,delegate { Navigate(1); });
-        export=ButtonOn(header,"Download action history","hint",16,ExportHistory,"\uE896");
+        export=ButtonOn(header,"Download action history","download",16,ExportHistory,"\uE896");
         tips.SetToolTip(export,"Download action history");
         micState=ButtonOn(header,"Mic off","hint",16,delegate { Navigate(1); });
         stop=ButtonOn(header,"Stop","stop",15,Stop);
@@ -200,7 +212,7 @@ sealed partial class FlyPanel {
         video=ButtonOn(home,"Find a video","pill",16,delegate { RunCommand("find a video"); });
         wake=ButtonOn(home,"Enable “Hey Fly High”","link",18,Wake);
         BuildPages(pin,caption);
-        BuildBar();
+        BuildBar(pin);
         ApplyTheme(2);
         Navigate(0);
         UpdateMic();
@@ -209,7 +221,6 @@ sealed partial class FlyPanel {
         Shown+=delegate {
             barRegistered=RegisterHotKey(Handle,BarId,0x4002,(uint)Keys.Space);
             if(!barRegistered) barHint.Text="Floating bar · In-app shortcut";
-            if(barOn) bar.Show();
         };
         Disposed+=delegate { bar.Dispose(); tips.Dispose(); Icon.Dispose(); };
     }
@@ -243,27 +254,50 @@ sealed partial class FlyPanel {
         Place(controls,w/2-74,321,142,46);
         Place(video,w/2+81,321,126,46);
         Place(wake,w/2-150,390,300,44);
-        for(int i=1;i<pages.Length;i++) Place(pages[i],x,116,w,height-198);
+        int pageWidth=Math.Min(width-30,890);
+        for(int i=1;i<pages.Length;i++) {
+            Place(pages[i],270+(width-pageWidth)/2,116,pageWidth,height-198);
+            foreach(Control child in pages[i].Controls) {
+                if(!(child is FlowLayoutPanel)) continue;
+                int cardWidth=Px(pageWidth-28)-SystemInformation.VerticalScrollBarWidth;
+                child.MinimumSize=child.MaximumSize=new Size(cardWidth,0);
+                foreach(Control row in child.Controls) {
+                    row.MaximumSize=new Size(cardWidth-Px(45),0);
+                    foreach(Control item in row.Controls)
+                        if(item is Label || item is TextBox || item is ListBox)
+                            item.MaximumSize=new Size(cardWidth-Px(61),0);
+                }
+            }
+        }
         home.Invalidate();
         entry.Invalidate();
     }
     void BuildPages(CheckBox pin,Label caption) {
+        Card(1,"Microphone");
         Line(1,"Use an installed Windows speech recognizer. Say stop, mute or guide.");
         language.Width=Px(345);
         AddRow(1,language,voice);
-        Line(1,"With English selected, say “show controls”, “take a note”, “find a video”, “open Notepad” or “open WhatsApp”. Say “Hey Fly High” on its own to switch from hands-free to regular listening. Stop and mute work in both modes.");
-        var enableWake=new Button {Text="Hands-free",AutoSize=true};
+        Card(1,"Hey Fly High");
+        Line(1,"Say “Hey Fly High” on its own to switch from hands-free to regular listening. Stop and mute work in both modes.");
+        var enableWake=new Button {Text="Enable “Hey Fly High”",AutoSize=true};
         enableWake.Click+=delegate { Wake(); };
+        wake.TextChanged+=delegate { enableWake.Text=wake.Text; };
         AddRow(1,enableWake);
+        Card(1,"Local phrases");
+        Line(1,"With English selected, say “show controls”, “take a note”, “find a video”, “open Notepad” or “open WhatsApp”.");
+        Card(1,"Voice playback");
         Line(1,"Read your session note aloud with an installed voice.");
         reader.Width=Px(200);
         AddRow(1,reader,read);
+        Card(2,"Local commands");
         Line(2,"Local commands use Windows speech and accessibility controls. The browser version offers Spici AI and Gemini Live when enabled.");
+        Card(2,"Windows controller");
         Line(2,"For localhost on port 8080, leave the site blank. For a hosted dashboard, enter the exact HTTPS origin shown in Connections. Only pair a site you trust. Stop disconnects it.");
         AddRow(2,new Label {Text="HTTPS site",AutoSize=true},siteOrigin);
         AddRow(2,bridgeToggle);
         bridgeTokenBox.Width=Px(385);
         AddRow(2,bridgeTokenBox,copyTokenBtn);
+        Card(3,"Task controls");
         Line(3,"Guide highlights a control. In Drive, focus, scroll or click once. A click needs confirmation. Dry-run previews a selection.");
         mode.Width=Px(190);
         AddRow(3,mode,inspect,pauseBtn);
@@ -274,6 +308,7 @@ sealed partial class FlyPanel {
         guide.MaximumSize=new Size(Px(634),0);
         AddRow(3,guide);
         AddRow(3,focus,scroll,click);
+        Card(3,"Session note");
         AddRow(3,caption);
         draft.Size=new Size(Px(625),Px(112));
         AddRow(3,draft);
@@ -282,7 +317,7 @@ sealed partial class FlyPanel {
         var save=new Button {Text="Download note",AutoSize=true};
         save.Click+=delegate { SaveText("Fly High note",draft.Text); };
         AddRow(3,save,playback);
-        Line(3,"Find a video");
+        Card(3,"Find a video");
         search.Width=Px(367);
         search.MaxLength=200;
         search.AccessibleName="Video search";
@@ -292,16 +327,36 @@ sealed partial class FlyPanel {
         var find=new Button { Text="Search on YouTube ↗",AutoSize=true };
         find.Click+=delegate { SearchVideo(); };
         AddRow(3,search,find);
+        Card(4,"Session history");
         Line(4,"Recent actions from this session. Notes and commands are excluded.");
         history.Size=new Size(Px(624),Px(298));
+        history.BorderStyle=BorderStyle.None;
         AddRow(4,history);
         var clearHistory=new Button { Text="Clear activity",AutoSize=true };
         clearHistory.Click+=delegate { history.Items.Clear(); };
         AddRow(4,clearHistory);
-        Line(5,"Press Escape twice to stop. Ctrl + Space toggles the floating bar. Drag its wing to move it.");
+        Card(5,"Fly High");
+        Line(5,"Press Escape twice to stop. Ctrl + Space toggles the floating bar. Drag the SPICI icon to move it.");
+        var setup=new Button { Text="Set up again",AutoSize=true };
+        setup.Click+=delegate { ShowSetup(); };
+        AddRow(5,setup);
+        Card(5,"Window and shortcuts");
         AddRow(5,pin);
         AddRow(5,shortcut);
         Line(5,"Stop clears the session note, commands and activity, releases the microphone and disconnects the local bridge.");
+    }
+    void Card(int page,string heading) {
+        var card=new FlowLayoutPanel { AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+            FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(Px(21),Px(20),Px(21),Px(9)),
+            MaximumSize=new Size(Px(840),0),Margin=new Padding(0,0,0,Px(18)) };
+        card.Paint+=delegate(object sender,PaintEventArgs e) {
+            e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+            using(var path=Round(new Rectangle(0,0,card.Width-1,card.Height-1),Px(22)))
+            using(var pen=new Pen(edge)) e.Graphics.DrawPath(pen,path);
+        };
+        card.Resize+=delegate { card.Invalidate(); };
+        card.Controls.Add(new Label { Text=heading,Font=Typeface(21,true),AutoSize=true });
+        pages[page].Controls.Add(card);
     }
     void Line(int page,string text) {
         AddRow(page,new Label { AutoSize=true,MaximumSize=new Size(Px(630),0),Text=text });
@@ -320,7 +375,8 @@ sealed partial class FlyPanel {
             }
             row.Controls.Add(item);
         }
-        pages[page].Controls.Add(row);
+        var cards=pages[page].Controls;
+        cards[cards.Count-1].Controls.Add(row);
     }
     void ApplyTheme(int choice) {
         appearance=choice;
@@ -338,7 +394,7 @@ sealed partial class FlyPanel {
         edge=dark ? Color.FromArgb(65,66,73) : Color.FromArgb(226,226,231);
         muted=dark ? Color.FromArgb(189,192,203) : Color.FromArgb(100,103,115);
         blue=dark ? Color.LightSkyBlue : Color.FromArgb(18,102,199);
-        for(int i=0;i<3;i++) themes[i].Selected=choice==i;
+        for(int i=0;i<3;i++) themes[i].Selected=barThemes[i].Selected=choice==i;
         Recolor(this);
         Recolor(bar);
         sidebar.BackColor=rail;
@@ -361,6 +417,7 @@ sealed partial class FlyPanel {
         if(appearance==2 && wake!=null) ApplyTheme(2);
     }
     void Navigate(int index) {
+        if(menuOpen) CloseMenu();
         home.Visible=index==0;
         for(int i=0;i<tabs.Length;i++) {
             tabs[i].Selected=i==index;
@@ -495,6 +552,7 @@ sealed partial class FlyPanel {
         tips.SetToolTip(barMic,tips.GetToolTip(micButton));
     }
     void ClearDashboard() {
+        if(setupWindow!=null) setupWindow.Close();
         foreach(var input in new[]{command,quick,search}) { input.Clear(); input.ClearUndo(); }
         Navigate(0);
     }
@@ -510,41 +568,52 @@ sealed partial class FlyPanel {
         }
         protected override bool ShowWithoutActivation { get { return true; } }
     }
-    void BuildBar() {
+    void BuildBar(CheckBox pin) {
         bar.Text="Fly High floating bar";
-        bar.ClientSize=new Size(Px(300),Px(53));
+        bar.ClientSize=new Size(Px(330),Px(53));
         var area=Screen.PrimaryScreen.WorkingArea;
         bar.Location=new Point(area.Left+(area.Width-bar.Width)/2,area.Top+Px(9));
         using(var p=Round(bar.ClientRectangle,Px(16))) bar.Region=new Region(p);
         bar.Paint+=delegate(object sender,PaintEventArgs e) {
             var g=e.Graphics;
             g.SmoothingMode=SmoothingMode.AntiAlias;
-            Wing(g,ink,Px(11),Px(10),Px(32));
+            SpiciMark(g,Px(6),Px(6),Px(41));
             using(var pen=new Pen(edge,Px(2)))
             using(var p=Round(new Rectangle(0,0,bar.Width-1,bar.Height-1),Px(16))) g.DrawPath(pen,p);
         };
         Input(bar,quick,"Ask Fly High…",17);
-        Place(quick,56,14,185,25);
+        Place(quick,54,14,132,25);
         barMic=ButtonOn(bar,"Microphone","primary",16,ToggleMic,"\uE720");
-        Place(barMic,255,7,38,38);
+        BuildMenu(pin);
         Point offset=Point.Empty;
-        bar.MouseDown+=delegate(object sender,MouseEventArgs e) { offset=e.Location; };
+        bool dragged=false;
+        bar.MouseDown+=delegate(object sender,MouseEventArgs e) { offset=e.Location; dragged=false; };
         bar.MouseMove+=delegate(object sender,MouseEventArgs e) {
             if(e.Button!=MouseButtons.Left) return;
+            if(!dragged && Math.Abs(e.X-offset.X)+Math.Abs(e.Y-offset.Y)<Px(5)) return;
+            dragged=true;
             var pt=Cursor.Position;
             var bounds=Screen.FromPoint(pt).WorkingArea;
             bar.Location=new Point(Math.Max(bounds.Left,Math.Min(bounds.Right-bar.Width,pt.X-offset.X)),
                 Math.Max(bounds.Top,Math.Min(bounds.Bottom-bar.Height,pt.Y-offset.Y)));
         };
+        bar.MouseUp+=delegate(object sender,MouseEventArgs e) {
+            if(!dragged && e.Button==MouseButtons.Left && e.X<Px(50) && e.Y<Px(53)) SwitchMenu();
+        };
+        bar.Deactivate+=delegate { if(menuOpen && !changingPin) CloseMenu(); };
         bar.KeyDown+=DashboardKeys;
         bar.FormClosing+=delegate(object sender,FormClosingEventArgs e) {
             if(e.CloseReason==CloseReason.UserClosing) { e.Cancel=true; ToggleBar(); }
         };
     }
     void ToggleBar() {
+        if(setupWindow!=null) {
+            setupWindow.Close();
+            if(barOn) { bar.Activate(); quick.Focus(); return; }
+        }
         barOn=!barOn;
         if(barOn) { bar.Show(); bar.Activate(); quick.Focus(); }
-        else bar.Hide();
+        else { CloseMenu(); bar.Hide(); }
         barToggle.Invalidate();
     }
     void ReleaseBarShortcut() {

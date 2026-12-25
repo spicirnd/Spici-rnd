@@ -7,6 +7,7 @@ param(
     [Parameter(Mandatory)][string]$OutputDirectory
 )
 $ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 function Invoke-FlyTool {
     param([string]$File, [string[]]$Arguments)
     & $File @Arguments
@@ -22,6 +23,25 @@ $android = "$Platform\android.jar"
 foreach ($dir in 'assets','classes','dex','base') { New-Item -ItemType Directory -Path "$work\$dir" | Out-Null }
 Invoke-FlyTool 'node.exe' @("$PSScriptRoot\export.mjs","$work\assets\commands.json")
 $public = Join-Path $PSScriptRoot '..\..\..\public'
+$deskApp = Join-Path $PSScriptRoot '..\desktop\app'
+$deskAssets = Join-Path $PSScriptRoot '..\desktop\assets'
+foreach ($f in 'jiwa.css','mic-input.js','mic-check.js','jiwa-view.js') {
+    Copy-Item -LiteralPath "$deskApp\$f" -Destination "$work\assets\$f"
+}
+Copy-Item -LiteralPath "$PSScriptRoot\app\src\main\assets\android-bridge.js" -Destination "$work\assets\android-bridge.js"
+Copy-Item -LiteralPath "$deskAssets\spici.png" -Destination "$work\assets\spici.png"
+$html = Get-Content -LiteralPath "$deskApp\fly-high.html" -Raw -Encoding UTF8
+$html = $html.Replace(
+    '../assets/spici.png',
+    'spici.png'
+).Replace(
+    "content=`"default-src 'self'; object-src 'none'`"",
+    "content=`"default-src 'self' file:; img-src 'self' file: data:; style-src 'self' file: 'unsafe-inline'; script-src 'self' file: 'unsafe-inline'; connect-src 'self' https://generativelanguage.googleapis.com https://api.openai.com https://openrouter.ai https://api.deepseek.com https://ai-gateway.vercel.sh https://api.trustedrouter.com https://api.aimlapi.com wss://generativelanguage.googleapis.com wss://api.openai.com wss://openrouter.ai; object-src 'none'`""
+).Replace(
+    '<script src="jiwa-view.js"></script>',
+    "<script src=`"android-bridge.js`"></script>`n    <script src=`"jiwa-view.js`"></script>"
+)
+Set-Content -LiteralPath "$work\assets\fly-high.html" -Value $html -Encoding UTF8
 foreach ($notice in 'android-privacy.txt','android-terms.txt') {
     Copy-Item -LiteralPath "$public\fly-high\$notice" -Destination "$work\assets"
 }
@@ -57,7 +77,7 @@ Invoke-FlyTool "$Tools\aapt2.exe" ($link + @('--proto-format','-o',"$work\proto.
 New-Item -ItemType Directory -Path "$work\base\manifest" | Out-Null
 Move-Item -LiteralPath "$work\base\AndroidManifest.xml" -Destination "$work\base\manifest\AndroidManifest.xml"
 Copy-Item -LiteralPath "$work\dex" -Destination "$work\base\dex" -Recurse
-[IO.Compression.ZipFile]::CreateFromDirectory("$work\base","$work\base.zip")
+Invoke-FlyTool "$Jdk\bin\jar.exe" @('cfM',"$work\base.zip",'-C',"$work\base",'.')
 Invoke-FlyTool $java @('-jar',$Bundletool,'build-bundle',"--modules=$work\base.zip","--output=$work\unsigned.aab")
 Invoke-FlyTool $java @('-jar',$Bundletool,'validate',"--bundle=$work\unsigned.aab")
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null

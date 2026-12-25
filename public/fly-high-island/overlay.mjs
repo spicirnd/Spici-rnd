@@ -738,11 +738,27 @@ function detectLanguage(text, fallback = 'te') {
       if (popEl) syncDropdownTheme(switcher, popEl);
       return;
     }
+    const flyLink = event.target?.closest?.('a[href="/fly-high/index.html"]');
+    if (flyLink) {
+      if (window.spiciDesktop?.launchFlyHigh) {
+        window.spiciDesktop.launchFlyHigh().catch(() => {});
+      } else if (window.Capacitor?.Plugins?.SpiciNative?.launchFlyHigh) {
+        window.Capacitor.Plugins.SpiciNative.launchFlyHigh().catch(() => {});
+      }
+      return;
+    }
     const trigger = event.target?.closest?.('#shift-fly-high, a[href^="/fly-high-island/"]');
     if (!trigger) return;
     event.preventDefault();
     if (host && !host.hidden) close();
-    else open();
+    else {
+      if (window.spiciDesktop?.launchFlyHigh) {
+        window.spiciDesktop.launchFlyHigh().catch(() => {});
+      } else if (window.Capacitor?.Plugins?.SpiciNative?.launchFlyHigh) {
+        window.Capacitor.Plugins.SpiciNative.launchFlyHigh().catch(() => {});
+      }
+      open();
+    }
   }, true);
 
   document.addEventListener('pointerdown', event => {

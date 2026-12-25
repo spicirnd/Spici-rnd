@@ -6,279 +6,253 @@ import android.os.*;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
-import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
-import android.animation.ObjectAnimator;
+import android.net.Uri;
+import android.provider.Settings;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
 import android.speech.SpeechRecognizer;
-import android.speech.tts.TextToSpeech;
-import android.speech.tts.UtteranceProgressListener;
-import android.text.*;
-import android.view.inputmethod.EditorInfo;
-import java.io.*;
-import java.util.Locale;
+import android.util.Base64;
 import android.view.*;
-import android.widget.*;
+import android.webkit.*;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+import org.json.JSONObject;
 
 public final class Panel extends Activity {
-    private TextView status;
-    private EditText transcript;
-    private TextToSpeech speaker;
-    private int playback;
-    private boolean speaking;
-    private Button start;
-    private CheckBox background;
-    private Button bubble;
-    private ObjectAnimator pulse;
-    private int dp(int n) { return Math.round(n*getResources().getDisplayMetrics().density); }
-    private TextView text(LinearLayout box,String label,int size) {
-        TextView t=new TextView(this);
-        t.setText(label);
-        t.setTextSize(size);
-        t.setPadding(0,dp(10),0,dp(10));
-        t.setSaveEnabled(false);
-        box.addView(t);
-        return t;
+    private static final String PREFS="fly_high_prefs";
+    private static final String KEY_ALIAS="spici_fly_high_byok";
+    private static final int REQ_NOTIF=1;
+    private static final int REQ_MIC=2;
+    private static final int REQ_BAR=3;
+    private WebView web;
+
+    private SharedPreferences prefs() { return getSharedPreferences(PREFS,MODE_PRIVATE); }
+
+    private SecretKey secretKey() throws Exception {
+        KeyStore ks=KeyStore.getInstance("AndroidKeyStore");
+        ks.load(null);
+        if (ks.containsAlias(KEY_ALIAS)) return ((KeyStore.SecretKeyEntry)ks.getEntry(KEY_ALIAS,null)).getSecretKey();
+        KeyGenerator kg=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");
+        kg.init(new KeyGenParameterSpec.Builder(KEY_ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .build());
+        return kg.generateKey();
     }
-    private Button action(LinearLayout box,String label,Runnable run) {
-        Button b=new Button(this);
-        b.setText(label);
-        b.setMinHeight(dp(52));
-        b.setOnClickListener(v->run.run());
-        box.addView(b);
-        return b;
+
+    private String encrypt(String plain) throws Exception {
+        Cipher c=Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.ENCRYPT_MODE,secretKey());
+        String iv=Base64.encodeToString(c.getIV(),Base64.NO_WRAP);
+        String ct=Base64.encodeToString(c.doFinal(plain.getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);
+        return iv+"."+ct;
     }
-    @Override public void onCreate(Bundle state) {
-        super.onCreate(state);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        FrameLayout root=new FrameLayout(this);
-        ScrollView scroll=new ScrollView(this);
-        root.addView(scroll);
-        LinearLayout box=new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(box);
-        root.setOnApplyWindowInsetsListener((v,wi)->{
-            Insets i=wi.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
-            v.setPadding(dp(20)+i.left,dp(10)+i.top,dp(20)+i.right,dp(10)+i.bottom);
-            return wi;
-        });
-        box.setPadding(0,0,0,dp(86));
-        text(box,"Feel the vibes",32);
-        status=text(box,"",18);
-        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        action(box,"Stop and clear",()->stop(true));
-        start=action(box,"Start one voice turn",this::listen);
-        action(box,"Mute / Pause",()->stop(false));
-        background=new CheckBox(this);
-        background.setText("Keep listening if I switch apps this turn");
-        background.setSaveEnabled(false);
-        box.addView(background);
-        text(box,"Listen locally for up to 30 seconds. Leaving the app pauses listening unless you opt in for this turn. Stop from the notification. No transcript is sent to Spici. Requires installed speech support.",16);
-        text(box,"A new dictation replaces the draft. Read aloud passes the draft to your device’s speech engine using an installed offline voice.",15);
-        transcript=new EditText(this);
-        transcript.setHint("Type or edit a draft");
-        transcript.setSaveEnabled(false);
-        transcript.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        transcript.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        transcript.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
-        transcript.setFilters(new InputFilter[]{new InputFilter.LengthFilter(800)});
-        transcript.setMaxLines(5);
-        transcript.addTextChangedListener(new TextWatcher(){
-            public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
-            public void onTextChanged(CharSequence s,int start,int before,int count) {}
-            public void afterTextChanged(Editable s) {
-                if (speaker!=null) { silence(); status.setText("Playback stopped"); }
-                Voice.draft=s.toString();
-            }
-        });
-        box.addView(transcript);
-        action(box,"Read aloud",this::readDraft);
-        for(String item:new String[]{"English","తెలుగు","हिन्दी"}) {
-            action(box,item,()->{
-                silence();
-                Voice.cancel(this,"Ready",false);
-                Voice.language=item.equals("English")?"en":item.equals("తెలుగు")?"te":"hi";
-                refresh();
-            });
-        }
-        action(box,"Privacy policy",()->notice("android-privacy.txt"));
-        action(box,"Terms of service",()->notice("android-terms.txt"));
-        bubble=new Button(this);
-        bubble.setTextColor(Color.WHITE);
-        bubble.setPadding(0,0,0,0);
-        bubble.setElevation(dp(5));
-        bubble.setOnClickListener(v->{
-            boolean wasActive=Voice.running || speaker!=null;
-            String[] choices={wasActive?"Mute / Pause":"Start a new turn","Open agent","Stop and clear"};
-            new AlertDialog.Builder(this).setTitle(status.getText()).setItems(choices,(dialog,index)->{
-                if (index==0) {
-                    if (wasActive) stop(false);
-                    else if (!Voice.running && speaker==null) listen();
-                } else if (index==1) scroll.smoothScrollTo(0,0);
-                else stop(true);
-            }).show();
-        });
-        bubble.setOnTouchListener(new View.OnTouchListener(){
-            float x,y,left,top;
-            boolean moved;
-            public boolean onTouch(View v,MotionEvent event) {
-                switch(event.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN:
-                        x=event.getRawX(); y=event.getRawY();
-                        left=v.getX(); top=v.getY(); moved=false;
-                        return true;
-                    case MotionEvent.ACTION_MOVE:
-                        float dx=event.getRawX()-x, dy=event.getRawY()-y;
-                        if (!moved && Math.hypot(dx,dy)<dp(8)) return true;
-                        moved=true;
-                        v.setX(Math.max(root.getPaddingLeft(),Math.min(left+dx,root.getWidth()-root.getPaddingRight()-v.getWidth())));
-                        v.setY(Math.max(root.getPaddingTop(),Math.min(top+dy,root.getHeight()-root.getPaddingBottom()-v.getHeight())));
-                        return true;
-                    case MotionEvent.ACTION_UP:
-                        if (!moved) v.performClick();
-                        return true;
-                    default: return true;
-                }
-            }
-        });
-        pulse=ObjectAnimator.ofFloat(bubble,"alpha",1f,0.72f);
-        pulse.setDuration(650);
-        pulse.setRepeatMode(ObjectAnimator.REVERSE);
-        pulse.setRepeatCount(ObjectAnimator.INFINITE);
-        root.addView(bubble,new FrameLayout.LayoutParams(dp(68),dp(68),Gravity.BOTTOM|Gravity.END));
-        setContentView(root);
+
+    private JSONObject buildState() {
+        JSONObject s=new JSONObject();
+        SharedPreferences p=prefs();
+        try {
+            String provider=p.getString("provider","local");
+            String model=p.getString("model","");
+            boolean configured=p.contains("api_key_enc") && !"local".equals(provider);
+            NotificationManager nm=getSystemService(NotificationManager.class);
+            boolean notifPerm=nm!=null && nm.areNotificationsEnabled();
+            boolean micPerm=checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED;
+            s.put("provider",provider);
+            s.put("model",model);
+            s.put("configured",configured);
+            s.put("notifPermission",notifPerm);
+            s.put("micPermission",micPerm);
+            s.put("direct","gemini".equals(provider)||"api".equals(provider)||"routerlive".equals(provider));
+            s.put("review","matters");
+            s.put("theme",p.getString("theme","system"));
+            s.put("language",Voice.language);
+            s.put("barVisible",Voice.barVisible);
+            s.put("active",Voice.running);
+            s.put("voice",Voice.running);
+            s.put("status",Voice.message);
+            s.put("windows",false);
+        } catch (Exception ignored) {}
+        return s;
     }
-    private void notice(String name) {
-        try (BufferedReader in=new BufferedReader(new InputStreamReader(getAssets().open(name),"UTF-8"))) {
-            StringBuilder body=new StringBuilder();
-            String line;
-            while ((line=in.readLine())!=null) body.append(line).append('\n');
-            new AlertDialog.Builder(this).setMessage(body).setPositiveButton("Close",null).show();
-        } catch (IOException e) { status.setText("Contact spicirnd@gmail.com for this notice."); }
+
+    private void pushState() {
+        if (web==null) return;
+        final String json=buildState().toString();
+        runOnUiThread(()->web.evaluateJavascript(
+            "window.__flyHighEmit && window.__flyHighEmit('event',"+JSONObject.quote(json)+")",null));
     }
-    private void silence() {
-        playback++;
-        speaking=false;
-        if (speaker!=null) {
-            TextToSpeech old=speaker;
-            speaker=null;
-            try { old.stop(); } catch (RuntimeException ignored) {}
-            try { old.shutdown(); } catch (RuntimeException ignored) {}
-            renderBubble();
-        }
-    }
-    private void stop(boolean clear) {
-        background.setChecked(false);
-        silence();
-        Voice.cancel(this,clear?"Stopped":"Paused",clear);
-    }
-    private void finished(int id,String message) {
-        runOnUiThread(()->{
-            if (playback!=id) return;
-            silence();
-            status.setText(message);
-        });
-    }
-    private void readDraft() {
-        if (Voice.running || Voice.draft.trim().isEmpty()) {
-            status.setText(Voice.running?"Finish listening first":"Type or dictate a draft first");
-            return;
-        }
-        silence();
-        final int id=playback;
-        status.setText("Preparing offline voice…");
-        String unavailable="No offline voice available. Check your speech settings.";
-        speaker=new TextToSpeech(this,code->status.post(()->{
-            if (id!=playback) return;
-            if (code!=TextToSpeech.SUCCESS) { finished(id,unavailable); return; }
-            java.util.Set<android.speech.tts.Voice> voices=speaker.getVoices();
-            if (voices!=null) for (android.speech.tts.Voice voice:voices) {
-                if (voice.isNetworkConnectionRequired() || !Voice.language.equals(voice.getLocale().getLanguage()) ||
-                    voice.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) ||
-                    speaker.setVoice(voice)!=TextToSpeech.SUCCESS) continue;
-                speaker.setOnUtteranceProgressListener(new UtteranceProgressListener(){
-                    public void onStart(String s) {}
-                    public void onDone(String s) { finished(id,"Ready"); }
-                    public void onError(String s) { finished(id,unavailable); }
-                    public void onStop(String s,boolean interrupted) { finished(id,"Playback stopped"); }
-                });
-                status.setText("Speaking · "+Voice.language.toUpperCase(Locale.ROOT));
-                speaking=true;
-                renderBubble();
-                if (speaker.speak(Voice.draft,TextToSpeech.QUEUE_FLUSH,null,"draft")!=TextToSpeech.SUCCESS)
-                    finished(id,unavailable);
-                return;
-            }
-            finished(id,unavailable);
-        }));
-        renderBubble();
-    }
-    private void listen() {
-        silence();
+
+    private void startListen() {
         if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
-            status.setText("On-device recognition unavailable. Type your draft instead.");
+            Voice.message="On-device recognition unavailable.";
+            pushState();
             return;
         }
         if (Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},1);
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},REQ_NOTIF);
             return;
         }
         if (!getSystemService(NotificationManager.class).areNotificationsEnabled()) {
-            status.setText("Enable notifications for a visible Stop control.");
+            Voice.message="Enable notifications for Stop control.";
+            pushState();
             return;
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},2);
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},REQ_MIC);
             return;
         }
         if (Voice.running) return;
-        Voice.allowBackground=background.isChecked();
+        Voice.allowBackground=Voice.barVisible;
         Voice.running=true;
         Voice.message="Starting…";
-        refresh();
+        pushState();
         try {
             startForegroundService(new Intent(this,Voice.class).setAction("listen").putExtra("ticket",++Voice.ticket));
         } catch (RuntimeException ex) { Voice.cancel(this,"Unable to start",false); }
     }
+
+    private void toggleBar(boolean enable) {
+        if (!enable) {
+            Voice.hideBar(this);
+            pushState();
+            return;
+        }
+        if (Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},REQ_BAR);
+            return;
+        }
+        if (!getSystemService(NotificationManager.class).areNotificationsEnabled()) {
+            Voice.message="Allow notifications in Android settings.";
+            pushState();
+            return;
+        }
+        Voice.showBar(this);
+        pushState();
+    }
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        web=new WebView(this);
+        web.setOnApplyWindowInsetsListener((v,wi)->{
+            Insets i=wi.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+            v.setPadding(i.left,i.top,i.right,i.bottom);
+            return wi;
+        });
+        WebSettings ws=web.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(false);
+        ws.setAllowFileAccess(false);
+        ws.setAllowContentAccess(false);
+        ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        web.setWebViewClient(new WebViewClient(){
+            @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r) {
+                return !"file".equals(r.getUrl().getScheme());
+            }
+        });
+        web.addJavascriptInterface(new Bridge(),"FlyHighAndroid");
+        setContentView(web);
+        web.loadUrl("file:///android_asset/fly-high.html");
+        handleIntent(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIntent(intent);
+    }
+
+    private void handleIntent(Intent intent) {
+        if (intent!=null && intent.getBooleanExtra("startListen",false)) startListen();
+    }
+
     @Override public void onRequestPermissionsResult(int id,String[] names,int[] results) {
         super.onRequestPermissionsResult(id,names,results);
-        Voice.message=results.length>0 && results[0]==PackageManager.PERMISSION_GRANTED ?
-            "Permission granted. Tap Start to continue." : "Permission denied. Microphone off.";
-        refresh();
+        boolean granted=results.length>0 && results[0]==PackageManager.PERMISSION_GRANTED;
+        if (id==REQ_BAR && granted) { Voice.showBar(this); pushState(); return; }
+        Voice.message=granted ? "Permission granted. Tap again to continue." : "Permission denied.";
+        pushState();
     }
-    private void refresh() {
-        status.setText(Voice.language.toUpperCase(java.util.Locale.ROOT)+" · "+Voice.message);
-        if (!Voice.draft.contentEquals(transcript.getText())) transcript.setText(Voice.draft);
-        transcript.setEnabled(!Voice.running);
-        start.setEnabled(!Voice.running);
-        if (Voice.running || !background.isEnabled()) background.setChecked(Voice.running && Voice.allowBackground);
-        background.setEnabled(!Voice.running);
-        renderBubble();
-    }
-    private void renderBubble() {
-        boolean active=Voice.running || speaker!=null;
-        GradientDrawable circle=new GradientDrawable();
-        circle.setShape(GradientDrawable.OVAL);
-        circle.setColor(Color.parseColor(Voice.running?"#A61C42":speaker!=null?"#006A60":"#3737AF"));
-        bubble.setBackground(circle);
-        bubble.setText(Voice.running?"Live":speaking?"Read":speaker!=null?"…":"Mic");
-        String description=Voice.running?Voice.message:speaking?"Reading aloud":speaker!=null?"Preparing voice":"Microphone off";
-        bubble.setContentDescription(description+". Open voice controls");
-        if (active && !pulse.isStarted()) pulse.start();
-        if (!active) { pulse.cancel(); bubble.setAlpha(1f); }
-    }
-    @Override protected void onStart() { super.onStart(); Voice.update=this::refresh; refresh(); }
+
+    @Override protected void onStart() { super.onStart(); Voice.update=this::pushState; pushState(); }
+    @Override protected void onResume() { super.onResume(); pushState(); }
     @Override protected void onStop() {
         Voice.update=null;
-        pulse.cancel();
-        silence();
-        if (!isChangingConfigurations()) {
-            background.setChecked(false);
-            if (Voice.running && !Voice.allowBackground) Voice.cancel(this,"Paused",false);
-        }
+        if (!isChangingConfigurations() && Voice.running && !Voice.allowBackground)
+            Voice.cancel(this,"Paused",false);
         super.onStop();
     }
     @Override protected void onDestroy() {
         if (isFinishing()) Voice.cancel(this,"Stopped",true);
+        if (web!=null) { web.destroy(); web=null; }
         super.onDestroy();
+    }
+
+    private final class Bridge {
+        @JavascriptInterface public String getState() { return buildState().toString(); }
+        @JavascriptInterface public boolean saveApiKey(String provider,String model,String key) {
+            if (provider==null || model==null || key==null || key.trim().isEmpty()) return false;
+            try {
+                prefs().edit()
+                    .putString("provider",provider)
+                    .putString("model",model)
+                    .putString("api_key_enc",encrypt(key.trim()))
+                    .apply();
+                pushState();
+                return true;
+            } catch (Exception ex) { return false; }
+        }
+        @JavascriptInterface public void clearApiKey() {
+            prefs().edit().remove("api_key_enc").putString("provider","local").putString("model","").apply();
+            pushState();
+        }
+        @JavascriptInterface public void setNotificationBar(boolean enabled) {
+            runOnUiThread(()->toggleBar(enabled));
+        }
+        @JavascriptInterface public void requestNotifPermission() {
+            runOnUiThread(()->{
+                NotificationManager nm=getSystemService(NotificationManager.class);
+                if (nm!=null && nm.areNotificationsEnabled()) { pushState(); return; }
+                if (Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},REQ_BAR);
+                    return;
+                }
+                startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()));
+            });
+        }
+        @JavascriptInterface public void requestMicPermission() {
+            runOnUiThread(()->{
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED) {
+                    pushState();
+                    return;
+                }
+                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},REQ_MIC);
+            });
+        }
+        @JavascriptInterface public void openAppSettings() {
+            runOnUiThread(()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package",getPackageName(),null))));
+        }
+        @JavascriptInterface public void listen() { runOnUiThread(Panel.this::startListen); }
+        @JavascriptInterface public void stop() { runOnUiThread(()->Voice.cancel(Panel.this,"Stopped",true)); }
+        @JavascriptInterface public void setTheme(String theme) {
+            prefs().edit().putString("theme",theme==null?"system":theme).apply();
+            pushState();
+        }
+        @JavascriptInterface public void setLanguage(String lang) {
+            if ("en".equals(lang)||"te".equals(lang)||"hi".equals(lang)) Voice.language=lang;
+            pushState();
+        }
+        @JavascriptInterface public void submitText(String text) {
+            Voice.draft=text==null?"":text;
+            Voice.message="Ready";
+            pushState();
+        }
     }
 }

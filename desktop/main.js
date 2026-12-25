@@ -1,6 +1,27 @@
 const { app, BrowserWindow, ipcMain, shell, systemPreferences, session } = require('electron');
+const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+
+if (process.argv.includes('--fly-high')) {
+  const candidates = [
+    path.join(process.resourcesPath || '', 'fly-high', 'app', 'main.js'),
+    path.join(__dirname, '..', 'native', 'fly-high', 'desktop', 'app', 'main.js')
+  ];
+  const entry = candidates.find((p) => p && fs.existsSync(p));
+  if (!entry) {
+    console.error('Bundled Fly High engine not found.');
+    app.exit(1);
+    return;
+  }
+  app.setName('SPICI Fly High');
+  app.setPath('userData', path.join(app.getPath('appData'), 'SPICI Fly High'));
+  app.setPath('sessionData', path.join(app.getPath('appData'), 'SPICI Fly High'));
+  require(entry);
+  return;
+}
+
+let flyHighChild = null;
 
 const UPDATE_INTERVAL_MS = 4 * 60 * 60 * 1000;
 const PROTOCOL_SCHEME = 'spicirnd';
@@ -221,6 +242,60 @@ function registerIpc() {
   ipcMain.handle('spici:retry-load', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.loadURL(APP_URL).catch(() => {});
+    }
+  });
+
+  function resolveFlyHighTarget() {
+    const candidates = [
+      path.join(process.resourcesPath || '', 'fly-high'),
+      path.join(__dirname, '..', 'native', 'fly-high', 'desktop')
+    ];
+    for (const dir of candidates) {
+      if (!dir) continue;
+      const bundledExe = path.join(dir, 'SpiciFlyHigh.exe');
+      if (process.platform === 'win32' && fs.existsSync(bundledExe)) {
+        return { mode: 'exe', exe: bundledExe, cwd: dir };
+      }
+      const entry = path.join(dir, 'app', 'main.js');
+      if (fs.existsSync(entry)) {
+        return { mode: 'electron', entry, cwd: dir };
+      }
+    }
+    return null;
+  }
+
+  ipcMain.handle('spici:fly-high-status', () => {
+    const target = resolveFlyHighTarget();
+    return {
+      available: Boolean(target),
+      running: Boolean(flyHighChild && !flyHighChild.killed && flyHighChild.exitCode === null),
+      platform: process.platform
+    };
+  });
+
+  ipcMain.handle('spici:launch-fly-high', () => {
+    if (flyHighChild && !flyHighChild.killed && flyHighChild.exitCode === null) {
+      return { ok: true, launched: false, alreadyRunning: true };
+    }
+    const target = resolveFlyHighTarget();
+    if (!target) return { ok: false, reason: 'not_bundled' };
+    try {
+      const env = { ...process.env };
+      delete env.ELECTRON_RUN_AS_NODE;
+      const localElectron = path.join(target.cwd, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+      if (target.mode === 'exe') {
+        flyHighChild = spawn(target.exe, [], { cwd: target.cwd, detached: true, stdio: 'ignore', env });
+      } else if (!app.isPackaged && fs.existsSync(localElectron)) {
+        flyHighChild = spawn(localElectron, [target.cwd], { cwd: target.cwd, detached: true, stdio: 'ignore', env });
+      } else {
+        flyHighChild = spawn(process.execPath, ['--fly-high'], { cwd: target.cwd, detached: true, stdio: 'ignore', env });
+      }
+      flyHighChild.on('exit', () => { flyHighChild = null; });
+      flyHighChild.unref();
+      return { ok: true, launched: true };
+    } catch (err) {
+      flyHighChild = null;
+      return { ok: false, reason: err && err.message ? err.message : 'launch_failed' };
     }
   });
 }

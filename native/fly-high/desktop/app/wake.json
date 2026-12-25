@@ -1,0 +1,63 @@
+{
+ "wake": ["hey fly high", "hi fly high", "hello fly high", "okay fly high", "ok fly high"],
+ "commands": {
+  "open notepad": [
+   "open notepad",
+   "notepad kholo",
+   "notepad teruvu"
+  ],
+  "open calculator": [
+   "open calculator",
+   "calculator kholo",
+   "calculator khol do",
+   "calculator teruvu"
+  ],
+  "open youtube": [
+   "open youtube",
+   "youtube kholo",
+   "youtube khol do",
+   "youtube teruvu"
+  ],
+  "youtube search": [
+   "youtube search",
+   "search youtube",
+   "youtube search karo",
+   "youtube search kar do"
+  ],
+  "open chrome": [
+   "open chrome",
+   "chrome kholo",
+   "chrome teruvu"
+  ],
+  "scroll down": [
+   "scroll down",
+   "neeche karo",
+   "kindiki"
+  ],
+  "scroll up": [
+   "scroll up",
+   "upar karo",
+   "paiki"
+  ],
+  "show numbers": [
+   "show numbers",
+   "numbers dikhao"
+  ],
+  "help": [
+   "what can you do",
+   "help",
+   "tum kya kar sakte ho"
+  ],
+  "sleep": [
+   "go to sleep",
+   "sleep mode"
+  ],
+  "stop": [
+   "stop",
+   "stop listening",
+   "ruko",
+   "aagu",
+   "aapu"
+  ]
+ }
+}

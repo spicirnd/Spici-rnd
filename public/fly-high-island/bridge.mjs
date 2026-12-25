@@ -1,7 +1,7 @@
 // Opt-in loopback bridge client for the standalone Windows companion (127.0.0.1:47831).
 // Never scans ports, never connects automatically, and never sends secrets off-device.
 export const BRIDGE_URL = 'http://127.0.0.1:47831';
-const ALLOWED_ACTIONS = new Set(['ping', 'status', 'stop', 'pause', 'resume', 'guide_point', 'open_app', 'desktop_task', 'cancel_task']);
+const ALLOWED_ACTIONS = new Set(['ping', 'status', 'activity', 'stop', 'pause', 'resume', 'guide_point', 'open_app', 'open_panel', 'desktop_task', 'cancel_task']);
 const ALLOWED_APPS = new Set(['whatsapp', 'notepad']);
 
 export function validBridgeToken(token) {
@@ -14,9 +14,16 @@ export async function sendBridgeAction(token, action, params = {}, options = {})
     throw new Error('Invalid bridge request');
   }
   const body = { action };
+  if (action === 'open_panel') {
+    if (!['home','voice','models','tasks','history','settings'].includes(params.panel)) throw Error('Unknown desktop panel');
+    body.panel=params.panel;
+  }
   if (action === 'desktop_task') {
     if (typeof params.text !== 'string' || !params.text.trim() || params.text.length>800) throw Error('Invalid task');
     body.text=params.text;
+  }
+  if (action === 'activity' && Number.isInteger(params.since) && params.since >= 0) {
+    body.since = params.since;
   }
   if (action === 'open_app') {
     if (!ALLOWED_APPS.has(params.app)) throw new Error('App not allowlisted');

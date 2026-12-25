@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 const browser = process.argv[2] || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const files = ['index.html','SpiciFlyHigh.js','core.mjs','screen.mjs','style.css','live.mjs'];
 const assets = new Map(files.map(name=>['/fly-high/'+name,readFileSync('public/fly-high/'+name,'utf8')]));
+assets.set('/spici-icon-192.png',readFileSync('public/spici-icon-192.png'));
 for (const file of ['overlay.mjs','commands.mjs','bridge.mjs']) {
   assets.set('/fly-high-island/'+file,readFileSync('public/fly-high-island/'+file,'utf8'));
 }
@@ -56,6 +57,26 @@ async function exercise(){
     find('[data-theme="light"]').click();
     check(doc.documentElement.classList.contains('light'),'light theme');
     const toggle=()=>doc.dispatchEvent(new frame.contentWindow.KeyboardEvent('keydown',{code:'Space',ctrlKey:true}));
+    check(find('#dock').hidden && find('#back img').getAttribute('src')==='/spici-icon-192.png','SPICI home');
+    find('#toggle-bar').click();
+    check(!find('#quick').hidden && find('#quick-ai').textContent==='Local commands','quick settings');
+    find('#bar-ai').click();
+    check(!find('#quick-provider').hidden && !find('#online').checked,'connection status');
+    find('#quick-provider .bar-back').click();
+    find('#bar-mode').click();
+    find('[data-mode="guide"]').click();
+    check(find('#mode').value==='guide' && find('[data-mode="guide"]').getAttribute('aria-pressed')==='true','quick mode');
+    find('[data-mode="dry"]').click();
+    find('#quick-modes .bar-back').click();
+    find('#bar-more').click();
+    find('#quick-more [data-setup]').click();
+    check(find('#setup').open && !find('#setup .demo').hidden,'setup');
+    find('#setup-next').click();
+    find('#setup-skip').click();
+    find('#setup-next').click();
+    find('#setup-skip').click();
+    check(!find('#setup .keys').hidden && doc.documentElement.scrollWidth<=frame.clientWidth,'shortcut');
+    toggle(); check(!find('#setup').open && doc.activeElement===find('#ask'),'shortcut focus');
     toggle(); check(find('#dock').hidden,'hide bar');
     toggle(); check(!find('#dock').hidden,'show bar');
     find('#ask').value='take a note';
@@ -118,6 +139,7 @@ const server=createServer(async(req,res)=>{
   }
   const data=assets.get(req.url.split('?')[0]);
   if(!data) return res.writeHead(404).end();
+  if(req.url.endsWith('.png')) return res.writeHead(200,{'Content-Type':'image/png'}).end(data);
   if(req.url.endsWith('.html')) return html(data);
   res.writeHead(200,{'Content-Type':req.url.includes('.css')?'text/css':'text/javascript'}).end(data);
 });

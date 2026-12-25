@@ -1,12 +1,16 @@
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
+const { Readable } = require('stream');
 
 const router = express.Router();
 const pkg = require('../../package.json');
 
 const ROOT_DIR = path.join(__dirname, '..', '..');
 const DEFAULT_RELEASE_REPO = process.env.GITHUB_RELEASE_REPO || 'spicirnd/Spici-rnd';
+const HEAD_CACHE_TTL_MS = 30 * 1000;
+const REMOTE_TIMEOUT_MS = 15 * 1000;
+const headCache = new Map();
 
 const INSTALLERS = {
   mac: {
@@ -54,15 +58,88 @@ function getReleaseUrl(platformKey) {
   return `https://github.com/${repo}/releases/latest/download/${meta.filename}`;
 }
 
+function buildUpstreamHeaders(targetUrl) {
+  const headers = { 'User-Agent': 'SpiciRnD-Server/1.0' };
+  const ghToken = String(process.env.GITHUB_TOKEN || '').trim();
+  if (ghToken) {
+    try {
+      const host = new URL(targetUrl).hostname;
+      if (host === 'github.com' || host === 'api.github.com') {
+        headers.Authorization = `Bearer ${ghToken}`;
+      }
+    } catch {
+      /* ignore invalid url */
+    }
+  }
+  return headers;
+}
+
+function setAttachmentHeaders(res, meta, contentLength) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Type', meta.contentType);
+  res.setHeader('Content-Disposition', `attachment; filename="${meta.filename}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Accept-Ranges', 'bytes');
+  if (contentLength && /^\d+$/.test(String(contentLength))) {
+    res.setHeader('Content-Length', String(contentLength));
+  }
+}
+
+function sendNotReady(req, res, meta) {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  const payload = {
+    success: false,
+    code: 'INSTALLER_NOT_READY',
+    filename: meta.filename,
+    error: `${meta.filename} is not published yet. Push a version tag (e.g. v1.0.1) to build and publish all native installers.`
+  };
+  if (req.method === 'HEAD') {
+    return res.status(404).end();
+  }
+  return res.status(404).json(payload);
+}
+
+async function checkRemoteAvailable(url) {
+  const now = Date.now();
+  const cached = headCache.get(url);
+  if (cached && now - cached.ts < HEAD_CACHE_TTL_MS) {
+    return cached;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REMOTE_TIMEOUT_MS);
+  try {
+    const resp = await fetch(url, {
+      method: 'HEAD',
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: buildUpstreamHeaders(url)
+    });
+    const entry = {
+      ts: now,
+      ok: resp.ok,
+      contentLength: resp.headers.get('content-length') || ''
+    };
+    headCache.set(url, entry);
+    return entry;
+  } catch {
+    const entry = { ts: now, ok: false, contentLength: '' };
+    headCache.set(url, entry);
+    return entry;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function serveInstaller(platformKey) {
   const meta = INSTALLERS[platformKey];
-  return (req, res) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Disposition', `attachment; filename="${meta.filename}"`);
-    res.setHeader('Cache-Control', 'no-store');
-
+  return async (req, res) => {
     if (fs.existsSync(meta.localPath)) {
-      res.setHeader('Content-Type', meta.contentType);
+      const stat = fs.statSync(meta.localPath);
+      setAttachmentHeaders(res, meta, stat.size);
+      if (req.method === 'HEAD') {
+        return res.status(200).end();
+      }
       return res.sendFile(meta.localPath, (err) => {
         if (err && !res.headersSent) {
           return res.status(500).json({ success: false, error: 'Failed to send installer.' });
@@ -70,17 +147,60 @@ function serveInstaller(platformKey) {
       });
     }
 
-    const redirectUrl = getReleaseUrl(platformKey);
-    if (!redirectUrl) {
-      return res.status(404).json({ success: false, error: `${meta.filename} is not available yet.` });
+    const upstreamUrl = getReleaseUrl(platformKey);
+    if (!upstreamUrl) {
+      return sendNotReady(req, res, meta);
     }
-    return res.redirect(302, redirectUrl);
+
+    if (req.method === 'HEAD') {
+      const probe = await checkRemoteAvailable(upstreamUrl);
+      if (!probe.ok) return sendNotReady(req, res, meta);
+      setAttachmentHeaders(res, meta, probe.contentLength);
+      return res.status(200).end();
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REMOTE_TIMEOUT_MS);
+    res.on('close', () => {
+      if (!res.writableEnded) controller.abort();
+    });
+
+    try {
+      const upstream = await fetch(upstreamUrl, {
+        method: 'GET',
+        redirect: 'follow',
+        signal: controller.signal,
+        headers: buildUpstreamHeaders(upstreamUrl)
+      });
+      clearTimeout(timer);
+
+      if (!upstream.ok || !upstream.body) {
+        return sendNotReady(req, res, meta);
+      }
+
+      setAttachmentHeaders(res, meta, upstream.headers.get('content-length') || '');
+      const nodeStream = Readable.fromWeb(upstream.body);
+      nodeStream.on('error', () => {
+        if (!res.headersSent) {
+          res.status(502).json({ success: false, error: 'Download interrupted.' });
+        } else {
+          res.end();
+        }
+      });
+      return nodeStream.pipe(res);
+    } catch {
+      clearTimeout(timer);
+      return sendNotReady(req, res, meta);
+    }
   };
 }
 
 router.get('/downloads/mac', serveInstaller('mac'));
+router.head('/downloads/mac', serveInstaller('mac'));
 router.get('/downloads/windows', serveInstaller('windows'));
+router.head('/downloads/windows', serveInstaller('windows'));
 router.get('/downloads/android', serveInstaller('android'));
+router.head('/downloads/android', serveInstaller('android'));
 
 router.get('/api/app-version', (req, res) => {
   const version = String(process.env.SPICI_APP_VERSION || pkg.version || '1.0.0').trim();
@@ -101,6 +221,11 @@ router.get('/api/app-version', (req, res) => {
     apkUrl,
     macUrl: req.get('host') ? `${origin}/downloads/mac` : getReleaseUrl('mac'),
     windowsUrl: req.get('host') ? `${origin}/downloads/windows` : getReleaseUrl('windows'),
+    localReady: {
+      mac: fs.existsSync(INSTALLERS.mac.localPath),
+      windows: fs.existsSync(INSTALLERS.windows.localPath),
+      android: fs.existsSync(INSTALLERS.android.localPath)
+    },
     releaseNotes
   });
 });

@@ -30,6 +30,29 @@ public class SpiciNativePlugin extends Plugin {
     private static final int MAX_REDIRECTS = 5;
 
     @PluginMethod
+    public void launchFlyHigh(PluginCall call) {
+        JSObject result = new JSObject();
+        try {
+            Context ctx = getContext();
+            Intent launch = ctx.getPackageManager().getLaunchIntentForPackage("io.spici.flyhigh");
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(launch);
+                result.put("available", true);
+                result.put("launched", true);
+            } else {
+                result.put("available", false);
+                result.put("launched", false);
+            }
+            call.resolve(result);
+        } catch (Exception err) {
+            result.put("available", false);
+            result.put("launched", false);
+            call.resolve(result);
+        }
+    }
+
+    @PluginMethod
     public void openAccessibilitySettings(PluginCall call) {
         try {
             Intent intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);

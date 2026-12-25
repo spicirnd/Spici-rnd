@@ -1,6 +1,6 @@
 import {intent,converse,plan,assist,internationalNumber,connectPlanner} from './core.mjs';
 import {screenPreview} from './screen.mjs';
-import {validBridgeToken,sendBridgeAction} from '../fly-high-island/bridge.mjs?v=2';
+import {validBridgeToken,sendBridgeAction} from '../fly-high-island/bridge.mjs?v=3';
 (() => {
   const get = selector => document.querySelector(selector);
   const orb = get('.orb');
@@ -47,6 +47,7 @@ import {validBridgeToken,sendBridgeAction} from '../fly-high-island/bridge.mjs?v
   get('#shade').onclick=()=>navigation(false);
   function show(page) {
     navigation(false);
+    quickMenu(false);
     for (const view of document.querySelectorAll('[data-view]')) view.hidden=view.dataset.view!==page;
     for (const button of document.querySelectorAll('#sidebar [data-page]')) {
       if (button.dataset.page===page) button.setAttribute('aria-current','page');
@@ -137,7 +138,17 @@ import {validBridgeToken,sendBridgeAction} from '../fly-high-island/bridge.mjs?v
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const report = text => { get('[role=status]').textContent = text; };
   const pairing=get('#pair'), code=get('#pair-code'), drive=get('#desktop-drive');
-  let windowsKey='', pairingRequest, desktopRequest;
+  let windowsKey='', pairingRequest, desktopRequest, activityTimer, lastActivitySeq=0;
+  const companion=get('#companion'), desktopHelp=get('#desktop-help'), standardHelp=desktopHelp.textContent;
+  for (const button of companion.querySelectorAll('[data-panel]')) button.onclick=async()=>{
+    const key=windowsKey;
+    if (!key || companion.hidden) return;
+    try {
+      const result=await sendBridgeAction(key,'open_panel',{panel:button.dataset.panel});
+      if (!result.ok) throw Error();
+      if (key===windowsKey) report('Opened '+button.textContent+' on Windows.');
+    } catch { if (key===windowsKey) disconnect(); }
+  };
   get('#site-origin').textContent=location.origin;
   drive.checked=false;
   function cancelDesktop() {
@@ -146,11 +157,38 @@ import {validBridgeToken,sendBridgeAction} from '../fly-high-island/bridge.mjs?v
     desktopRequest=null;
     if (windowsKey) sendBridgeAction(windowsKey,'cancel_task').catch(()=>{});
   }
+  function stopActivityPoll() {
+    clearInterval(activityTimer);
+    activityTimer=null;
+    lastActivitySeq=0;
+  }
+  function startActivityPoll() {
+    stopActivityPoll();
+    const key=windowsKey;
+    if (!key) return;
+    activityTimer=setInterval(async()=>{
+      if (windowsKey!==key || companion.hidden) return stopActivityPoll();
+      try {
+        const res=await sendBridgeAction(key,'activity',{since:lastActivitySeq},{timeoutMs:2500});
+        if (!res?.ok || windowsKey!==key) return;
+        if (Number.isInteger(res.lastSeq)) lastActivitySeq=res.lastSeq;
+        for (const ev of res.events || []) {
+          if (ev?.kind && ['done','error','cancelled','paused','resumed','stopped'].includes(ev.kind)) {
+            record('Desktop · '+ev.kind+(ev.text ? ' — '+ev.text : ''));
+            report('Desktop: '+(ev.text || ev.kind));
+          }
+        }
+      } catch { /* Transient poll failures must not kill an idle link. */ }
+    },2000);
+  }
   function disconnect(stopWindows=false) {
+    stopActivityPoll();
     pairingRequest?.abort();
     pairingRequest=null;
     cancelDesktop();
-    if (stopWindows && windowsKey) sendBridgeAction(windowsKey,'stop').catch(()=>{});
+    if ((stopWindows || !companion.hidden) && windowsKey) sendBridgeAction(windowsKey,'stop').catch(()=>{});
+    companion.hidden=true;
+    desktopHelp.textContent=standardHelp;
     code.value=windowsKey='';
     pairing.disabled=drive.checked=code.hidden=false;
     drive.disabled=true;
@@ -170,11 +208,17 @@ import {validBridgeToken,sendBridgeAction} from '../fly-high-island/bridge.mjs?v
       if (current.signal.aborted) return;
       if (!state.ok || state.platform!=='windows' || !state.desktop) throw Error();
       windowsKey=key;
+      companion.hidden=state.companion!=='fly-high';
+      if (!companion.hidden) desktopHelp.textContent='Enable Drive and start a request with “Desktop,” to send any Fly High command, including Hinglish, to the desktop app for review. Try “Desktop, screenshot lo”. Stop disconnects Windows.';
       code.hidden=true;
       drive.disabled=false;
       pairing.textContent='Disconnect';
       get('#pair-status').textContent='Connected to Fly High for Windows';
-      report('Connected. Enable desktop steps and select Drive in Windows.');
+      report(companion.hidden ? 'Connected. Enable desktop steps and select Drive in Windows.' : 'Connected. Enable desktop steps to send commands for review.');
+      if (!companion.hidden) {
+        lastActivitySeq=Number.isInteger(state.lastSeq) ? state.lastSeq : 0;
+        startActivityPoll();
+      }
       render();
     } catch {
       if (!current.signal.aborted) report('Check the Windows app, pairing token, site origin and local network permission.');
@@ -188,6 +232,7 @@ import {validBridgeToken,sendBridgeAction} from '../fly-high-island/bridge.mjs?v
     report(drive.checked ? 'Desktop Drive enabled for this connection.' : 'Desktop Drive disabled.');
   };
   function desktopCommand(text) {
+    if (!companion.hidden && planningPrefix.test(text)) return true;
     return /^(?:(?:please|desktop|windows)[ ,:]+)*(?:(?:open|start|launch|switch to) (?:notepad|calculator|whatsapp)\b|(?:type|enter text|click|press|focus|scroll|snap|tile) |(?:maximize|minimize|restore)(?: window)?\b|(?:నోట్‌ప్యాడ్|నోట్ ప్యాడ్|క్యాలిక్యులేటర్|नोटपैड|कैलकुलेटर) |(?:టైప్|క్లిక్|टाइप|क्लिक) )/iu.test(text.trim());
   }
   const desktopEnabled=()=>windowsKey && drive.checked && mode.value==='drive' && !paused;
@@ -203,9 +248,9 @@ import {validBridgeToken,sendBridgeAction} from '../fly-high-island/bridge.mjs?v
     try {
       const result=await sendBridgeAction(windowsKey,'desktop_task',{text},{signal:task.signal});
       if (task.signal.aborted) return 'Cancelled.';
-      const label=result.ok ? 'Windows completed '+Number(result.steps)+' step(s).' :
+      const label=result.submitted ? 'Submitted. Check Activity in Fly High on Windows.' : result.ok ? 'Windows completed '+Number(result.steps)+' step(s).' :
         ({drive:'Select Drive in Windows first.',target:'Select a Windows target or open an app first.',busy:'A desktop task is in progress.',cancelled:'Desktop task cancelled.',unsupported:'Unsupported desktop command. No steps started.',blocked:'The requested control is unavailable or protected.'})[result.reason] || 'Windows stopped the task.';
-      record(result.ok ? 'Desktop · completed' : 'Desktop · stopped');
+      record(result.submitted ? 'Desktop · submitted' : result.ok ? 'Desktop · completed' : 'Desktop · stopped');
       report(label);
       return label;
     } catch {
@@ -394,6 +439,7 @@ import {validBridgeToken,sendBridgeAction} from '../fly-high-island/bridge.mjs?v
             if (normalize(text)!==normalize(heard))
               return 'The voice transcript did not match. Please repeat or type the command.';
             if (planningPrefix.test(heard)) {
+              if (!companion.hidden) return executeDesktop(heard.replace(planningPrefix,''),signal);
               if (!Array.isArray(steps) || !steps.length || steps.length>8 || !steps.every(s=>ordinarySteps.has(s)))
                 return 'No complete supported desktop plan. No action taken.';
               append('Desktop · '+steps.join(' → '));
@@ -442,18 +488,55 @@ import {validBridgeToken,sendBridgeAction} from '../fly-high-island/bridge.mjs?v
   };
   const bubble = get('#bubble'), dock = get('#dock');
   let drag, moved = false;
-  const barToggle=get('#toggle-bar');
-  function toggleBar() {
+  const barToggle=get('#toggle-bar'), quick=get('#quick'), barSettings=get('#bar-settings');
+  const setup=get('#setup');
+  function quickPage(id) {
+    for (const page of quick.children) page.hidden=page.id!==id;
+    quick.scrollTop=0;
+    if (id!=='quick-main') get('#'+id+' .bar-back').focus({preventScroll:true});
+  }
+  function quickMenu(open) {
+    quick.hidden=!open;
+    for (const button of [bubble,barSettings]) button.setAttribute('aria-expanded',String(open));
+    if (open) {
+      quickPage('quick-main');
+      get('#quick-mode').textContent=mode.selectedOptions[0].textContent;
+      // Leave room for the menu when the bar has been dragged to an edge.
+      const rect=dock.getBoundingClientRect();
+      if (rect.right>innerWidth-6 || rect.bottom>innerHeight-6) resetDock();
+    }
+  }
+  function toggleBar(expand=false) {
+    navigation(false);
     dock.hidden=!dock.hidden;
     barToggle.setAttribute('aria-checked',String(!dock.hidden));
-    get('#quick').hidden=true;
-    bubble.setAttribute('aria-expanded','false');
+    quickMenu(!dock.hidden && expand);
     if (!dock.hidden) askBar.focus();
   }
-  barToggle.onclick=get('#shortcut').onclick=toggleBar;
+  barToggle.onclick=()=>toggleBar(true);
+  get('#bar-close').onclick=get('#shortcut').onclick=()=>toggleBar();
+  for (const [button,page] of [['bar-more','quick-more'],['bar-ai','quick-provider'],['bar-mode','quick-modes']]) {
+    const opener=get('#'+button);
+    opener.onclick=()=>quickPage(page);
+    get('#'+page+' .bar-back').onclick=()=>{ quickPage('quick-main'); opener.focus(); };
+  }
+  for (const choice of quick.querySelectorAll('[data-mode]')) choice.onclick=()=>{
+    if (choice.dataset.mode===mode.value) return;
+    mode.value=choice.dataset.mode;
+    mode.dispatchEvent(new Event('change'));
+    render();
+  };
+  document.addEventListener('pointerdown',event=>{
+    if (!quick.hidden && !dock.contains(event.target)) quickMenu(false);
+  });
   document.addEventListener('keydown',event=>{
     if (!get('#preview').hidden && event.ctrlKey && event.code==='Space' && !event.repeat) {
       event.preventDefault();
+      if (setup.open) {
+        if (setupStep!==steps.length-1) return;
+        setup.close();
+        if (!dock.hidden) return askBar.focus();
+      }
       toggleBar();
     }
   });
@@ -461,6 +544,7 @@ import {validBridgeToken,sendBridgeAction} from '../fly-high-island/bridge.mjs?v
     if (event.key!=='Enter' || event.isComposing || !askBar.value.trim()) return;
     const text=askBar.value.trim();
     askBar.value='';
+    quickMenu(false);
     run(text);
   };
   bubble.onpointerdown = event => {
@@ -478,22 +562,53 @@ import {validBridgeToken,sendBridgeAction} from '../fly-high-island/bridge.mjs?v
     dock.style.transform='none';
     dock.style.left = Math.max(8,Math.min(innerWidth-dock.offsetWidth-8,drag.left-dx))+'px';
     dock.style.top = Math.max(8,Math.min(innerHeight-dock.offsetHeight-8,drag.top-dy))+'px';
-    get('#quick').hidden = true;
-    bubble.setAttribute('aria-expanded','false');
+    if (!quick.hidden) quickMenu(false);
   };
   bubble.onlostpointercapture = () => { drag = null; };
   function resetDock() { dock.style.left = dock.style.top = dock.style.transform = ''; }
   window.addEventListener('resize',resetDock);
-  bubble.onclick = event => {
-    if (moved && event.detail) return;
-    resetDock();
-    const panel = get('#quick');
-    panel.hidden = !panel.hidden;
-    get('#bubble').setAttribute('aria-expanded',String(!panel.hidden));
-  };
+  bubble.onclick = event => { if (!moved || !event.detail) quickMenu(quick.hidden); };
+  barSettings.onclick=()=>quickMenu(quick.hidden);
   get('#sound').onclick = () => get('#mute').click();
   get('#hold').onclick = () => get('#pause').click();
-  get('#open').onclick = () => { get('#bubble').click(); show('home'); input.focus(); };
+  get('#open').onclick = () => { show('home'); input.focus(); };
+  const steps=[
+    ['Your computer, by voice','Say what you want, or type it. Start with a note, a video or a task.','Set up Fly High'],
+    ['Let Fly High hear you','Choose a language and start dictation in Voice. Browser speech services may process audio online.','Voice settings','Continue without voice','voice'],
+    ['Try “Show controls”','Use one of these phrases in the command box or with dictation.','Continue'],
+    ['Choose your AI','Local commands work offline. Connections lets you opt into Spici AI and check Gemini Live availability.','Connections','Keep current settings','connections'],
+    ['Call it from this tab','Press Ctrl + Space together to open the floating bar.','Finish']
+  ];
+  let setupStep=0;
+  function setupPage(index) {
+    setupStep=index;
+    const [title,copy,next,skip]=steps[index];
+    get('#setup-title').textContent=title;
+    get('#setup-copy').textContent=copy;
+    get('#setup-next').textContent=next;
+    get('#setup-back').hidden=index===0;
+    get('#setup-skip').hidden=!skip;
+    get('#setup-skip').textContent=skip || '';
+    [...get('#setup-art').children].forEach((art,i)=>art.toggleAttribute('hidden',index!==i));
+    get('#setup-steps').style.setProperty('--progress',(steps.length-1-index)/(steps.length-1)*100+'%');
+    setup.scrollTop=0;
+    get('#setup-next').focus({preventScroll:true});
+  }
+  for (const button of document.querySelectorAll('[data-setup]')) button.onclick=()=>{
+    quickMenu(false);
+    setup.showModal();
+    setupPage(0);
+  };
+  get('#setup-close').onclick=()=>setup.close();
+  get('#setup-back').onclick=()=>setupPage(setupStep-1);
+  get('#setup-skip').onclick=()=>setupPage(setupStep+1);
+  get('#setup-next').onclick=()=>{
+    const page=steps[setupStep][4];
+    if (!page && setupStep<steps.length-1) return setupPage(setupStep+1);
+    setup.close();
+    show(page || 'home');
+    if (!page) input.focus();
+  };
   let queue = [];
   let proposed = [];
   let planner;
@@ -581,6 +696,14 @@ import {validBridgeToken,sendBridgeAction} from '../fly-high-island/bridge.mjs?v
   function render() {
     orb.classList.toggle('active',!!(recognition || speech || closeLive));
     get('#provider span').textContent=closeLive ? 'Gemini Live' : online.checked ? 'Spici AI' : 'Local commands';
+    get('#quick-ai').textContent=get('#provider span').textContent;
+    get('#connection-state').textContent=online.checked ? 'Spici AI enabled' : 'Local commands only';
+    get('#quick-live').textContent=closeLive ? liveState : get('#live-panel').hidden ? 'Check availability in Voice' : 'Ready to start in Voice';
+    get('#quick-mode').textContent=mode.selectedOptions[0].textContent;
+    for (const choice of quick.querySelectorAll('[data-mode]')) choice.setAttribute('aria-pressed',String(choice.dataset.mode===mode.value));
+    get('#quick-voice').textContent=closeLive ? 'Gemini Live' : Recognition ? 'Browser dictation' : 'Dictation unavailable';
+    get('#quick-access').textContent=windowsKey ? 'Windows connected' : 'Browser only';
+    get('#sound').disabled=!synth && !closeLive;
     get('#mic-state').textContent=closeLive ? liveState : recognition ? 'Mic on' : 'Mic off';
     get('#controller').textContent=paused ? 'Paused · Resume ›' : windowsKey ? 'Windows controller ready ›' : 'Browser controls ready ›';
     get('#controller').onclick=()=>paused ? get('#pause').click() : show('tasks');
@@ -666,7 +789,7 @@ import {validBridgeToken,sendBridgeAction} from '../fly-high-island/bridge.mjs?v
     get('#assist').hidden = get('#translate').hidden = true;
     checkLive?.abort();
     get('#live-panel').hidden = true;
-    if (!get('#quick').hidden) get('#bubble').click();
+    if (setup.open) setup.close();
     stopScreen();
     paused = online.checked = false;
     muted = true;
@@ -936,7 +1059,7 @@ import {validBridgeToken,sendBridgeAction} from '../fly-high-island/bridge.mjs?v
     show(target.closest('[data-view]').dataset.view);
     target.classList.add('highlight');
     target.focus();
-    const wing=get('#back svg').cloneNode(true);
+    const wing=get('#back .logo').cloneNode(true);
     wing.classList.add('guide-wing');
     wing.setAttribute('aria-hidden','true');
     target.append(wing);
@@ -977,6 +1100,7 @@ import {validBridgeToken,sendBridgeAction} from '../fly-high-island/bridge.mjs?v
     }
     if (paused) return report('Resume first.');
     if (planningPrefix.test(text) && desktopEnabled()) {
+      if (!companion.hidden) return executeDesktop(text.replace(planningPrefix,''));
       if (closeLive?.planDesktop?.(text)) return report('Planning with Gemini Live…');
       input.value=text;
       show('voice');

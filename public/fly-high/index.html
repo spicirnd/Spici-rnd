@@ -5,23 +5,23 @@
 <title>Spici Fly High</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="/spici-icon-192.png">
-<link rel="stylesheet" href="style.css?v=2">
-<script type="module" src="SpiciFlyHigh.js?v=2"></script>
+<link rel="icon" href="/spici-icon-192.png">
+<link rel="stylesheet" href="style.css?v=3">
+<script type="module" src="SpiciFlyHigh.js?v=4"></script>
 <body>
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-  <symbol id="wing" viewBox="0 0 32 32"><path fill="currentColor" stroke="none" d="M1 27 14.7 2.7a1.5 1.5 0 0 1 2.6 0L31 27l-14.8-6.8L10 26l6-14.6-9 14.1z"/><circle cx="16" cy="26.6" r="2.7" fill="currentColor" stroke="none"/></symbol>
   <symbol id="microphone" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10a7 7 0 0 0 14 0m-7 7v5"/></symbol>
 </svg>
 <main>
   <section id="welcome" hidden>
-    <svg class="logo"><use href="#wing"/></svg>
+    <img class="logo" src="/spici-icon-192.png" alt="SPICI">
     <h2>Session stopped</h2>
     <button class="primary" id="start">Start Fly High</button>
     <a href="/">Return to Spici AI</a>
   </section>
   <section id="preview">
     <aside id="sidebar">
-      <a id="back" href="/" title="Return to Spici AI"><svg class="logo"><use href="#wing"/></svg>Fly High</a>
+      <a id="back" href="/" title="Return to Spici AI"><img class="logo" src="/spici-icon-192.png" alt="SPICI">Fly High</a>
       <nav aria-label="Fly High">
         <button data-page="home" aria-current="page"><svg viewBox="0 0 24 24"><path d="m3 10 9-8 9 8v11h-6v-7H9v7H3Z"/></svg>Home</button>
         <button data-page="voice"><svg><use href="#microphone"/></svg>Voice</button>
@@ -29,7 +29,7 @@
         <button data-page="tasks"><svg viewBox="0 0 24 24"><path d="m3 6 2 2 4-4m3 3h9M3 17l2 2 4-4m3 3h9"/></svg>Tasks</button>
         <button data-page="activity"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 6v6l4 2"/></svg>Activity</button>
       </nav>
-      <button id="toggle-bar" role="switch" aria-checked="true"><svg viewBox="0 0 24 24"><path d="M2 5h20v14H2zM11 11h8v5h-8z"/></svg>Floating bar<span></span></button>
+      <button id="toggle-bar" role="switch" aria-checked="false"><svg viewBox="0 0 24 24"><path d="M2 5h20v14H2zM11 11h8v5h-8z"/></svg>Floating bar<span></span></button>
       <button data-page="settings"><svg viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>Settings</button>
       <div id="themes" aria-label="Appearance"><button data-theme="light">Light</button><button data-theme="dark">Dark</button><button data-theme="auto">Auto</button></div>
     </aside>
@@ -60,6 +60,8 @@
     </section>
     <section data-view="tasks" hidden>
     <h2>Tasks</h2>
+    <div class="card">
+    <h3>Task controls</h3>
     <div id="task-entry"></div>
     <div class="row">
       <select aria-label="Mode" id="mode"><option value="dry">Dry-run</option><option value="guide">Guide</option><option value="drive">Drive</option><option value="background">Background</option></select>
@@ -68,6 +70,7 @@
     <p>Try “Change theme then open WhatsApp”. Guide highlights controls. Drive asks before each action.</p>
     <canvas hidden aria-label="Local screen preview"></canvas>
     <small>The preview stays local. Guide outlines the last changed region in teal.</small>
+    </div>
     <div id="reading" hidden>
       <p>Approve one online reply at a time while you use another tab. Keep this page open. Your browser may suspend the task.</p>
       <button id="notify-ready" hidden aria-pressed="false">Notify when a reply is ready</button>
@@ -124,12 +127,22 @@
     </section>
     <section data-view="voice" hidden>
       <h2>Voice</h2>
+      <div class="card">
+      <h3>Microphone</h3>
       <div class="row"><label>Language <select id="lang"><option value="en">English</option><option value="te">తెలుగు</option><option value="hi">हिन्दी</option></select></label><button id="mute">Unmute</button></div>
       <p>Browser dictation and speech may use online services. Review dictated text before sending.</p>
       <button id="voice-dictate">Dictate a task</button>
-      <h3>Hands-free</h3>
+      </div>
+      <div class="card">
+      <h3>Hey Fly High</h3>
       <p>Listen for “Hey Fly High” in this tab. Say the phrase followed by a task. Listening ends after a task or when you leave the tab.</p>
-      <button id="wake-voice">Enable “Hey Fly High”</button>
+      <button id="wake-voice" class="primary">Enable “Hey Fly High”</button>
+      </div>
+      <div class="card">
+      <h3>Local phrases</h3>
+      <p>Try “Show controls”, “Take a note”, “Find a video” or “Home”. Say “Stop” to end the session.</p>
+      </div>
+      <div class="card">
       <h3>Gemini Live</h3>
       <p id="live-help">Enable online chat in Connections to check availability.</p>
     <div id="live-panel" hidden>
@@ -143,15 +156,21 @@
       </div>
     </div>
       <button data-page="connections">Connections</button>
+      </div>
     </section>
     <section data-view="connections" hidden>
       <h2>Connections</h2>
+      <div class="card">
       <h3>Local commands</h3>
       <p>Type “guide”, “pause”, “resume”, “take a note” or “show controls”. No account is needed for these commands.</p>
+      </div>
+      <div class="card">
       <h3>Spici AI</h3>
       <label><input type="checkbox" id="online" autocomplete="off"> Allow Spici AI to process new chat turns online</label>
       <p>New questions and up to eight recent online messages go to Spici and its providers. Live voice requires a separate start.</p>
       <button data-page="voice">Voice settings</button>
+      </div>
+      <div class="card">
       <h3>Windows controller</h3>
       <p>In Fly High for Windows, open Connections and enable Local Bridge. For HTTPS, enter this exact site before enabling the bridge.</p>
       <code id="site-origin"></code>
@@ -160,22 +179,39 @@
         <button id="pair">Connect Windows</button>
       </div>
       <p id="pair-status">Disconnected</p>
+      <div id="companion" hidden>
+        <p>Open these controls in Fly High on this computer. Files, saved routines and reminders stay in the desktop app.</p>
+        <div class="row">
+          <button data-panel="home">Dashboard</button><button data-panel="voice">Voice</button>
+          <button data-panel="models">Connections</button><button data-panel="tasks">Tasks</button>
+          <button data-panel="history">Activity</button><button data-panel="settings">Settings</button>
+        </div>
+      </div>
       <label><input type="checkbox" id="desktop-drive" autocomplete="off" disabled> Run desktop steps from my typed commands and speech in Drive</label>
-      <p>Choose Drive in Windows too. Try “open Notepad then type Hello then maximize window” or select a window there and say “scroll down”. Stop disconnects Windows.</p>
+      <p id="desktop-help">Choose Drive in Windows too. Try “open Notepad then type Hello then maximize window” or select a window there and say “scroll down”. Stop disconnects Windows.</p>
       <p>With Drive enabled, start Gemini Live. Say or type “Desktop, open Notepad and put it on the right”. This lets Gemini plan and run up to eight app, layout and scrolling steps. Windows confirms button clicks and text entry in existing windows.</p>
+      </div>
     </section>
     <section data-view="activity" hidden>
       <h2>Activity</h2>
-      <p>Actions from this session appear here. Notes and message text stay out of the history.</p>
+      <div class="card"><h3>Session history</h3>
+      <p>Actions from this session appear here. Notes and message text stay out of the history.</p></div>
       <details id="history" open hidden><summary>Recent actions on this tab</summary><ol id="actions"></ol></details>
       <button id="clear">Clear session data</button>
     </section>
     <section data-view="settings" hidden>
     <h2>Settings</h2>
+    <div class="card">
+    <h3>Fly High</h3>
+    <p>Press Ctrl + Space for the floating bar. Drag the SPICI icon to move it. Press Esc to stop the session.</p>
+    <button data-setup>Set up again</button>
+    </div>
+    <div class="card">
     <h3>Language and theme preferences</h3>
     <div class="row"><button id="theme">Light theme</button>
       <button id="remember">Save on this device for 7 days</button>
       <button id="forget">Forget preferences</button>
+    </div>
     </div>
     <details id="safety">
       <summary>Report an AI response</summary>
@@ -198,15 +234,62 @@
       <button id="next" hidden></button>
       <button id="controller" data-page="tasks">Browser controls ready ›</button>
     </footer>
-    <aside id="dock" aria-label="Session controls">
-      <button id="bubble" aria-expanded="false" aria-controls="quick" aria-label="Voice controls" title="Drag to move or click for controls"><svg class="logo"><use href="#wing"/></svg></button>
+    <aside id="dock" aria-label="Session controls" hidden>
+      <button id="bubble" aria-expanded="false" aria-controls="quick" aria-label="Floating bar menu" title="Drag to move or click for controls"><img class="logo" src="/spici-icon-192.png" alt=""></button>
       <input id="ask" aria-label="Floating command" placeholder="Ask Fly High…" maxlength="800" autocomplete="off">
+      <button id="bar-settings" aria-label="Quick settings" aria-controls="quick" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg></button>
       <button id="bar-mic" class="primary" aria-label="Dictate"><svg><use href="#microphone"/></svg></button>
+      <button id="bar-close" aria-label="Hide floating bar">×</button>
       <div id="quick" hidden>
-        <output id="activity"></output>
-        <button id="sound">Mute</button><button id="hold">Pause</button><button id="open">Open agent</button>
+        <div id="quick-main">
+          <button id="bar-ai">Your AI<small id="quick-ai"></small></button>
+          <button data-page="voice">Voice<small id="quick-voice"></small></button>
+          <button id="bar-mode">Task mode<small id="quick-mode"></small></button>
+          <button data-page="connections">Access<small id="quick-access"></small></button>
+          <button data-page="settings">Shortcut<small>Ctrl + Space</small></button>
+          <div class="bar-actions"><output id="activity"></output><button id="sound">Mute</button><button id="hold">Pause</button></div>
+          <button id="open">Open Fly High</button>
+          <button id="bar-more">More</button>
+        </div>
+        <div id="quick-more" hidden>
+          <button class="bar-back">‹ &nbsp; More</button>
+          <button data-page="voice">What you can say<small>Voice and local phrases</small></button>
+          <button data-page="activity">Activity<small>Actions in this session</small></button>
+          <button data-page="settings">Settings<small>Preferences and privacy</small></button>
+          <button data-setup>Set up again</button>
+        </div>
+        <div id="quick-provider" hidden>
+          <button class="bar-back">‹ &nbsp; Your AI</button>
+          <button data-page="connections">Connections<small id="connection-state"></small></button>
+          <button data-page="voice">Gemini Live<small id="quick-live"></small></button>
+        </div>
+        <div id="quick-modes" hidden>
+          <button class="bar-back">‹ &nbsp; Task mode</button>
+          <button data-mode="dry">Dry-run<small>Preview each step.</small></button>
+          <button data-mode="guide">Guide<small>Highlight controls.</small></button>
+          <button data-mode="drive">Drive<small>Review actions before running them.</small></button>
+          <button data-mode="background">Background<small>Handle online replies in this tab.</small></button>
+          <button data-page="tasks">Open Tasks</button>
+        </div>
       </div>
     </aside>
+    <dialog id="setup" aria-labelledby="setup-title">
+      <button id="setup-close" aria-label="Close setup">×</button>
+      <div id="setup-steps" aria-hidden="true"></div>
+      <div id="setup-art" aria-hidden="true">
+        <div class="demo"><img class="logo" src="/spici-icon-192.png" alt=""><span>Take a note</span><span>✓</span></div>
+        <svg hidden><use href="#microphone"/></svg>
+        <div class="phrases" hidden>Things you can say<strong>“Show controls”</strong><strong>“Take a note”</strong><strong>“Find a video”</strong></div>
+        <div class="providers" hidden><strong>Local commands</strong><span>Spici AI</span><span>Gemini Live</span></div>
+        <div class="keys" hidden><kbd>Ctrl</kbd><kbd>Space</kbd></div>
+      </div>
+      <h2 id="setup-title"></h2><p id="setup-copy"></p>
+      <div class="setup-actions">
+        <button id="setup-back" aria-label="Previous step">‹</button>
+        <button id="setup-skip">Skip</button>
+        <button id="setup-next" class="primary"></button>
+      </div>
+    </dialog>
   </section>
 </main>
 </body>

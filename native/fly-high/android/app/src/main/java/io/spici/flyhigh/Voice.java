@@ -14,14 +14,46 @@ public final class Voice extends Service {
     static String language="en", draft="", message="Ready";
     static boolean running;
     static boolean allowBackground;
+    static boolean barVisible;
     static int ticket;
     static Runnable update;
     private static final String CHANNEL="voice-turn";
+    private static final String BAR_CHANNEL="fly-high-bar";
     private static final int NOTICE=7;
+    private static final int BAR_NOTICE=8;
     private SpeechRecognizer mic;
     private final Handler clock=new Handler(Looper.getMainLooper());
     private int mine;
     private static Voice active;
+
+    static void showBar(Context context) {
+        NotificationManager manager=context.getSystemService(NotificationManager.class);
+        if (manager==null || !manager.areNotificationsEnabled()) return;
+        manager.createNotificationChannel(new NotificationChannel(BAR_CHANNEL,"Fly High bar",NotificationManager.IMPORTANCE_LOW));
+        PendingIntent open=PendingIntent.getActivity(context,11,new Intent(context,Panel.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent listen=PendingIntent.getActivity(context,12,new Intent(context,Panel.class).putExtra("startListen",true).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent stop=PendingIntent.getService(context,13,new Intent(context,Voice.class).setAction("hide_bar"),PendingIntent.FLAG_IMMUTABLE);
+        Notification n=new Notification.Builder(context,BAR_CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle("Spici Fly High")
+            .setContentText(running ? "Listening on device" : "Ready · Tap Listen or Open")
+            .setOngoing(true)
+            .setContentIntent(open)
+            .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"Listen",listen).build())
+            .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"Stop",stop).build())
+            .build();
+        manager.notify(BAR_NOTICE,n);
+        barVisible=true;
+        if (update!=null) update.run();
+    }
+
+    static void hideBar(Context context) {
+        NotificationManager manager=context.getSystemService(NotificationManager.class);
+        if (manager!=null) manager.cancel(BAR_NOTICE);
+        barVisible=false;
+        if (update!=null) update.run();
+    }
+
     static void cancel(Context context,String why,boolean clear) {
         ticket++;
         running=false;
@@ -30,6 +62,7 @@ public final class Voice extends Service {
         message=why;
         if (active!=null) active.release();
         context.stopService(new Intent(context,Voice.class));
+        if (barVisible) showBar(context);
         if (update!=null) update.run();
     }
     private void release() {
@@ -70,6 +103,12 @@ public final class Voice extends Service {
     }
     @Override public IBinder onBind(Intent i) { return null; }
     @Override public int onStartCommand(Intent i,int flags,int startId) {
+        if (i!=null && "hide_bar".equals(i.getAction())) {
+            hideBar(this);
+            cancel(this,"Stopped",false);
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
         if (i!=null && "pause".equals(i.getAction())) {
             cancel(this,"Paused",false);
             return START_NOT_STICKY;
@@ -108,6 +147,7 @@ public final class Voice extends Service {
             clock.postDelayed(()->monitor(turn),1000);
             mic.startListening(request);
             message="Listening locally";
+            if (barVisible) showBar(this);
             if (update!=null) update.run();
         } catch (RuntimeException ex) { cancel(this,"Voice unavailable",false); }
         return START_NOT_STICKY;
@@ -119,6 +159,7 @@ public final class Voice extends Service {
             running=false;
             allowBackground=false;
             message="Stopped";
+            if (barVisible) showBar(this);
             if (update!=null) update.run();
         }
         super.onDestroy();

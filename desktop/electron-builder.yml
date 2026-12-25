@@ -11,6 +11,27 @@ files:
   - package.json
 extraMetadata:
   main: main.js
+extraResources:
+  - from: ../native/fly-high/desktop
+    to: fly-high
+    filter:
+      - package.json
+      - LICENSE
+      - app/**
+      - assets/**
+      - node_modules/koffi/**
+      - node_modules/tesseract-wasm/**
+      - node_modules/@tesseract.js-data/**
+      - node_modules/@koromix/**
+      - node_modules/@types/**
+      - node_modules/comlink/**
+      - node_modules/ws/**
+      - vendor/whisper/win-x64/whisper-server.exe
+      - vendor/whisper/win-x64/*.dll
+      - vendor/whisper/win-x64/ggml-base-q5_1.bin
+      - vendor/whisper/win-x64/LICENSE
+      - vendor/llama/win-x64/llama-server.exe
+      - vendor/llama/win-x64/*.dll
 protocols:
   - name: Spici R&D
     schemes:

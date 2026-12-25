@@ -310,6 +310,24 @@
     const list = document.createElement('div');
     list.className = 'spici-onb-list';
 
+    const statusEl = document.createElement('p');
+    statusEl.id = 'spici-download-status';
+    statusEl.className = 'spici-onb-status';
+
+    function triggerDirectDownload(platform) {
+      statusEl.textContent = `Starting ${platform.filename} download...`;
+      if (window.location && typeof window.location.assign === 'function') {
+        window.location.assign(platform.href);
+        return;
+      }
+      const dl = document.createElement('a');
+      dl.href = platform.href;
+      dl.setAttribute('download', platform.filename);
+      document.body.appendChild(dl);
+      dl.click();
+      dl.remove();
+    }
+
     PLATFORMS.forEach((platform) => {
       const isRec = detectedOs === platform.id;
       const link = document.createElement('a');
@@ -317,6 +335,21 @@
       link.setAttribute('download', platform.filename);
       link.setAttribute('data-platform', platform.id);
       link.className = isRec ? 'spici-dl-btn is-recommended' : 'spici-dl-btn';
+
+      link.addEventListener('click', async (event) => {
+        event.preventDefault();
+        statusEl.textContent = `Preparing ${platform.filename}...`;
+        try {
+          const check = await fetch(platform.href, { method: 'HEAD', cache: 'no-store' });
+          if (check.ok) {
+            triggerDirectDownload(platform);
+            return;
+          }
+          statusEl.textContent = `${platform.filename} is not published yet. Push a new v*.*.* release tag to publish all installers.`;
+        } catch {
+          statusEl.textContent = `Unable to reach download server for ${platform.filename}.`;
+        }
+      });
 
       const meta = document.createElement('span');
       meta.className = 'spici-dl-meta';
@@ -370,6 +403,7 @@
     card.appendChild(title);
     card.appendChild(subtitle);
     card.appendChild(list);
+    card.appendChild(statusEl);
     card.appendChild(continueBtn);
     backdrop.appendChild(card);
 
@@ -654,10 +688,19 @@
     }
   }
 
+  function resetSkipFlag() {
+    try {
+      window.localStorage.removeItem(SKIP_DOWNLOAD_KEY);
+    } catch {
+      /* ignore storage errors */
+    }
+  }
+
   window.SpiciAppOnboarding = {
     isNativeApp,
     detectOS,
     showPostLoginPrompt,
+    resetSkipFlag,
     maybeShowPermissionsOnboarding,
     checkAndroidApkUpdate
   };

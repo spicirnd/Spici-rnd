@@ -620,7 +620,7 @@ sealed partial class FlyPanel : Form {
             wing.Paint+=delegate(object sender,PaintEventArgs e) {
                 e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                 e.Graphics.FillEllipse(Brushes.RoyalBlue,0,0,size-1,size-1);
-                Wing(e.Graphics,Color.White,size/6,size/6,size*2/3);
+                SpiciMark(e.Graphics,size/8,size/8,size*3/4);
             };
             Shown+=delegate {
                 var area=Screen.FromRectangle(Bounds).WorkingArea;
