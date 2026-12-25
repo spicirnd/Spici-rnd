@@ -64,6 +64,11 @@ jobs:
         working-directory: desktop
         run: npm install --no-audit --no-fund
 
+      - name: Install Fly High runtime dependencies (macOS)
+        if: matrix.platform == 'macos'
+        working-directory: native/fly-high/desktop
+        run: npm install --omit=dev --no-audit --no-fund
+
       - name: Configure desktop URL & version (macOS)
         if: matrix.platform == 'macos'
         working-directory: desktop
@@ -85,6 +90,11 @@ jobs:
         if: matrix.platform == 'windows'
         working-directory: desktop
         run: npm install --no-audit --no-fund
+
+      - name: Install Fly High runtime dependencies (Windows)
+        if: matrix.platform == 'windows'
+        working-directory: native/fly-high/desktop
+        run: npm install --omit=dev --no-audit --no-fund
 
       - name: Configure desktop URL & version (Windows)
         if: matrix.platform == 'windows'
