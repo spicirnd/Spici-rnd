@@ -222,13 +222,36 @@ function registerIpc() {
   });
 
   ipcMain.handle('spici:check-for-updates', async () => {
-    if (!autoUpdater || !app.isPackaged) return { checked: false };
-    try {
-      await autoUpdater.checkForUpdates();
-      return { checked: true };
-    } catch (err) {
-      return { checked: false, error: err && err.message ? err.message : 'Update check failed' };
+    const currentVersion = app.getVersion();
+    let latestVersion = currentVersion;
+    let updateAvailable = false;
+    let error = '';
+    if (autoUpdater && app.isPackaged) {
+      try {
+        const res = await autoUpdater.checkForUpdates();
+        if (res && res.updateInfo && res.updateInfo.version) {
+          latestVersion = String(res.updateInfo.version);
+          updateAvailable = latestVersion.replace(/^v/i, '') !== currentVersion.replace(/^v/i, '');
+          return { checked: true, currentVersion, latestVersion, updateAvailable };
+        }
+      } catch (err) {
+        error = err && err.message ? err.message : 'Updater check failed';
+      }
     }
+    try {
+      const gh = await fetch('https://api.github.com/repos/spicirnd/Spici-rnd/releases/latest', {
+        headers: { 'User-Agent': `SpiciRnDDesktop/${currentVersion}` }
+      });
+      if (gh.ok) {
+        const info = await gh.json();
+        latestVersion = String((info && info.tag_name) || currentVersion).replace(/^v/i, '');
+        updateAvailable = latestVersion !== currentVersion.replace(/^v/i, '');
+        return { checked: true, currentVersion, latestVersion, updateAvailable, url: info.html_url || '' };
+      }
+    } catch (err) {
+      error = error || (err && err.message ? err.message : 'Update check failed');
+    }
+    return { checked: false, currentVersion, error: error || 'Update check failed' };
   });
 
   ipcMain.handle('spici:install-update', () => {

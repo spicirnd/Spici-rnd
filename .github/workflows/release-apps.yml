@@ -134,6 +134,39 @@ jobs:
           CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
         run: npm run build:win
 
+      - name: Generate latest.yml for Windows auto-updater
+        if: matrix.platform == 'windows'
+        shell: bash
+        run: |
+          node -e "
+            const fs = require('fs');
+            const crypto = require('crypto');
+            const file = 'dist-installers/windows/SpiciRnD-Setup.msi';
+            const buf = fs.readFileSync(file);
+            const sha512 = crypto.createHash('sha512').update(buf).digest('base64');
+            const ver = process.env.SPICI_APP_VERSION;
+            const yml = [
+              'version: ' + ver,
+              'files:',
+              '  - url: SpiciRnD-Setup.msi',
+              '    sha512: ' + sha512,
+              '    size: ' + buf.length,
+              'path: SpiciRnD-Setup.msi',
+              'sha512: ' + sha512,
+              'releaseDate: ' + new Date().toISOString()
+            ].join('\n') + '\n';
+            fs.writeFileSync('dist-installers/windows/latest.yml', yml, 'utf8');
+            console.log(yml);
+          "
+
+      - name: Upload Windows latest.yml metadata
+        if: matrix.platform == 'windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: SpiciRnD-latest-yml
+          path: dist-installers/windows/latest.yml
+          if-no-files-found: error
+
       # ── Android (.apk) ─────────────────────────────────────────────────────
       - name: Set up JDK 17 (Android)
         if: matrix.platform == 'android'
@@ -215,3 +248,5 @@ jobs:
             release-assets/SpiciRnD-macOS.dmg
             release-assets/SpiciRnD-Setup.msi
             release-assets/SpiciRnD-mobile.apk
+            release-assets/latest.yml
+            release-assets/latest-mac.yml

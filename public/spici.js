@@ -7752,6 +7752,7 @@
                     <button type="button" id="bot-pm-settings-btn" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="settings" class="h-3.5 w-3.5 text-slate-500"></i><span>Settings</span></button>
                     <button type="button" id="bot-pm-help-btn" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="help-circle" class="h-3.5 w-3.5 text-slate-500"></i><span>Help</span></button>
                     <button type="button" id="bot-pm-upgrade-btn" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 font-medium text-slate-700 hover:bg-slate-100"><i data-lucide="sparkles" class="h-3.5 w-3.5 text-amber-600"></i><span>Upgrade Plan</span></button>
+                    <button type="button" id="bot-pm-updates-btn" class="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 font-medium text-slate-700 hover:bg-slate-100"><span class="flex items-center gap-2.5"><i data-lucide="refresh-cw" class="h-3.5 w-3.5 text-sky-600"></i><span id="bot-pm-updates-label">${window._spiciUpdateReady ? `Restart to update (${esc(window._spiciUpdateReady)})` : 'Check for updates'}</span></span>${window._spiciUpdateStatus ? `<span class="text-[10px] font-semibold text-emerald-600">${esc(window._spiciUpdateStatus)}</span>` : ''}</button>
                     <div class="my-1 border-t border-slate-100"></div>
                     <button type="button" id="bot-pm-signout-btn" class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 font-medium text-rose-600 hover:bg-rose-50"><i data-lucide="log-out" class="h-3.5 w-3.5"></i><span>Sign Out</span></button>
                   </div>
@@ -10687,6 +10688,44 @@
     if (t.closest('#bot-app-switcher-btn')) { state.botAppMenuOpen = !state.botAppMenuOpen; state.botProfileMenuOpen = false; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
     if (t.closest('#bot-pm-settings-btn') || t.closest('#bot-sidebar-settings-gear-btn')) { state.botProfileMenuOpen = false; state.botHistoryOpen = false; state.botSettingsOpen = true; state.botSettingsTab = state.botSettingsTab || 'account'; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
     if (t.closest('#bot-pm-help-btn')) { state.botProfileMenuOpen = false; state.botHelpOpen = true; state.botHelpTab = state.botHelpTab || 'faq'; saveState(); renderBotView(); if (window.lucide) window.lucide.createIcons(); return; }
+    if (t.closest('#bot-pm-updates-btn')) {
+      const btn = t.closest('#bot-pm-updates-btn');
+      if (window._spiciUpdateReady && window.spiciDesktop?.installUpdate) {
+        window.spiciDesktop.installUpdate();
+        return;
+      }
+      if (btn) btn.disabled = true;
+      window._spiciUpdateStatus = 'Checking…';
+      renderBotView(); if (window.lucide) window.lucide.createIcons();
+      const showRes = (msg, badge) => {
+        window._spiciUpdateStatus = badge;
+        showToast(msg);
+        renderBotView(); if (window.lucide) window.lucide.createIcons();
+      };
+      if (window.spiciDesktop?.checkForUpdates) {
+        window.spiciDesktop.checkForUpdates().then((r) => {
+          if (!r || !r.checked) return showRes(r?.error || 'Could not check updates.', 'Error');
+          if (r.updateAvailable) {
+            if (r.url) showRes(`Update v${r.latestVersion} available (you have v${r.currentVersion}).`, `v${r.latestVersion}`);
+            else showRes(`Downloading v${r.latestVersion} (current v${r.currentVersion})…`, `v${r.latestVersion}`);
+          } else {
+            showRes(`Up to date (v${r.currentVersion})`, 'Up to date');
+          }
+        }).catch(() => showRes('Could not check updates.', 'Error'));
+      } else {
+        Promise.all([
+          fetch('/api/app-version', { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).catch(() => null),
+          fetch('https://api.github.com/repos/spicirnd/Spici-rnd/releases/latest').then((r) => r.ok ? r.json() : null).catch(() => null)
+        ]).then(([appV, rel]) => {
+          const cur = String(appV?.version || '').replace(/^v/i, '');
+          const latest = String(rel?.tag_name || cur).replace(/^v/i, '');
+          if (!latest) return showRes('Could not check updates.', 'Error');
+          if (cur && latest !== cur) showRes(`Update v${latest} available (current v${cur}).`, `v${latest}`);
+          else showRes(`Up to date (v${latest})`, 'Up to date');
+        }).catch(() => showRes('Could not check updates.', 'Error'));
+      }
+      return;
+    }
     if (t.closest('#bot-pm-upgrade-btn') || t.closest('#bot-open-upgrade-btn') || t.closest('#bot-composer-upgrade-btn') || t.closest('#bot-billing-refresh-btn')) {
       const openModal = !t.closest('#bot-billing-refresh-btn');
       state.botProfileMenuOpen = false;
@@ -14600,4 +14639,22 @@
       syncFromBackend({ fromRealtime: true });
     }
   });
+  if (window.spiciDesktop?.onUpdateEvent) {
+    window.spiciDesktop.onUpdateEvent((payload) => {
+      if (!payload || !payload.type) return;
+      if (payload.type === 'available' && payload.version) {
+        window._spiciUpdateStatus = `v${payload.version}`;
+        showToast(`Downloading update v${payload.version}…`);
+      } else if (payload.type === 'progress' && typeof payload.percent === 'number') {
+        window._spiciUpdateStatus = `${payload.percent}%`;
+      } else if (payload.type === 'downloaded' && payload.version) {
+        window._spiciUpdateReady = `v${payload.version}`;
+        window._spiciUpdateStatus = 'Ready';
+        showToast(`Update v${payload.version} ready. Open Profile → Restart to update.`);
+      } else if (payload.type === 'not-available') {
+        window._spiciUpdateStatus = 'Up to date';
+      }
+      if (state.botProfileMenuOpen) { renderBotView(); if (window.lucide) window.lucide.createIcons(); }
+    });
+  }
 })();
