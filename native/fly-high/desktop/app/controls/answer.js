@@ -9,18 +9,109 @@ const bare = (text) =>
     .replace(/[’']/g, "")
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .trim();
-const refusals = ["no", "cancel", "stop", "dont", "no thanks", "dont do it"];
+const refusals = [
+  "deny",
+  "no",
+  "nope",
+  "cancel",
+  "stop",
+  "reject",
+  "decline",
+  "dont",
+  "dont allow",
+  "dont do it",
+  "no thanks",
+  "not now",
+  "vaddu",
+  "oddu",
+  "kaadu",
+  "kadu",
+  "nahi",
+  "nahin",
+  "mat karo",
+  "ruko",
+  "aapu",
+  "aagu",
+  "వద్దు",
+  "కాదు",
+  "ఆపు",
+  "ఆగు",
+  "రద్దు",
+  "नहीं",
+  "नही",
+  "रुको",
+  "मत करो",
+  "बंद करो",
+];
+const approvals = [
+  "allow",
+  "yes",
+  "yeah",
+  "yep",
+  "ok",
+  "okay",
+  "ok continue",
+  "okay continue",
+  "continue",
+  "accept",
+  "proceed",
+  "go ahead",
+  "sure",
+  "confirm",
+  "approve",
+  "carry on",
+  "haan",
+  "ha",
+  "avunu",
+  "sare",
+  "అవును",
+  "సరే",
+  "అనుమతించు",
+  "ఓకే",
+  "కంటిన్యూ",
+  "యాక్సెప్ట్",
+  "हां",
+  "हांजी",
+  "ठीक है",
+  "कर दो",
+];
+const carryOns = [
+  "carry on",
+  "continue",
+  "resume",
+  "go on",
+  "keep going",
+  "start again",
+  "take over",
+  "koni saaginchu",
+  "konasaginchu",
+  "కొనసాగించు",
+  "కంటిన్యూ",
+  "మళ్ళీ మొదలు పెట్టు",
+  "जारी रखो",
+  "aage badho",
+  "chalu karo",
+];
+const hasPhrase = (said, list) =>
+  list.some((p) => said === p || (" " + said + " ").includes(" " + p + " "));
 
-// “Allow” counts only as the whole sentence. Saying no is easier on purpose.
+// Saying no/deny always wins if both appear in one phrase.
 function spokenAnswer(text, { yes, no }) {
   const said = bare(text);
   if (!said) return null;
-  if ([bare(no), ...refusals].includes(said)) return false;
-  return said === bare(yes) || said === "allow" ? true : null;
+  if (said === bare(no) || hasPhrase(said, refusals)) return false;
+  if (said === bare(yes) || hasPhrase(said, approvals)) return true;
+  return null;
+}
+
+function isCarryOn(text) {
+  const said = bare(text);
+  if (!said || hasPhrase(said, refusals)) return false;
+  return hasPhrase(said, carryOns);
 }
 
 class Answer {
-  constructor({ rate, words, transcribe, answer, level }) {
+  constructor({ rate, words, transcribe, answer, level, match }) {
     this.controller = new AbortController();
     // Whatever was being said when the question appeared isn't an answer to it.
     this.quiet = 0;
@@ -31,8 +122,9 @@ class Answer {
       async (audio) => {
         const text = await transcribe(audio, signal).catch(() => "");
         if (signal.aborted) return;
-        const result = spokenAnswer(text, words);
-        if (result !== null) answer(result);
+        const result = match ? match(text) : spokenAnswer(text, words);
+        if (result !== null && result !== false) answer(result);
+        else if (result === false && !match) answer(false);
       },
       undefined,
       rate,
@@ -55,4 +147,4 @@ class Answer {
     this.speech.reset();
   }
 }
-module.exports = { Answer, spokenAnswer };
+module.exports = { Answer, spokenAnswer, isCarryOn };

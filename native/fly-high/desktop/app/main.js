@@ -108,7 +108,7 @@ const {
   renamed,
 } = require("./controls/guard");
 const { humanPath, settleBeforeClick, wheelPath } = require("./motion");
-const { Answer } = require("./controls/answer");
+const { Answer, isCarryOn } = require("./controls/answer");
 const { frontApp } = require("./controls/front");
 const {
   browserName,
@@ -395,6 +395,15 @@ function listenOnIsland() {
   ui("listen");
 }
 function end(kind, data) {
+  const isPaused =
+    kind === "paused" ||
+    (kind === "notice" && data?.right?.act === "carry");
+  if (isPaused && voice) {
+    pausedForUser = true;
+    startCarryListener();
+  } else if (kind !== "note") {
+    clearCarryListener();
+  }
   ui("end", {
     kind,
     ...(kind === "notice" ? { notice: data } : { text: data }),
@@ -540,7 +549,31 @@ function reviewMode() {
 }
 // The answer to a question is always recognized on this computer. Without a
 // speech server here, people click or use the keys. It never goes to an AI.
-let answer, answered;
+let answer, answered, carryListener, pausedForUser = false;
+function clearCarryListener() {
+  pausedForUser = false;
+  carryListener?.close();
+  carryListener = null;
+}
+function startCarryListener() {
+  carryListener?.close();
+  carryListener = null;
+  if (!voice || !whisperLanguage(config.language) || !whisper) return;
+  const language = languageCode(config.language);
+  const heard = new Answer({
+    rate: live?.rate || 24000,
+    words: { yes: "Carry on", no: "Stop" },
+    match: (text) => (isCarryOn(text) ? true : null),
+    answer: () => {
+      if (!pausedForUser) return;
+      clearCarryListener();
+      carryAction("carry");
+    },
+    transcribe: (audio, signal) =>
+      transcribe(audio, fetch, signal, language, tr),
+  });
+  carryListener = heard;
+}
 async function canHearAnswer(signal) {
   if (!voice || !whisperLanguage(config.language)) return false;
   return Promise.race([
@@ -548,7 +581,7 @@ async function canHearAnswer(signal) {
       () => true,
       () => false,
     ),
-    delay(600).then(() => false),
+    delay(4000).then(() => false),
   ]);
 }
 function listenForAnswer({ words, answer: reply, level }) {
@@ -1156,6 +1189,7 @@ function cancel() {
   if (!numbers.active) clearOverlay();
 }
 function stop(message = "") {
+  clearCarryListener();
   hub?.cancelBrowser();
   choice.clear();
   lastLaunch = undefined;
@@ -3160,6 +3194,11 @@ function connect(voiceSession = false) {
     partial: (text) => ui("partial", latin(text)),
     heard: (text) => {
       if (!voice || reviewing()) return;
+      if (pausedForUser && isCarryOn(text)) {
+        clearCarryListener();
+        carryAction("carry");
+        return;
+      }
       memoryInput = text;
       const words = latin(text).slice(-160);
       ui("heard", words);
@@ -3352,6 +3391,7 @@ ipcMain.on("audio", (event, bytes) => {
   // While a question is open, nothing said reaches the AI.
   if (reviewing()) answer?.audio(bytes);
   else {
+    if (pausedForUser) carryListener?.audio(bytes);
     live?.audio(bytes);
     island?.level(bytes);
   }
@@ -3586,6 +3626,10 @@ ipcMain.on("next", (event, act) => {
   }
   if (act === "listen") return ui("listen");
   if (act !== "retry" && act !== "carry") return;
+  return carryAction(act);
+});
+function carryAction(act) {
+  clearCarryListener();
   // The microphone may still be streaming after a manual pause. Relinquish
   // focus from the Carry on button and listen for a fresh voice instruction.
   if (!request && voice) {
@@ -3615,7 +3659,7 @@ ipcMain.on("next", (event, act) => {
       : "Carry on with this request. Part of it may already be done, so look at the screen first: " +
           request,
   );
-});
+}
 // Windows: a Chrome window already showing the site gets the new address in
 // that tab. False means open a new tab as usual.
 async function reusePage(url) {
