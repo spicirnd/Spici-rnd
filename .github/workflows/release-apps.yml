@@ -23,10 +23,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: macos
-            os: macos-latest
-            artifact_name: SpiciRnD-macOS-dmg
-            artifact_path: dist-installers/macos/SpiciRnD-macOS.dmg
           - platform: windows
             os: windows-latest
             artifact_name: SpiciRnD-Setup-msi
@@ -57,33 +53,6 @@ jobs:
             APP_VERSION="$(node -p "require('./package.json').version")"
           fi
           echo "SPICI_APP_VERSION=${APP_VERSION}" >> "${GITHUB_ENV}"
-
-      # ── macOS (.dmg universal) ─────────────────────────────────────────────
-      - name: Install desktop dependencies (macOS)
-        if: matrix.platform == 'macos'
-        working-directory: desktop
-        run: npm install --no-audit --no-fund
-
-      - name: Install Fly High runtime dependencies (macOS)
-        if: matrix.platform == 'macos'
-        working-directory: native/fly-high/desktop
-        run: npm install --omit=dev --no-audit --no-fund
-
-      - name: Configure desktop URL & version (macOS)
-        if: matrix.platform == 'macos'
-        working-directory: desktop
-        shell: bash
-        run: |
-          node -e "const fs=require('fs');const p='config.json';const c=JSON.parse(fs.readFileSync(p,'utf8'));c.appUrl=process.env.SPICI_APP_URL;fs.writeFileSync(p,JSON.stringify(c,null,2)+'\\n');"
-          npm version "${SPICI_APP_VERSION}" --no-git-tag-version --allow-same-version
-
-      - name: Build macOS .dmg
-        if: matrix.platform == 'macos'
-        env:
-          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
-          CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.MAC_CSC_LINK != '' }}
-        run: npm run build:mac
 
       # ── Windows (.msi x64) ─────────────────────────────────────────────────
       - name: Install desktop dependencies (Windows)
@@ -211,13 +180,14 @@ jobs:
           path: ${{ matrix.artifact_path }}
           if-no-files-found: error
 
+  # Publishes Windows + Android + latest.yml immediately without waiting on macOS runner capacity.
   publish-release:
     name: Attach Installers to GitHub Release
     needs: build
     if: ${{ always() && (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     steps:
-      - name: Download all built installers
+      - name: Download Windows and Android installers
         uses: actions/download-artifact@v8
         with:
           path: release-assets
@@ -229,12 +199,10 @@ jobs:
         run: |
           mkdir -p release-assets
           ls -la release-assets
-          FOUND=$(find release-assets -maxdepth 2 -type f \( -name '*.dmg' -o -name '*.msi' -o -name '*.apk' \) | wc -l | tr -d ' ')
+          FOUND=$(find release-assets -maxdepth 2 -type f \( -name '*.msi' -o -name '*.apk' \) | wc -l | tr -d ' ')
           if [[ "${FOUND}" -gt 0 ]]; then
-            echo "Found ${FOUND} installer(s) to publish."
             echo "has_assets=true" >> "${GITHUB_OUTPUT}"
           else
-            echo "No .dmg, .msi, or .apk installers found in release-assets; skipping GitHub Release publish."
             echo "has_assets=false" >> "${GITHUB_OUTPUT}"
           fi
 
@@ -245,8 +213,71 @@ jobs:
           generate_release_notes: true
           fail_on_unmatched_files: false
           files: |
-            release-assets/SpiciRnD-macOS.dmg
             release-assets/SpiciRnD-Setup.msi
             release-assets/SpiciRnD-mobile.apk
             release-assets/latest.yml
-            release-assets/latest-mac.yml
+
+  # Runs independently on macos-15 so GitHub macOS runner queues never delay or fail releases.
+  build-macos:
+    name: Build macos
+    runs-on: macos-15
+    timeout-minutes: 30
+    continue-on-error: true
+    env:
+      SPICI_APP_URL: ${{ github.event.inputs.app_url || vars.SPICI_APP_URL || 'https://spici-rnd-production.up.railway.app' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+
+      - name: Resolve release version
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            APP_VERSION="${GITHUB_REF_NAME#v}"
+          else
+            APP_VERSION="$(node -p "require('./package.json').version")"
+          fi
+          echo "SPICI_APP_VERSION=${APP_VERSION}" >> "${GITHUB_ENV}"
+
+      - name: Install desktop dependencies (macOS)
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+
+      - name: Install Fly High runtime dependencies (macOS)
+        working-directory: native/fly-high/desktop
+        run: npm install --omit=dev --no-audit --no-fund
+
+      - name: Configure desktop URL & version (macOS)
+        working-directory: desktop
+        shell: bash
+        run: |
+          node -e "const fs=require('fs');const p='config.json';const c=JSON.parse(fs.readFileSync(p,'utf8'));c.appUrl=process.env.SPICI_APP_URL;fs.writeFileSync(p,JSON.stringify(c,null,2)+'\\n');"
+          npm version "${SPICI_APP_VERSION}" --no-git-tag-version --allow-same-version
+
+      - name: Build macOS .dmg
+        env:
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.MAC_CSC_LINK != '' }}
+        run: npm run build:mac
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: SpiciRnD-macOS-dmg
+          path: dist-installers/macos/SpiciRnD-macOS.dmg
+          if-no-files-found: error
+
+      - name: Attach macOS .dmg to GitHub Release
+        if: ${{ github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' }}
+        uses: softprops/action-gh-release@v3
+        with:
+          fail_on_unmatched_files: false
+          files: |
+            dist-installers/macos/SpiciRnD-macOS.dmg
+            dist-installers/macos/latest-mac.yml
