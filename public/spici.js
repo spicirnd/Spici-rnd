@@ -1170,7 +1170,7 @@
     let h = String(rawRoute || '').trim();
     if (!h) {
       const p = String(window.location.pathname || '').trim();
-      if (p && p !== '/' && !/^\/index\.html$/i.test(p) && !/^\/spici-merged\.html$/i.test(p)) {
+      if (p && p !== '/' && !/^\/index\.html$/i.test(p) && !/^\/site(\/|$)/i.test(p)) {
         h = p;
       } else if (window.location.hash) {
         h = window.location.hash;
@@ -1935,7 +1935,7 @@
     const drawer = document.getElementById('mobile-nav-drawer');
     if (drawer) drawer.classList.add('hidden');
     if (mode === 'website' && sub) {
-      if (sub === 'home') { window.location.href = 'spici-merged.html'; return; }
+      if (sub === 'home') { window.location.href = '/site/'; return; }
       state.mode = 'website';
       state.webPage = 'signin';
       if (sub === 'signin' && window.location.hash !== '#signin') {
@@ -9347,7 +9347,7 @@
                   <i data-lucide="link" class="h-4 w-4 shrink-0"></i><span>Copy Invite Link</span>
                 </button>
                 <div class="grid grid-cols-2 gap-2">
-                  <a href="https://spici.in" target="_blank" rel="noopener noreferrer" class="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-cyan-400/30 bg-cyan-400/10 px-2.5 py-2.5 text-xs font-bold text-cyan-300 hover:bg-cyan-400/20">
+                  <a href="/site/" target="_blank" rel="noopener noreferrer" class="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-cyan-400/30 bg-cyan-400/10 px-2.5 py-2.5 text-xs font-bold text-cyan-300 hover:bg-cyan-400/20">
                     <i data-lucide="globe" class="h-4 w-4 shrink-0"></i><span class="truncate">Official Website</span>
                   </a>
                   <button type="button" id="ps-check-updates-btn" ${window._spiciPsUpdate?.checking ? 'disabled' : ''} class="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-amber-400/30 bg-amber-400/10 px-2.5 py-2.5 text-xs font-bold text-amber-300 hover:bg-amber-400/20 disabled:opacity-60">
@@ -12966,7 +12966,7 @@
     showToast(guide);
   }
 
-  on('brand-home-btn', 'click', (e) => { e.preventDefault(); window.location.href = 'spici-merged.html'; });
+  on('brand-home-btn', 'click', (e) => { e.preventDefault(); window.location.href = '/site/'; });
   on('feed-spici-icon-btn', 'click', openInstallAppModal);
   on('mobile-header-avatar', 'click', (e) => {
     e.preventDefault();
@@ -13002,12 +13002,12 @@
     if (getCurrentUser()) { state.viewingProfileId = null; state.mode = 'app'; state.appViewState = 'workspace'; state.appTab = 'dashboard'; state.dashboardTab = 'posts'; saveState(); pushNavHistory(); renderAll(); }
     else switchMode('website', 'signin');
   });
-  on('rail-back-web-btn', 'click', () => { window.location.href = 'spici-merged.html'; });
+  on('rail-back-web-btn', 'click', () => { window.location.href = '/site/'; });
   on('pwa-install-btn', 'click', openInstallAppModal);
 
   // Junior Fellows quick apply
   on('apply-fellow-btn', 'click', () => {
-    window.location.href = 'spici-merged.html#founder';
+    window.location.href = '/site/#founder';
   });
 
   // Weekly Spici Letter
