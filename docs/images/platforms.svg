@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 380" width="1200" height="380" role="img" aria-label="Spici R&amp;D Platform Overview">
+  <defs>
+    <linearGradient id="bg2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#070B14"/>
+      <stop offset="100%" stop-color="#0C1324"/>
+    </linearGradient>
+    <linearGradient id="bar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#F5B041"/>
+      <stop offset="50%" stop-color="#22D3EE"/>
+      <stop offset="100%" stop-color="#7C3AED"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="380" rx="20" fill="url(#bg2)" stroke="rgba(255,255,255,0.1)"/>
+  <text x="600" y="52" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="700" font-size="24" fill="#FFFFFF">One Platform Across Web, Desktop &amp; Mobile</text>
+  <text x="600" y="80" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="14" fill="#94A3B8">Shared backend, real-time SSE feed, Telugu &amp; English voice workflows</text>
+
+  <!-- Card 1: Web App -->
+  <g transform="translate(56, 114)">
+    <rect width="336" height="222" rx="18" fill="#0F172A" stroke="rgba(34,211,238,0.35)"/>
+    <rect x="0" y="0" width="336" height="6" rx="3" fill="#22D3EE"/>
+    <circle cx="28" cy="36" r="6" fill="#F87171"/>
+    <circle cx="48" cy="36" r="6" fill="#FBBF24"/>
+    <circle cx="68" cy="36" r="6" fill="#34D399"/>
+    <rect x="92" y="27" width="160" height="18" rx="9" fill="#1E293B"/>
+    <rect x="24" y="64" width="110" height="12" rx="6" fill="#38BDF8" opacity="0.7"/>
+    <rect x="24" y="88" width="288" height="44" rx="10" fill="#1E293B"/>
+    <rect x="24" y="142" width="204" height="10" rx="5" fill="#475569"/>
+    <rect x="24" y="162" width="248" height="10" rx="5" fill="#334155"/>
+    <text x="24" y="200" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="700" font-size="16" fill="#E0F2FE">Web Social App</text>
+    <text x="312" y="200" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#7DD3FC">SSE · OTP · Feed</text>
+  </g>
+
+  <!-- Card 2: Desktop + Fly High -->
+  <g transform="translate(432, 114)">
+    <rect width="336" height="222" rx="18" fill="#0F172A" stroke="rgba(245,176,65,0.4)"/>
+    <rect x="0" y="0" width="336" height="6" rx="3" fill="#F5B041"/>
+    <rect x="44" y="34" width="248" height="38" rx="19" fill="#1E293B" stroke="url(#bar)" stroke-width="1.5"/>
+    <circle cx="68" cy="53" r="9" fill="#FFFFFF"/>
+    <line x1="94" y1="53" x2="176" y2="53" stroke="#94A3B8" stroke-width="4" stroke-linecap="round"/>
+    <rect x="218" y="45" width="4" height="16" rx="2" fill="#F5B041"/>
+    <rect x="226" y="41" width="4" height="24" rx="2" fill="#22D3EE"/>
+    <rect x="234" y="47" width="4" height="12" rx="2" fill="#7C3AED"/>
+    <rect x="242" y="43" width="4" height="20" rx="2" fill="#22D3EE"/>
+    <rect x="250" y="48" width="4" height="10" rx="2" fill="#F5B041"/>
+    <rect x="34" y="96" width="126" height="72" rx="12" fill="#1E293B"/>
+    <rect x="176" y="96" width="126" height="72" rx="12" fill="#1E293B"/>
+    <rect x="48" y="114" width="76" height="9" rx="4.5" fill="#FCD34D" opacity="0.8"/>
+    <rect x="48" y="132" width="96" height="8" rx="4" fill="#475569"/>
+    <rect x="190" y="114" width="72" height="9" rx="4.5" fill="#67E8F9" opacity="0.8"/>
+    <rect x="190" y="132" width="92" height="8" rx="4" fill="#475569"/>
+    <text x="24" y="200" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="700" font-size="16" fill="#FEF3C7">Desktop + Fly High</text>
+    <text x="312" y="200" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#FCD34D">.msi · .dmg · Voice</text>
+  </g>
+
+  <!-- Card 3: Android Mobile -->
+  <g transform="translate(808, 114)">
+    <rect width="336" height="222" rx="18" fill="#0F172A" stroke="rgba(167,139,250,0.4)"/>
+    <rect x="0" y="0" width="336" height="6" rx="3" fill="#7C3AED"/>
+    <rect x="118" y="24" width="100" height="150" rx="18" fill="#05070E" stroke="rgba(255,255,255,0.2)" stroke-width="2"/>
+    <rect x="150" y="33" width="36" height="4" rx="2" fill="#334155"/>
+    <rect x="130" y="50" width="76" height="40" rx="8" fill="#1E293B"/>
+    <rect x="130" y="98" width="76" height="10" rx="5" fill="#A78BFA" opacity="0.7"/>
+    <rect x="130" y="116" width="58" height="8" rx="4" fill="#475569"/>
+    <rect x="130" y="132" width="72" height="8" rx="4" fill="#334155"/>
+    <rect x="130" y="154" width="76" height="10" rx="5" fill="#1E293B"/>
+    <text x="24" y="200" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-weight="700" font-size="16" fill="#EDE9FE">Android App</text>
+    <text x="312" y="200" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" fill="#C4B5FD">APK · Auto-Update</text>
+  </g>
+</svg>

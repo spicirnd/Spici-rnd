@@ -6,7 +6,6 @@ const plansCfg = require('../src/config/plans');
 
 // Hermetic test environment (zero external DB/API keys required)
 process.env.NODE_ENV = 'test';
-process.env.VERCEL = '1';
 process.env.ALLOW_SANDBOX_OTP = 'true';
 process.env.SESSION_SECRET = 'spici-test-secret-key-2026';
 process.env.ADMIN_EMAILS = 'usera@example.com';

@@ -111,9 +111,7 @@ app.use('/api/voice', require('./routes/voice'));
 app.use('/api', apiRoutes);
 
 // ── Static Site, Uploads (Disk + DB Fallback w/ HTTP Range Streaming) & Flags ─
-const uploadsDir = process.env.VERCEL
-  ? path.join('/tmp', 'spici-uploads')
-  : path.join(__dirname, '..', 'uploads');
+const uploadsDir = path.join(__dirname, '..', 'uploads');
 fs.mkdirSync(uploadsDir, { recursive: true });
 if (r2.isConfigured()) {
   r2.clearLocalUploadsCache(uploadsDir);
@@ -348,7 +346,7 @@ async function startServer() {
 
 app.startServer = startServer;
 
-if (!process.env.VERCEL) {
+if (process.env.NODE_ENV !== 'test') {
   process.on('unhandledRejection', (reason) => {
     console.error('[SERVER] Unhandled Promise Rejection:', reason && reason.message ? reason.message : reason);
   });
@@ -357,7 +355,7 @@ if (!process.env.VERCEL) {
   });
 }
 
-if (require.main === module && !process.env.VERCEL) {
+if (require.main === module) {
   startServer().catch((err) => {
     console.error('Fatal server startup error:', err);
     process.exit(1);

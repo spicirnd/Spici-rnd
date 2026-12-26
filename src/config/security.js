@@ -18,8 +18,8 @@ function isProductionRuntime() {
   if (process.env.NODE_ENV === 'test') return false;
   return (
     process.env.NODE_ENV === 'production' ||
-    Boolean(process.env.VERCEL) ||
-    Boolean(process.env.RENDER)
+    Boolean(process.env.RAILWAY_ENVIRONMENT) ||
+    Boolean(process.env.RAILWAY_PUBLIC_DOMAIN)
   );
 }
 

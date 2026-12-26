@@ -945,7 +945,6 @@ router.get('/health', (req, res) => {
     aiConfigured: Boolean(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY),
     fallbackProviderConfigured: Boolean(process.env.GROQ_API_KEY || process.env.OPENROUTER_API_KEY || process.env.OPENAI_API_KEY),
     customGeminiBaseUrl: Boolean(process.env.GEMINI_BASE_URL),
-    render: Boolean(process.env.RENDER),
     serverTime: new Date().toISOString()
   });
 });
@@ -1358,9 +1357,7 @@ async function persistUploadedMedia({ buf, kind, ext, mimeType }) {
   if (typeof db.saveMediaBlob === 'function') {
     await db.saveMediaBlob({ filename, mimeType: finalMime, buffer: finalBuf });
   }
-  const uploadsDir = process.env.VERCEL
-    ? path.join('/tmp', 'spici-uploads')
-    : path.join(__dirname, '..', '..', 'uploads');
+  const uploadsDir = path.join(__dirname, '..', '..', 'uploads');
   try {
     fs.mkdirSync(uploadsDir, { recursive: true });
     fs.writeFileSync(path.join(uploadsDir, filename), finalBuf);

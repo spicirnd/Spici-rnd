@@ -1,16 +1,16 @@
 # Spici R&D — Production Deployment & Operations Guide
 
 ## 1. Architecture Overview
-- **Runtime**: Node.js 20+ / Express (`src/server.js`) with Vercel serverless entry (`api/index.js`)
-- **Database**: Aiven PostgreSQL (`DATABASE_URL` -> `src/db/db-pg.js`) with automatic local SQLite fallback (`src/db/db.js`)
+- **Runtime**: Node.js 20+ / Express (`src/server.js`) deployed on Railway
+- **Database**: Neon/Aiven PostgreSQL (`DATABASE_URL` -> `src/db/db-pg.js`) with automatic local SQLite fallback (`src/db/db.js`)
 - **Object Storage**: Cloudflare R2 (`src/r2.js`) with 9.5 GB hard quota guard + admin email alert
 - **Billing**: Zero-fee BharatPe Merchant QR (`/assets/bharatpe-qr.png`) + 12-digit UTR verification (`src/routes/billing.js`, `src/config/plans.js`)
 - **AI Providers**: Groq-first credit shield (`GROQ_API_KEY`) + Gemini (`GEMINI_API_KEY`) + Google Search grounding + Voice Mode
 
 ## 2. Required Environment Variables
-Set these in Vercel Project Settings (or `.env` locally — never commit `.env`):
+Set these in Railway Service Variables (or `.env` locally — never commit `.env`):
 - **Database & Auth**:
-  - `DATABASE_URL` — Aiven PostgreSQL connection string (`postgresql://...?sslmode=require`)
+  - `DATABASE_URL` — Neon/Aiven PostgreSQL connection string (`postgresql://...?sslmode=require`)
   - `SESSION_SECRET` — Strong random 32+ char secret for Express sessions & device tokens
   - `ADMIN_EMAILS` — Comma-separated admin emails (e.g., `spicirnd@gmail.com`)
 - **Cloudflare R2 (Media & Private Docs)**:
@@ -24,10 +24,10 @@ Set these in Vercel Project Settings (or `.env` locally — never commit `.env`)
   - `MERCHANT_NAME=VANAM SHIVA KUMAR`
   - `MERCHANT_QR_IMAGE_URL=/assets/bharatpe-qr.png`
 
-## 3. Vercel + Aiven + R2 Setup
-1. **Aiven PostgreSQL**: Create a free PostgreSQL service, copy the URI, and set `DATABASE_URL` in Vercel. Schema migrations in `src/db/db-pg.js` run idempotently on cold start.
-2. **Cloudflare R2**: Create a bucket, enable public read URL (`R2_PUBLIC_URL`), create an S3 API token, and set the `R2_*` variables in Vercel.
-3. **Vercel Deploy**: Connect the repo, ensure `vercel.json` routes `/api/(.*)` and SPA paths to `/api/index.js`, and deploy (`vercel --prod`).
+## 3. Railway + PostgreSQL + R2 Setup
+1. **PostgreSQL (Neon/Aiven)**: Create a PostgreSQL database, copy the URI, and set `DATABASE_URL` in Railway. Schema migrations in `src/db/db-pg.js` run idempotently on startup.
+2. **Cloudflare R2**: Create a bucket, enable public read URL (`R2_PUBLIC_URL`), create an S3 API token, and set the `R2_*` variables in Railway.
+3. **Railway Deploy**: Connect the repo to Railway (uses `npm start` -> `node src/server.js`), set the variables above, and attach a custom domain via **Settings → Networking** (use Cloudflare free DNS with CNAME flattening for root apex `.in` domains).
 
 ## 4. Smoke-Test Commands
 ```bash

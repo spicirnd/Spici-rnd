@@ -16,9 +16,7 @@ const {
   buildNoDoubleGreetingInstruction
 } = require('../utils/voiceGreeting');
 
-const GREETING_CACHE_DIR = process.env.VERCEL
-  ? path.join('/tmp', 'spici-voice-greetings')
-  : path.join(__dirname, '..', '..', 'data', 'voice-greetings');
+const GREETING_CACHE_DIR = path.join(__dirname, '..', '..', 'data', 'voice-greetings');
 const STATIC_NAMASTE_WAV = path.join(__dirname, '..', '..', 'public', 'audio', 'namaste.wav');
 const GREETING_MEM_CACHE = new Map();
 const GREETING_INFLIGHT = new Map();

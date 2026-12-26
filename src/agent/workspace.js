@@ -3,9 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const db = require('../db/db');
 
-const WORKSPACE_ROOT = process.env.VERCEL
-  ? path.join('/tmp', 'spici-workspaces')
-  : path.join(__dirname, '..', '..', 'data', 'workspaces');
+const WORKSPACE_ROOT = path.join(__dirname, '..', '..', 'data', 'workspaces');
 const MAX_FILE_BYTES = 512 * 1024; // 512 KB per text/markdown/json workspace file
 
 function safeUserDir(userId) {

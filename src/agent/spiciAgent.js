@@ -1682,9 +1682,7 @@ function buildSystemPrompt({ user, memories, userPrefs = null, styleRule, lang, 
 }
 
 const GEMINI_BASE_URL = String(process.env.GEMINI_BASE_URL || '').trim();
-const GENERATED_UPLOADS_DIR = process.env.VERCEL
-  ? path.join('/tmp', 'spici-uploads')
-  : path.join(__dirname, '..', '..', 'uploads');
+const GENERATED_UPLOADS_DIR = path.join(__dirname, '..', '..', 'uploads');
 
 async function generateGeminiImage({ apiKey, prompt = '', title = '' }) {
   const key = String(apiKey || '').trim();

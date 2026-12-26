@@ -15,8 +15,6 @@ process.env.DATABASE_PATH = tmpDbPath;
 process.env.SESSION_SECRET = 'spici-integration-test-secret-key-2026-abcdef';
 process.env.ADMIN_EMAILS = 'admin@spici-test.example';
 delete process.env.DATABASE_URL;
-delete process.env.VERCEL;
-delete process.env.RENDER;
 
 const security = require('../src/config/security');
 const connectors = require('../src/agent/connectors');

@@ -42,7 +42,7 @@ function loadAppUrl() {
   } catch {
     /* fallback below */
   }
-  return 'https://spicirnd.up.railway.app';
+  return 'https://spici-rnd-production.up.railway.app';
 }
 
 const APP_URL = loadAppUrl();
@@ -50,7 +50,7 @@ let APP_ORIGIN = '';
 try {
   APP_ORIGIN = new URL(APP_URL).origin;
 } catch {
-  APP_ORIGIN = 'https://spicirnd.up.railway.app';
+  APP_ORIGIN = 'https://spici-rnd-production.up.railway.app';
 }
 
 function getPrefsPath() {
