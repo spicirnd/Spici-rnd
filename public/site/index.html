@@ -1657,6 +1657,26 @@
       }).catch(() => {});
     }
     (function mountMergedDownloadBanner() {
+      function detectSpiciDownloadTarget() {
+        const uaDataPlatform = (navigator.userAgentData && navigator.userAgentData.platform) || "";
+        const ua = navigator.userAgent || "";
+        const legacyPlatform = navigator.platform || "";
+        const combined = `${uaDataPlatform} ${ua} ${legacyPlatform}`.toLowerCase();
+        if (combined.includes("android")) {
+          return { os: "android", label: "Download APK", subtitle: "Get the official Android app (.apk) from GitHub Releases.", href: "/downloads/android", filename: "SpiciRnD-mobile.apk" };
+        }
+        if (/iphone|ipad|ipod/i.test(ua)) {
+          return { os: "ios", label: "Install", subtitle: "Open full-screen Reels, Feed & Spici AI from your home screen.", href: "", filename: "" };
+        }
+        if (combined.includes("mac") || combined.includes("darwin")) {
+          return { os: "mac", label: "Download .dmg", subtitle: "Get the official Mac app (.dmg) from GitHub Releases.", href: "/downloads/mac", filename: "SpiciRnD-macOS.dmg" };
+        }
+        if (combined.includes("win")) {
+          return { os: "windows", label: "Download .msi", subtitle: "Get the official Windows app (.msi) from GitHub Releases.", href: "/downloads/windows", filename: "SpiciRnD-Setup.msi" };
+        }
+        return { os: "other", label: "Download", subtitle: "Get the latest Spici app from GitHub Releases.", href: "https://github.com/spicirnd/Spici-rnd/releases/latest", filename: "" };
+      }
+      const target = detectSpiciDownloadTarget();
       const banner = document.createElement("div");
       banner.id = "mergedAppDownloadBanner";
       banner.style.cssText = "display:none;position:fixed;bottom:18px;right:18px;left:18px;max-width:380px;margin-left:auto;z-index:60;background:#0f172a;color:#fff;border:1px solid rgba(56,189,248,.4);border-radius:18px;padding:12px 14px;box-shadow:0 14px 36px rgba(15,23,42,.28);align-items:center;gap:12px;";
@@ -1664,26 +1684,27 @@
         <img src="/spici-icon-192.png" alt="Spici App" style="width:44px;height:44px;border-radius:12px;flex-shrink:0;" />
         <div style="min-width:0;flex:1;">
           <div style="font-size:12.5px;font-weight:800;">Download Spici App</div>
-          <div style="font-size:11px;color:#cbd5e1;line-height:1.3;">Open full-screen Reels, Feed &amp; Spici AI from your home screen.</div>
+          <div style="font-size:11px;color:#cbd5e1;line-height:1.3;">${target.subtitle}</div>
         </div>
-        <button type="button" id="mergedDownloadNowBtn" style="background:linear-gradient(90deg,#F5B041,#22D3EE);color:#0f172a;border:none;border-radius:999px;padding:7px 13px;font-size:11.5px;font-weight:800;cursor:pointer;white-space:nowrap;">Download</button>
+        <button type="button" id="mergedDownloadNowBtn" style="background:linear-gradient(90deg,#F5B041,#22D3EE);color:#0f172a;border:none;border-radius:999px;padding:7px 13px;font-size:11.5px;font-weight:800;cursor:pointer;white-space:nowrap;">${target.label}</button>
         <button type="button" id="mergedDownloadCloseBtn" aria-label="Close" style="background:transparent;border:none;color:#94a3b8;font-size:16px;cursor:pointer;padding:2px 4px;">&times;</button>
       `;
       document.body.appendChild(banner);
-      document.getElementById("mergedDownloadNowBtn").addEventListener("click", async () => {
-        if (mergedDeferredPrompt) {
-          try {
-            mergedDeferredPrompt.prompt();
-            await mergedDeferredPrompt.userChoice;
-            mergedDeferredPrompt = null;
-            updateMergedDownloadBanner();
-            return;
-          } catch (_) {}
+      document.getElementById("mergedDownloadNowBtn").addEventListener("click", () => {
+        if (target.os === "ios") {
+          alert('In Safari, tap Share (↑) → "Add to Home Screen" to install the Spici App.');
+          return;
         }
-        const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || "");
-        alert(isIos
-          ? 'In Safari, tap Share (↑) → "Add to Home Screen" to install the Spici App.'
-          : 'In Chrome/Edge, tap the Install icon in the address bar or Menu (⋮) → "Install Spici".');
+        if (target.os === "other") {
+          window.open(target.href, "_blank", "noopener,noreferrer");
+          return;
+        }
+        const a = document.createElement("a");
+        a.href = target.href;
+        if (target.filename) a.download = target.filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
       });
       document.getElementById("mergedDownloadCloseBtn").addEventListener("click", () => {
         try { sessionStorage.setItem("spici_banner_dismissed", "1"); } catch (_) {}

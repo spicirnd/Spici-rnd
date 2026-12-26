@@ -7336,7 +7336,7 @@
         ` : '';
 
     const chatBodyHTML = isFresh ? `
-                <div class="agent-welcome mx-auto flex w-full max-w-[680px] min-h-0 flex-1 flex-col px-4 py-4 sm:py-8 overflow-y-auto">
+                <div class="agent-welcome mx-auto flex w-full min-h-0 flex-1 flex-col px-4 py-4 sm:py-8 overflow-y-auto">
                   <div class="my-auto flex w-full flex-col items-center">
                     ${state.botTempMode ? `
                       <div class="mb-4 flex w-full items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900 px-4 py-3 text-white shadow-sm">
@@ -7817,12 +7817,14 @@
     const existingVoiceHost = box.querySelector('#bot-voice-overlay-host');
     const existingSidebarHost = box.querySelector('#bot-sidebar-host');
     const existingHeaderHost = box.querySelector('#bot-header-host');
+    const wasFresh = Boolean(existingMainBody && existingMainBody.querySelector('.agent-welcome'));
     if (
       existingInput &&
       existingMainBody &&
       existingExtras &&
       existingSidebarHost &&
       existingHeaderHost &&
+      wasFresh === isFresh &&
       !state.botPanelOpen &&
       !(state.botProjectViewOpen && activeProj)
     ) {
