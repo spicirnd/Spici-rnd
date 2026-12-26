@@ -56,7 +56,7 @@ function joinSpeech(previous, chunk) {
 function quickVoiceRequest(task) {
   return (
     ["scroll", "new_tab", "browser_control"].includes(task?.kind) ||
-    (task?.kind === "local" && task.step?.action === "open" && task.step.text === "files") ||
+    (task?.kind === "local" && !!require("./desktop-voice").instantVoiceTask(task.step)) ||
     (task?.kind === "calculation" && !task.show) ||
     (task?.kind === "target" && task.gesture === "move")
   );
@@ -878,7 +878,8 @@ class Gemini {
     let failed = false;
     try {
       if (
-        (["target", "scroll", "browser_control", "recycle_image"].includes(turn.desktop.kind) ||
+        ((turn.desktop.kind === "local" && turn.desktop.step?.action === "press") ||
+          ["target", "scroll", "browser_control", "recycle_image"].includes(turn.desktop.kind) ||
           ["target", "scroll", "browser_control"].includes(
             turn.desktop.steps?.[0]?.kind,
           )) &&
@@ -1408,6 +1409,7 @@ class Gemini {
     this.handle = null;
   }
   fail(message) {
+    if (require("./speech").resumeAfterInterruption(this, message)) return;
     if (this.closed) return;
     if (this.voiceSession && this.streaming &&
         /Gemini Live (?:disconnected|connection (?:was reset|failed|timed out)|upload stalled|timed out)|Could not resolve the Gemini Live server/.test(message)) {

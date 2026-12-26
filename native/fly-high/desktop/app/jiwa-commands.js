@@ -8,6 +8,8 @@ const prefix = new RegExp(
 function translateCommand(s, platform = process.platform) {
   const command = s.trimStart().replace(prefix, "");
   if (/^type /i.test(command)) return command;
+  const dictation = /^(?:likho|लिखो|టైప్ చేయి|టైప్ చేయ్|రాయి) +(.+)$/iu.exec(command);
+  if (dictation) return "type " + dictation[1];
   const raw = command.trimEnd();
   const phrase = raw.replace(/[.!?।]+$/u, "").replace(/\s+/gu, " ");
   if (platform === "win32" &&
@@ -51,6 +53,19 @@ function translateCommand(s, platform = process.platform) {
     "paiki": "scroll up",
     "paiki scroll cheyi": "scroll up",
     "తదుపరి ట్యాబ్": "next tab",
+    "తర్వాతి ట్యాబ్": "next tab",
+    "తరువాతి ట్యాబ్": "next tab",
+    "నెక్స్ట్ ట్యాబ్": "next tab",
+    "ముందు ట్యాబ్": "previous tab",
+    "కొత్త ట్యాబ్ తెరువు": "new tab",
+    "కొత్త ట్యాబ్ తెరవండి": "new tab",
+    "జూమ్ ఇన్": "zoom in",
+    "జూమ్ అవుట్": "zoom out",
+    "వెనక్కి వెళ్ళు": "go back",
+    "ముందుకు వెళ్ళు": "go forward",
+    "రీలోడ్ చేయి": "reload",
+    "అన్‌డూ చేయి": "undo",
+    "ఈ పేజీలో వెతుకు": "find",
     "మునుపటి ట్యాబ్": "previous tab",
     "కొత్త ట్యాబ్": "new tab",
     "నంబర్లు చూపించు": "show numbers",
@@ -72,6 +87,7 @@ function translateCommand(s, platform = process.platform) {
   )
     return "press meta+d";
   return raw
+    .replace(/ (?:open|ఓపెన్) (?:చేయ్|చెయ్|చెయ్యి|చేయండి|చేయి|cheyandi|cheyyi|chey)$/iu, " open cheyi")
     .replace(
       /^(?:ab |phir |अब |फिर |ఇప్పుడు |తర్వాత )?(notepad|(?:google )?chrome|calculator|settings|paint|vscode|edge|downloads?|documents?|pictures?|videos?|desktop folder|file explorer|files|कैलकुलेटर|(?:गूगल )?क्रोम|फाइल एक्सप्लोरर|फ़ाइल एक्सप्लोरर|डाउनलोड्स?|डॉक्यूमेंट्स?|पिक्चर्स|वीडियोज़|నోట్\s*‌?\s*ప్యాడ్|కాలిక్యులేటర్|(?:గూగుల్ )?క్రోమ్|సెట్టింగ్స్|పెయింట్|ఎడ్జ్|డౌన్\s*‌?\s*లోడ్స్?|డాక్యుమెంట్స్?|పిక్చర్స్|వీడియోస్|వీడియోలు|ఫైల్\s*ఎక్స్\s*‌?\s*ప్లోరర్|ఫైల్స్|డెస్క్\s*‌?\s*టాప్ ఫోల్డర్) (?:ko |को |ను |ని )?(kholo|khol lo|khol do|open karo|open kar do|open chey+i?|open cheyandi|kavali(?: open chey+i?)?|खोलो|खोल लो|खोल दो|teruvu|తెరువు|తెరవండి|ఓపెన్ చేయి|ఓపెన్ చేయండి|కావాలి(?: ఓపెన్ చేయి)?)[.!?।]?$/i,
       "open $1",
@@ -176,7 +192,7 @@ const joiner =
   /,?\s+(?:aur phir|aur fir|and then|uske baad|iske baad|aur|and|phir|fir|then|और फिर|उसके बाद|और|फिर|మరియు|తర్వాత|ఆ తర్వాత)\s+/i;
 function splitCommand(s) {
   const command = s.trim().replace(prefix, "");
-  if (/^(?:type|likho|लिखो|type karo) /i.test(command)) return [command];
+  if (/^(?:type|likho|लिखो|type karo|టైప్ చేయి|టైప్ చేయ్|రాయి) /i.test(command)) return [command];
   // A spoken "khol ke" joins the launch to the work inside the app.
   // Keep the rest intact, including source code, punctuation and case.
   const linked =

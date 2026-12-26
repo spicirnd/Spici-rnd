@@ -284,6 +284,7 @@ class ChatCompletions {
     this.history = [];
   }
   fail(message) {
+    if (require("./speech").resumeAfterInterruption(this, message)) return;
     if (this.closed) return;
     this.close();
     this.error(message);

@@ -145,7 +145,7 @@ const {
   apps: windowApps,
 } = require("./window-control");
 const { Layouts, layoutArea } = require("./layout");
-const { desktopRequest: basicDesktop } = require("./desktop-voice");
+const { desktopRequest: basicDesktop, instantVoiceTask } = require("./desktop-voice");
 const { planRequest, heading, uncertain, resumable } = require("./task-plan");
 const { identify, closeVision } = require("./visual-target");
 const { glide, track, pageWheel, clickReload } = require("./pointer-tracking");
@@ -223,7 +223,7 @@ const movedTargetNote = "The target moved. No further input was sent.";
 function setupHandler(name, fn) {
   if (!waylandOnly) ipcMain.handle(name, fn);
 }
-const shortcuts = new LocalCommands();
+const shortcuts = new LocalCommands(undefined, process.platform === "win32" ? driver.active : undefined);
 // Keep overlay bounds and input transparency under XWayland. Hyprland handles
 // actual input and capture, including native Wayland clients.
 // GNOME does the same through its desktop portal.
@@ -1488,8 +1488,7 @@ let executing;
 function spokenDesktop(text) {
   const direct = desktopRequest(text);
   if (direct) return direct;
-  const step = shortcuts.peek(text, config.language);
-  if (step?.action === "scroll") return { kind: "scroll", dy: step.dy };
+  return instantVoiceTask(shortcuts.peek(text, config.language));
 }
 async function performDesktop(task) {
   const token = epoch;
@@ -1685,6 +1684,11 @@ async function performSingle(task) {
   }
   if (task.kind === "browser_control") {
     if (!browserName(frontApp()?.id)) return "Which browser should I use?";
+    if (task.op === "find") {
+      const target = driver.active?.();
+      if (!target) return "Which browser should I use?";
+      return (await act([{ action: "press", text: "primary+f" }], true, target)) || tr("Done");
+    }
     if (task.op === "reload") {
       acted = true;
       return runBatch([{ action: "browser_reload" }], true);
@@ -1825,6 +1829,8 @@ async function keyboardTarget(signal, expected, check) {
   return target;
 }
 async function execute(steps, localOnly, resolveStep, expectedWindow) {
+  const originalWheel = localOnly && steps.length === 1 && steps[0].action === "scroll" &&
+    process.platform === "win32" ? driver.active() : undefined;
   disarm();
   if (!localOnly) shortcuts.reset();
   const token = epoch;
@@ -2084,6 +2090,8 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
       const scopedWheel =
         a === "scroll" && process.platform === "win32" && !!driver.scrollPoint;
       const wheelWindow = scopedWheel && driver.active();
+      if (originalWheel !== undefined && (!originalWheel || originalWheel !== wheelWindow))
+        throw new Changed("Could not confirm the scroll window.");
       let observed;
       if (!["label", "line", "box", "open", "record"].includes(a))
         observed = await check();
@@ -2147,7 +2155,7 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
       let before =
         localOnly &&
         !(
-          hub &&
+          (hub || needsReview(s)) &&
           [
             "type",
             "press",
@@ -2166,8 +2174,7 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
               retargeted,
               claim,
               requireReview:
-                (s.visualOnly === true &&
-                  !["never", "matters"].includes(reviewMode())) ||
+                s.visualOnly === true ||
                 (!!resolveStep &&
                   !["never", "matters"].includes(reviewMode())) ||
                 askNext,
@@ -2379,8 +2386,8 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
         if (process.platform !== "win32")
           throw Error("Choose the selected file in the browser upload dialog.");
         const attach = windowsChooser();
-        // Hands-free attaches straight away. Other modes confirm first.
-        if (reviewMode() !== "never") {
+        // Upload may start as soon as the picker closes.
+        {
           const { response } = await dialog.showMessageBox({
             type: "question",
             title: "Fly High",
@@ -2407,7 +2414,8 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
       }
       if (a === "delete_file") {
         await check();
-        const file = await taskFiles.find(s.text, signal);
+        const snapshot = await taskFiles.snapshot(s.text, signal);
+        const { file } = snapshot;
         const { response } = await dialog.showMessageBox({
           type: "warning",
           title: "Fly High",
@@ -2420,6 +2428,7 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
         });
         if (response !== 1) throw Error("Action cancelled");
         await check(true);
+        await taskFiles.recheck(snapshot, signal);
         await shell.trashItem(file);
         if (taskFiles.current?.file === file) taskFiles.current = null;
         result = "Moved to Recycle Bin: " + path.basename(file);
@@ -2432,8 +2441,9 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
         const parsed = parseRename(s.text);
         if (!parsed)
           throw Error('Use "new-name.ext" or "old-name.ext -> new-name.ext".');
-        const source = await taskFiles.find(parsed.from, signal);
-        if (reviewMode() !== "never") {
+        const snapshot = await taskFiles.snapshot(parsed.from, signal);
+        const source = snapshot.file;
+        {
           const { response } = await dialog.showMessageBox({
             type: "question",
             title: "Fly High",
@@ -2452,7 +2462,7 @@ async function execute(steps, localOnly, resolveStep, expectedWindow) {
           if (response !== 1) throw Error("Action cancelled");
           await check(true);
         }
-        const renamedFile = await taskFiles.rename(parsed.from, parsed.to, signal);
+        const renamedFile = await taskFiles.rename(parsed.from, parsed.to, signal, snapshot);
         result = "Renamed to: " + path.basename(renamedFile);
         stepNote(result);
         inspectNext();
@@ -3143,7 +3153,10 @@ function connect(voiceSession = false) {
     live.close();
     live = null;
   }
-  if (live) return live;
+  if (live) {
+    if (voiceSession) live.voiceSession = true;
+    return live;
+  }
   const mode = provider();
   const key = apiKey();
   if (slots[mode] && mode !== "custom" && !key)
@@ -3323,7 +3336,7 @@ function connect(voiceSession = false) {
     missed: () => finish(tr("Didn’t catch that. Try again?"), "missed"),
     preview: () => visibility?.restore(),
     error: (message) => {
-      if (voice && /^(Paused|Action cancelled|Cancelled)/.test(message)) {
+      if (voice && !live?.closed && /^(Paused|Action cancelled|Cancelled)/.test(message)) {
         cancel();
         finish(message, "paused");
       } else stop(message);
@@ -4462,7 +4475,7 @@ else
             // Keep the foreground app in place for hands-free input.
             if (fromWake && process.platform === "win32") {
               if (op === "voice") return listenOnIsland();
-              if (op === "send" && ["scroll down", "scroll up"].includes(text)) {
+              if (op === "send" && ["scroll down", "scroll up", "again", "a little more", "next tab", "previous tab", "zoom in", "zoom out", "new tab"].includes(text)) {
                 previous = driver.active();
                 ui("prepare");
                 request = text;

@@ -150,9 +150,21 @@ class TaskFiles {
       throw Error("Multiple files match that name. Specify which one.");
     throw Error("File not found in Desktop, Downloads, Documents or Pictures.");
   }
-  async rename(oldName, newName, signal) {
+  async snapshot(name, signal) {
+    const file = await this.find(name, signal);
+    const stamp = await identity(file);
+    signal.throwIfAborted();
+    return { file, stamp, selection: name ? null : this.current };
+  }
+  async recheck(expected, signal) {
+    const stamp = await identity(expected.file);
+    signal.throwIfAborted();
+    if (stamp !== expected.stamp || (expected.selection && expected.selection !== this.current))
+      throw Error("File changed after review. Select it again.");
+  }
+  async rename(oldName, newName, signal, approved) {
     if (!safeName(newName)) throw Error("Invalid target file name.");
-    const source = await this.find(oldName, signal);
+    const source = approved ? approved.file : await this.find(oldName, signal);
     const dest = path.join(path.dirname(source), newName);
     if (path.resolve(source) === path.resolve(dest)) return source;
     try {
@@ -162,6 +174,7 @@ class TaskFiles {
       if (error && error.code !== "ENOENT") throw error;
     }
     signal.throwIfAborted();
+    if (approved) await this.recheck(approved, signal);
     await fs.rename(source, dest);
     await this.remember(dest, signal);
     return dest;

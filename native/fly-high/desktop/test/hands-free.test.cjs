@@ -6,6 +6,151 @@ const { needsReview } = require("../app/controls/guard");
 const { explicitAnswer, Answer, windowsAnswer } = require("../app/controls/answer");
 const { recycleImage } = require("../app/explorer-image");
 const { Gemini } = require("../app/gemini");
+const { LocalCommands, local, validate } = require("../app/commands");
+const { instantVoiceTask } = require("../app/desktop-voice");
+const { ControlChoice } = require("../app/control-choice");
+const { Guard } = require("../app/controls/guard");
+const { TaskFiles } = require("../app/task-files");
+
+test("English and Telugu utterances resolve to the same desktop operation", () => {
+  const parse = text => require("../app/task-plan").planRequest(text, "win32") ||
+    desktopRequest(text, "win32") || local(text, "te", "win32");
+  for (const [english, telugu] of [
+    ["open chrome", "క్రోమ్ ఓపెన్ చేయ్"],
+    ["open notepad", "నోట్‌ప్యాడ్ ఓపెన్ చేయ్"],
+    ["new tab", "కొత్త ట్యాబ్ తెరువు"],
+    ["next tab", "తర్వాతి ట్యాబ్"],
+    ["previous tab", "ముందు ట్యాబ్"],
+    ["zoom in", "జూమ్ ఇన్"],
+    ["find", "ఈ పేజీలో వెతుకు"],
+    ["open youtube in a new tab", "కొత్త ట్యాబ్‌లో యూట్యూబ్ తెరువు"],
+    ["scroll down a page", "ఒక పేజీ కిందకి స్క్రోల్ చేయి"],
+    ["scroll up half a page", "సగం పేజీ పైకి స్క్రోల్ చేయి"],
+  ]) {
+    assert.ok(parse(english), english);
+    assert.deepEqual(parse(telugu), parse(english), telugu);
+  }
+  assert.deepEqual(parse("టైప్ చేయి File Explorer open chey"), { action: "type", text: "File Explorer open chey" });
+  assert.deepEqual(parse("undo"), { kind: "local", step: { action: "press", text: "primary+z" } });
+  assert.equal(parse("Notepad kholo aur Chrome kholo").steps.length, 2);
+  assert.equal(parse("Aadha page neeche scroll karo").pages, 0.5);
+  assert.equal(parse("Naye tab mein YouTube kholo").destination.site, "youtube");
+});
+
+test("only repeat a successful scroll in the same window for 15 seconds", () => {
+  let window = 1, now = 0;
+  const commands = new LocalCommands(() => now, () => window);
+  const scroll = { action: "scroll", dy: -600 };
+  commands.completed(scroll);
+  assert.deepEqual(commands.peek("again"), scroll);
+  assert.equal(commands.peek("ఇంకొంచెం").dy, -300);
+  assert.equal(commands.peek("a little more").dy, -300);
+  assert.deepEqual(commands.peek("another page"), scroll);
+  assert.equal(commands.peek("scroll down 2").dy, 400);
+  window++;
+  assert.equal(commands.peek("again"), undefined);
+  commands.completed(scroll);
+  now = 15000;
+  assert.equal(commands.peek("మళ్లీ"), undefined);
+  assert.equal(commands.peek("one more page").pages, 1);
+  commands.completed(scroll);
+  commands.completed({ action: "click" });
+  assert.equal(commands.peek("again"), undefined);
+});
+
+test("spoken choices require an existing native binding", () => {
+  const choice = new ControlChoice();
+  const task = desktopRequest("Review బటన్ మీద మౌస్ పెట్టు", "win32");
+  assert.equal(task.gesture, "move");
+  assert.equal(choice.match("కుడి వైపుది"), undefined);
+  choice.offer(task, [{ id: "1", window: 4 }, { id: "2", window: 4 }]);
+  assert.equal(choice.match("Right wala").position, "right");
+  assert.equal(choice.match("కుడి వైపుది").position, "right");
+  choice.remember({ window: 4, control: { id: "2", name: "Review", role: "button" } }, { x: 3, y: 5 });
+  const click = choice.match("దానిపై క్లిక్ చేయి");
+  assert.equal(click.anchor.id, "2");
+  assert.ok(choice.accept(click));
+  assert.equal(choice.accept(click), false);
+});
+
+test("hands-free guard prompts once for sensitive actions and rejects a switched window", async () => {
+  let window = 1, switchWindow = false;
+  const prompts = [];
+  const guard = new Guard({
+    access: { close() {} }, activeWindow: () => window, front: () => ({ id: "explorer.exe" }),
+    reviewMode: () => "never", delay: async () => {}, read: async () => "same", patchMatches: () => true,
+    approve: async proposal => {
+      prompts.push(proposal.kind);
+      if (switchWindow) window++;
+      return true;
+    },
+  });
+  const check = async () => {};
+  for (const step of [{ action: "open", text: "files" }, { action: "scroll", dy: 600 }, { action: "press", text: "ctrl+tab" }])
+    await guard.before(step, check);
+  assert.deepEqual(prompts, []);
+  for (const target of ["Send", "పంపు", "Upload", "Delete", "Pay", "Allow"]) {
+    guard.reset();
+    await guard.before({ action: "click", target, x: 1, y: 2 }, check);
+  }
+  assert.deepEqual(prompts, ["send", "send", "send", "delete", "pay", "agree"]);
+  switchWindow = true;
+  guard.reset();
+  await assert.rejects(guard.before({ action: "press", text: "delete" }, check), e => e.changed && e.reviewed);
+  assert.equal(prompts.length, 7);
+});
+
+test("reviewed file cannot be substituted by name or by a changed selection", async t => {
+  let inode = 1;
+  t.mock.method(require("node:fs/promises"), "lstat", async () => ({
+    ino: inode, dev: 5, size: 5, mtimeMs: 3, ctimeMs: 4, isFile: () => true, isSymbolicLink: () => false,
+  }));
+  const files = new TaskFiles(() => "");
+  const { signal } = new AbortController();
+  await files.remember("one.jpg", signal);
+  const bound = await files.snapshot("", signal);
+  await files.recheck(bound, signal);
+  inode++;
+  await assert.rejects(files.recheck(bound, signal), /changed/);
+  inode--;
+  await files.remember("two.jpg", signal);
+  await assert.rejects(files.recheck(bound, signal), /changed/);
+});
+
+test("Gemini dispatches completed routine transcripts once and drops interrupted speech", async () => {
+  const actions = [];
+  const client = Object.assign(session(), {
+    direct: true, arm() {}, activeTarget: () => 5,
+    desktopRequest: text => desktopRequest(text, "win32") || instantVoiceTask(local(text, "te", "win32")),
+    performDesktop: async task => { actions.push(task.step ? validate([task.step])[0] : task); return "Done"; },
+  });
+  try {
+    await client.receive({ started: true, transcript: "open Chrome" });
+    assert.equal(actions.length, 0);
+    await client.receive({ interrupted: true });
+    for (const transcript of ["ఫైల్ ఎక్స్‌ప్లోరర్ ఓపెన్ చేయి", "తర్వాతి ట్యాబ్", "scroll down"]) {
+      await client.receive({ started: true, transcript, ended: true });
+      await client.receive({ ended: true });
+    }
+    assert.deepEqual(actions, [{ action: "open", text: "files" }, { action: "press", text: "ctrl+tab" }, { kind: "scroll", dy: 600 }]);
+  } finally { client.close(); }
+});
+
+test("a declined step discards the turn and keeps active voice clients listening until close", () => {
+  for (const Client of [require("../app/chat-completions"), require("../app/local-vision")]) {
+    const client = new Client("", { voiceSession: true, cancel() {}, done() {}, error: assert.fail });
+    const pending = new AbortController();
+    client[Client.name === "LocalVision" ? "round" : "turn"] = pending;
+    let received = 0;
+    client.speech.push = () => received++;
+    client.fail("Action cancelled");
+    assert.equal(pending.signal.aborted, true);
+    client.audio(Buffer.alloc(640));
+    client.close();
+    client.audio(Buffer.alloc(640));
+    assert.equal(received, 1);
+  }
+});
 
 test("wake prefix is required when armed, including Telugu", () => {
   const listener = new Listener();

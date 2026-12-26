@@ -132,6 +132,7 @@ class Live {
     return this.tr?.(message) ?? message;
   }
   fail(message) {
+    if (require("./speech").resumeAfterInterruption(this, message)) return;
     if (!this.closed) {
       this.close();
       this.error(message);

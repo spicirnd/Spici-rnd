@@ -406,8 +406,9 @@ function launchRequest(input, language, platform = process.platform) {
 // Resolve a short follow-up only after a successful local scroll. Never infer
 // clicks, target coordinates, or a direction from a model's previous actions.
 class LocalCommands {
-  constructor(now = () => performance.now()) {
+  constructor(now = () => performance.now(), activeWindow) {
     this.now = now;
+    this.activeWindow = activeWindow;
   }
   reset() {
     this.previous = null;
@@ -434,21 +435,24 @@ class LocalCommands {
     );
   }
   peek(input, language = "auto") {
+    if (this.previous && this.activeWindow &&
+        (!this.previous.window || this.previous.window !== this.activeWindow())) this.reset();
     const previous = this.previous;
-    // Reuse only a recent, successful scroll, and only if the speaker
-    // explicitly asks for another scroll. Never replay "again" on its own.
+    const morePage = /^(?:another page|one more page|ఇంకో పేజీ)$/u.test(spoken(input));
+    // Only repeat a scroll, in the same window, never another action.
     if (
       previous &&
       this.now() - previous.at < 15000 &&
-      /^(?:scroll (?:again|once more|one more time)|(?:ek baar aur|phir se|fir se|एक बार और|फिर से) (?:scroll|स्क्रॉल)(?: karo| kar do| करो| कर दो)?)$/u.test(
+      (morePage || /^(?:again|మళ్ళీ|మళ్లీ|ఇంకోసారి|మళ్ళీ స్క్రోల్ చేయి|scroll (?:again|once more|one more time)|(?:ek baar aur|phir se|fir se|एक बार और|फिर से) (?:scroll|स्क्रॉल)(?: karo| kar do| करो| कर दो)?)$/u.test(
         spoken(input).replace(/।$/u, ""),
-      )
+      ))
     )
       return { action: "scroll", dy: previous.dy };
+    if (morePage) return { action: "scroll", pages: 1, dy: 600 };
     if (
       previous &&
       this.now() - previous.at < 15000 &&
-      (/^(?:a little more|a bit more|scroll a little more|thoda aur|thoda sa aur|aur thoda|थोड़ा और|थोड़ा और)$/u.test(
+      (/^(?:a little more|a bit more|scroll a little more|ఇంకొంచెం|ఇంకా కొంచెం|thoda aur|thoda sa aur|aur thoda|थोड़ा और|थोड़ा और)$/u.test(
         spoken(input),
       ) ||
         (chineseCommands(language) &&
@@ -456,10 +460,11 @@ class LocalCommands {
             input.trim(),
           )))
     )
-      return { action: "scroll", dy: previous.direction * 200 };
+      return { action: "scroll", dy: previous.direction * Math.max(1, Math.round(Math.abs(previous.dy) / 2)) };
     return local(input, language);
   }
   completed(step) {
+    this.reset();
     if (
       step.action === "scroll" &&
       Number.isInteger(step.dy) &&
@@ -468,6 +473,7 @@ class LocalCommands {
     )
       this.previous = {
         at: this.now(),
+        window: this.activeWindow?.(),
         direction: Math.sign(step.dy),
         dy: step.dy,
       };

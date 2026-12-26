@@ -73,6 +73,7 @@ const latin = {
     "mita(?:o|yen|en)",
   ],
   send: [
+    "upload",
     "send",
     "post",
     "publish",
@@ -135,6 +136,7 @@ const patterns = Object.entries(latin).map(([kind, words]) => [
 const harmless =
   /^(?:orders|order (?:by|history)|posts$|bookings$|payments?$|shared|move (?:up|down))/i;
 function named(name) {
+  if (/అప్\s*లోడ్|అప్లోడ్/u.test(name || "")) return "send";
   if (!name || harmless.test(name)) return null;
   for (const [kind, pattern] of patterns)
     if (pattern.test(name) || unspaced[kind]?.test(name)) return kind;
@@ -193,7 +195,7 @@ function cost(step, { item, app, platform = process.platform } = {}) {
   const found = [];
   const { action } = step;
   if (action === "record") found.push("record");
-  if (action === "close_tab") found.push("unknown");
+  if (action === "close_tab" || action === "close_window") found.push("unknown");
   if (declared.includes(step.effect)) found.push(step.effect);
   if (action === "click" || action === "double_click") {
     const targetKind = named(step.target);

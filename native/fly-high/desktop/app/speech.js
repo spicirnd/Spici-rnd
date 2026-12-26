@@ -257,4 +257,15 @@ class Speech {
     }
   }
 }
-module.exports = { Speech, wave, isLoud, noTranscript, suspicious };
+// A cancelled step ends its turn, never the microphone session. The provider
+// owns the pending request and must discard it before accepting new audio.
+function resumeAfterInterruption(client, message) {
+  if (!client.voiceSession || client.closed ||
+      !/^(?:Paused(?: ·| after|$)|Action cancelled|Cancelled|Save cancelled|File selection cancelled)/.test(message))
+    return false;
+  client.interrupt();
+  client.shortcuts?.reset();
+  client.done(message, "note");
+  return true;
+}
+module.exports = { Speech, wave, isLoud, noTranscript, suspicious, resumeAfterInterruption };

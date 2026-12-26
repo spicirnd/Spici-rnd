@@ -2,6 +2,10 @@
 // partial transcript cannot consume a choice. The resolver must confirm all
 // original native identities before it may use the requested position.
 const direction = {
+  "ఎడమ": "left",
+  "కుడి": "right",
+  "పైన": "top",
+  "కింద": "bottom",
   left: "left",
   baaya: "left",
   baya: "left",
@@ -85,6 +89,8 @@ class ControlChoice {
       .replace(/[.!?।]+$/u, "")
       .trim();
     if (this.task.anchor) {
+      if (/^(?:ఇప్పుడు )?(?:దానిపై|దాని మీద|దాన్ని|దీన్ని|దీనిపై) క్లిక్ (?:చేయి|చెయ్యి|చేయండి|చేయ్)$/u.test(phrase))
+        return { ...this.task };
       if (
         /^(?:(?:now )?click (?:on )?(?:it|that|this)(?: please)?|(?:ab |अब )?(?:ispe|uspe|is par|us par|is pe|us pe|इसपे|उसपे|इस पर|उस पर|इस पे|उस पे) (?:click|क्लिक)(?: ka?ro| ka?r ?(?:do|de)| करो| कर दो| कर दे)?)$/u.test(
           phrase,
@@ -94,6 +100,7 @@ class ControlChoice {
       return;
     }
     const answer = phrase
+      .replace(/ (?:వైపు|వైపుది|వైపు ఉన్నది|వైపు ఉన్నది ఎంచుకో)$/u, "")
       .replace(/^(?:the |us |woh |वो |जो )/u, "")
       .replace(/ (?:one|wala|wale|wali|वाला|वाली|वाले|side)(?: please)?$/u, "");
     if (Object.hasOwn(direction, answer))

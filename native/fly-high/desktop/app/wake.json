@@ -46,6 +46,7 @@
   ],
   "scroll up": [
    "scroll up",
+   "paiki scroll cheyi",
    "upar karo",
    "paiki"
   ],
@@ -53,6 +54,13 @@
    "show numbers",
    "numbers dikhao"
   ],
+  "next tab": ["next tab", "agla tab"],
+  "previous tab": ["previous tab", "pichla tab"],
+  "new tab": ["new tab", "naya tab"],
+  "zoom in": ["zoom in"],
+  "zoom out": ["zoom out"],
+  "again": ["again", "scroll again"],
+  "a little more": ["a little more"],
   "help": [
    "what can you do",
    "help",

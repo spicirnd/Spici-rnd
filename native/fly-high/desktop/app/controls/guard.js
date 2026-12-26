@@ -33,6 +33,7 @@ function centerButton(step, item) {
   );
 }
 function needsReview(step) {
+  if (step.effect && step.effect !== "none" && ["type", "press"].includes(step.action)) return true;
   // A control's name comes from the active app and cannot establish intent.
   if (step.action.includes("click")) return true;
   if (step.action === "press")
@@ -126,15 +127,14 @@ class Guard {
   }
   asks(step, item, kind) {
     const mode = this.reviewMode();
-    // Hands-free: the person already allowed everything they ask for,
-    // sends included. Nothing waits for a click on Allow.
+    // A routine-action preference cannot authorize a sensitive effect.
+    if (kind || step.effect === "send") return true;
     if (mode === "never") return false;
-    if (kind === "send" || step.effect === "send") return true;
     // A numbered selection is chosen locally from a badge, so it always gets
     // the preview and one-time approval promised in SECURITY.md.
     if (item?.number != null) return true;
     // Ask when a mistake would pay, send, delete, move or record something.
-    if (mode === "matters") return !!kind;
+    if (mode === "matters") return false;
     if (mode === "clicks")
       return step.action.includes("click") || step.action === "close_tab";
     return true;
@@ -432,6 +432,8 @@ class Guard {
     const kind = review ? cost(step, { item, app }) : null;
     let reviewed = false;
     if (review && (requireReview || this.asks(step, item, kind))) {
+      const window = this.activeWindow();
+      if (observation?.window && window !== observation.window) stale();
       reviewed = true;
       const typed = this.typed;
       const words = await this.written(app, item);
@@ -451,6 +453,7 @@ class Guard {
       await this.delay(85);
       signal.throwIfAborted();
       await check(true);
+      if (window && this.activeWindow() !== window) stale(true);
       // The question was about this app. Never answer it in another one.
       if (app && this.front()?.id !== app.id) stale(true);
       // It also quoted words from one window, so the key must go to that one.

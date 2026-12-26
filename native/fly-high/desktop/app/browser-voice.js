@@ -2,9 +2,9 @@
 // searches out of the fast path. Directions and units may be code-switched.
 const pageSizes = new Map(
   [
-    [0.5, "half aadha adha aadhi adhi आधा आधी"],
-    [1, "a one 1 ek १ एक"],
-    [2, "two 2 do २ दो"],
+    [0.5, "half aadha adha aadhi adhi आधा आधी సగం అర"],
+    [1, "a one 1 ek १ एक ఒక"],
+    [2, "two 2 do २ दो రెండు"],
     [3, "three 3 teen ३ तीन"],
     [4, "four 4 char chaar ४ चार"],
     [5, "five 5 paanch panch ५ पांच पाँच"],
@@ -25,7 +25,7 @@ function pageScroll(phrase) {
   const sign = words.splice(dir, 1)[0] === "up" ? -1 : 1;
   if (
     !pageSizes.has(words[0]) ||
-    !/^(?:pages?|screens?|पेज|स्क्रीन)$/u.test(words[1])
+    !/^(?:pages?|screens?|पेज|स्क्रीन|పేజీ|పేజీలు|పేజి|స్క్రీన్)$/u.test(words[1])
   )
     return;
   const pages = sign * pageSizes.get(words[0]);
@@ -35,6 +35,11 @@ function wheelCommand(text) {
   if (typeof text !== "string" || text.length > 200) return;
   const phrase = text
     .replace(/[।.!?]+$/u, "")
+    .replace(/ (?:చేయి|చేయండి|చెయ్యి|చేయ్|చెయ్|chey|cheyi|cheyyi|cheyandi)$/u, "")
+    .replace(/స్క్రోల్/gu, "scroll")
+    .replace(/(^| )(?:కిందకి|కిందికి|క్రిందికి|డౌన్|kindaki|kindiki)(?= |$)/gu, "$1down")
+    .replace(/(^| )(?:పైకి|అప్|paiki)(?= |$)/gu, "$1up")
+    .replace(/^(?:scroll )?half (?:a )?page$/, "half page down")
     .replace(/^(?:(?:please|zara|bhai|ab|ज़रा|जरा|भाई|अब)[, ]+)+/u, "")
     .replace(
       / (?:please|ka?ro|ka?r ?(?:do|de|lo|dena|dijiye)|करो|कर ?(?:दो|दे|लो|दीजिए)|करना)$/u,
@@ -55,6 +60,9 @@ function wheelCommand(text) {
     )
     .replace(/(?:^| )(?:zyada|jyada|a lot|ज्यादा|ज़्यादा)(?= |$)/u, " large")
     .trim();
+  // Small spoken counts are wheel notches. Preserve explicit pixel amounts.
+  const notches = /^scroll (up|down) ([1-9]|10)(?: notches?)?$/.exec(phrase);
+  if (notches) return { action: "scroll", dy: (notches[1] === "up" ? -200 : 200) * Number(notches[2]) };
   const page = pageScroll(phrase);
   if (page) return page;
   const subject =

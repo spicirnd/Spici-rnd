@@ -359,6 +359,19 @@ function desktopRequest(input, platform = process.platform) {
     if (translated === "open files")
       return { kind: "local", step: { action: "open", text: "files" } };
     if (translated === "scroll down") return { kind: "scroll", dy: 600 };
+    if (translated === "scroll up") return { kind: "scroll", dy: -600 };
+    if (/^(?:find|open the find bar)$/.test(translated))
+      return { kind: "browser_control", op: "find" };
+    if (translated === "undo")
+      return { kind: "local", step: { action: "press", text: "primary+z" } };
+    if (["reload", "new tab"].includes(translated)) return quickDesktop(translated, platform);
+    const site = /^(?:open (youtube|google) in (?:a )?new tab|కొత్త ట్యాబ్[\u200c ]?లో (యూట్యూబ్|గూగుల్|youtube|google) (?:తెరువు|తెరవండి|ఓపెన్ చేయి|ఓపెన్ చేయ్))$/u.exec(text);
+    if (site) return { kind: "new_tab", browser: undefined, destination: {
+      site: /^(?:youtube|యూట్యూబ్)$/u.test(site[1] || site[2]) ? "youtube" : "google",
+    } };
+    const button = /^([\p{L}\p{M}\d _-]{1,55}) బటన్(?:పై| మీద| పై) (క్లిక్ చేయి|క్లిక్ చేయ్|మౌస్ పెట్టు|మౌస్ ఉంచు)$/u.exec(text);
+    if (button && !declinedAction(text) && !/^(?:type|write|dictate|search|టైప్|రాయి) /u.test(text))
+      return { kind: "target", role: "button", label: button[1], gesture: button[2].startsWith("క్లిక్") ? "click" : "move" };
   }
   if (
     declinedAction(text) ||
@@ -382,4 +395,11 @@ function desktopRequest(input, platform = process.platform) {
     };
   return namedPointer(text, platform);
 }
-module.exports = { layoutRequest, desktopRequest, targetName, clean, join };
+function instantVoiceTask(step) {
+  if (step?.action === "scroll" && step.pages) return { kind: "scroll", dy: step.dy, pages: step.pages };
+  if (step?.action === "scroll") return { kind: "scroll", dy: step.dy };
+  if (step?.action === "open" ||
+      (step?.action === "press" && /^(?:ctrl\+(?:shift\+)?tab|primary\+[=\-]|pageup|pagedown)$/.test(step.text)))
+    return { kind: "local", step };
+}
+module.exports = { layoutRequest, desktopRequest, targetName, clean, join, instantVoiceTask };
