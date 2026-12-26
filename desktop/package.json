@@ -7,7 +7,7 @@
   "scripts": {
     "start": "electron .",
     "build:mac": "electron-builder --mac dmg --universal --publish never --config electron-builder.yml --config.directories.output=../dist-installers/macos",
-    "build:win": "electron-builder --win msi --x64 --publish never --config electron-builder.yml --config.directories.output=../dist-installers/windows",
+    "build:win": "electron-builder --win nsis --x64 --publish never --config electron-builder.yml --config.directories.output=../dist-installers/windows",
     "build:all": "npm run build:mac && npm run build:win"
   },
   "dependencies": {

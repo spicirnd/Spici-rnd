@@ -59,13 +59,15 @@ dmg:
 win:
   icon: ../public/spici-icon-512.png
   target:
-    - target: msi
+    - target: nsis
       arch:
         - x64
-msi:
-  oneClick: false
+nsis:
+  oneClick: true
   perMachine: false
+  allowToChangeInstallationDirectory: false
+  deleteAppDataOnUninstall: false
   createDesktopShortcut: true
   createStartMenuShortcut: true
   runAfterFinish: true
-  artifactName: SpiciRnD-Setup.msi
+  artifactName: SpiciRnD-Setup.exe

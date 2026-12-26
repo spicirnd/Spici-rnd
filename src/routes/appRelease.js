@@ -20,9 +20,9 @@ const INSTALLERS = {
     envUrlKey: 'SPICI_MAC_DOWNLOAD_URL'
   },
   windows: {
-    filename: 'SpiciRnD-Setup.msi',
-    contentType: 'application/x-msi',
-    localPath: path.join(ROOT_DIR, 'dist-installers', 'windows', 'SpiciRnD-Setup.msi'),
+    filename: 'SpiciRnD-Setup.exe',
+    contentType: 'application/vnd.microsoft.portable-executable',
+    localPath: path.join(ROOT_DIR, 'dist-installers', 'windows', 'SpiciRnD-Setup.exe'),
     envUrlKey: 'SPICI_WIN_DOWNLOAD_URL'
   },
   android: {

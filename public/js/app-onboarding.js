@@ -16,8 +16,8 @@
     {
       id: 'windows',
       label: 'Windows',
-      ext: '.msi',
-      filename: 'SpiciRnD-Setup.msi',
+      ext: '.exe',
+      filename: 'SpiciRnD-Setup.exe',
       href: '/downloads/windows',
       subtitle: 'Windows 10/11 (x64)'
     },

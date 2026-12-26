@@ -10910,9 +10910,11 @@
             window.spiciDesktop.installUpdate();
             return;
           }
-          if (r && r.autoUpdater === false) {
+          if (r && (r.autoUpdater === false || r.url)) {
             window._spiciInstallOnReady = false;
             const fallbackUrl = /Macintosh|Mac OS X/i.test(navigator.userAgent || '') ? '/downloads/mac' : '/downloads/windows';
+            const rawErr = String(r.autoUpdaterError || '');
+            const missingConfig = /app-update\.yml|ENOENT/i.test(rawErr) || Boolean(r.url);
             window._spiciPsUpdate = {
               checking: false,
               available: true,
@@ -10921,7 +10923,9 @@
               error: true,
               latestVersion: r.latestVersion || upd.latestVersion,
               downloadUrl: fallbackUrl,
-              message: r.autoUpdaterError || 'Background updater unavailable on this build. Tap Update to install the latest build.'
+              message: missingConfig
+                ? 'This older build needs a one-time update to enable automatic updates. Tap Update to install.'
+                : (rawErr || 'Background updater unavailable on this build. Tap Update to install the latest build.')
             };
             refreshPsModal();
           }
@@ -10989,7 +10993,7 @@
           if (!r || !r.checked) {
             window._spiciPsUpdate = { checking: false, available: false, error: true, message: r?.error || 'Could not check updates.' };
           } else if (r.updateAvailable) {
-            const autoOk = r.autoUpdater !== false;
+            const autoOk = r.autoUpdater !== false && !r.url;
             window._spiciPsUpdate = {
               checking: false,
               available: true,
@@ -11000,7 +11004,7 @@
               downloadUrl: autoOk ? '' : (isMac ? '/downloads/mac' : '/downloads/windows'),
               message: autoOk
                 ? `Update v${r.latestVersion} available (current v${r.currentVersion}). Tap Update to install automatically.`
-                : `Update v${r.latestVersion} available (current v${r.currentVersion}).`
+                : 'This older build needs a one-time update to enable automatic updates. Tap Update to install.'
             };
           } else {
             window._spiciPsUpdate = { checking: false, available: false, error: false, message: `Up to date — running latest version (v${r.currentVersion}).` };
@@ -14873,7 +14877,19 @@
       } else if (payload.type === 'error') {
         window._spiciInstallOnReady = false;
         window._spiciUpdateStatus = 'Error';
-        window._spiciPsUpdate = { ...prev, checking: false, updating: false, error: true, message: payload.message || 'Update error.' };
+        const rawErr = String(payload.message || 'Update error.');
+        const missingConfig = /app-update\.yml|ENOENT/i.test(rawErr);
+        const fallbackUrl = missingConfig ? (/Macintosh|Mac OS X/i.test(navigator.userAgent || '') ? '/downloads/mac' : '/downloads/windows') : prev.downloadUrl;
+        window._spiciPsUpdate = {
+          ...prev,
+          checking: false,
+          updating: false,
+          available: missingConfig ? true : prev.available,
+          autoUpdater: missingConfig ? false : prev.autoUpdater,
+          downloadUrl: fallbackUrl || '',
+          error: true,
+          message: missingConfig ? 'This older build needs a one-time update to enable automatic updates. Tap Update to install.' : rawErr
+        };
       }
       if (state.botProfileMenuOpen) { renderBotView(); if (window.lucide) window.lucide.createIcons(); }
       const psModal = document.getElementById('profile-settings-modal');

@@ -25,8 +25,8 @@ jobs:
         include:
           - platform: windows
             os: windows-latest
-            artifact_name: SpiciRnD-Setup-msi
-            artifact_path: dist-installers/windows/SpiciRnD-Setup.msi
+            artifact_name: SpiciRnD-Setup-exe
+            artifact_path: dist-installers/windows/SpiciRnD-Setup.exe
           - platform: android
             os: ubuntu-latest
             artifact_name: SpiciRnD-mobile-apk
@@ -54,7 +54,7 @@ jobs:
           fi
           echo "SPICI_APP_VERSION=${APP_VERSION}" >> "${GITHUB_ENV}"
 
-      # ── Windows (.msi x64) ─────────────────────────────────────────────────
+      # ── Windows (.exe NSIS x64) ────────────────────────────────────────────
       - name: Install desktop dependencies (Windows)
         if: matrix.platform == 'windows'
         working-directory: desktop
@@ -96,37 +96,45 @@ jobs:
           node -e "const fs=require('fs');const p='config.json';const c=JSON.parse(fs.readFileSync(p,'utf8'));c.appUrl=process.env.SPICI_APP_URL;fs.writeFileSync(p,JSON.stringify(c,null,2)+'\\n');"
           npm version "${SPICI_APP_VERSION}" --no-git-tag-version --allow-same-version
 
-      - name: Build Windows .msi
+      - name: Build Windows .exe (NSIS)
         if: matrix.platform == 'windows'
         env:
           CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
         run: npm run build:win
 
-      - name: Generate latest.yml for Windows auto-updater
+      - name: Verify app-update.yml and prepare Windows latest.yml
         if: matrix.platform == 'windows'
         shell: bash
         run: |
-          node -e "
-            const fs = require('fs');
-            const crypto = require('crypto');
-            const file = 'dist-installers/windows/SpiciRnD-Setup.msi';
-            const buf = fs.readFileSync(file);
-            const sha512 = crypto.createHash('sha512').update(buf).digest('base64');
-            const ver = process.env.SPICI_APP_VERSION;
-            const yml = [
-              'version: ' + ver,
-              'files:',
-              '  - url: SpiciRnD-Setup.msi',
-              '    sha512: ' + sha512,
-              '    size: ' + buf.length,
-              'path: SpiciRnD-Setup.msi',
-              'sha512: ' + sha512,
-              'releaseDate: ' + new Date().toISOString()
-            ].join('\n') + '\n';
-            fs.writeFileSync('dist-installers/windows/latest.yml', yml, 'utf8');
-            console.log(yml);
-          "
+          if [[ -f "dist-installers/windows/win-unpacked/resources/app-update.yml" ]]; then
+            echo "Found bundled app-update.yml:"
+            cat dist-installers/windows/win-unpacked/resources/app-update.yml
+          else
+            echo "::warning::app-update.yml was not found in win-unpacked/resources/"
+          fi
+          if [[ ! -f "dist-installers/windows/latest.yml" ]]; then
+            node -e "
+              const fs = require('fs');
+              const crypto = require('crypto');
+              const file = 'dist-installers/windows/SpiciRnD-Setup.exe';
+              const buf = fs.readFileSync(file);
+              const sha512 = crypto.createHash('sha512').update(buf).digest('base64');
+              const ver = process.env.SPICI_APP_VERSION;
+              const yml = [
+                'version: ' + ver,
+                'files:',
+                '  - url: SpiciRnD-Setup.exe',
+                '    sha512: ' + sha512,
+                '    size: ' + buf.length,
+                'path: SpiciRnD-Setup.exe',
+                'sha512: ' + sha512,
+                'releaseDate: ' + new Date().toISOString()
+              ].join('\n') + '\n';
+              fs.writeFileSync('dist-installers/windows/latest.yml', yml, 'utf8');
+            "
+          fi
+          cat dist-installers/windows/latest.yml
 
       - name: Upload Windows latest.yml metadata
         if: matrix.platform == 'windows'
@@ -135,6 +143,14 @@ jobs:
           name: SpiciRnD-latest-yml
           path: dist-installers/windows/latest.yml
           if-no-files-found: error
+
+      - name: Upload Windows blockmap
+        if: matrix.platform == 'windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: SpiciRnD-win-blockmap
+          path: dist-installers/windows/SpiciRnD-Setup.exe.blockmap
+          if-no-files-found: ignore
 
       # ── Android (.apk) ─────────────────────────────────────────────────────
       - name: Set up JDK 17 (Android)
@@ -199,7 +215,7 @@ jobs:
         run: |
           mkdir -p release-assets
           ls -la release-assets
-          FOUND=$(find release-assets -maxdepth 2 -type f \( -name '*.msi' -o -name '*.apk' \) | wc -l | tr -d ' ')
+          FOUND=$(find release-assets -maxdepth 2 -type f \( -name '*.exe' -o -name '*.apk' \) | wc -l | tr -d ' ')
           if [[ "${FOUND}" -gt 0 ]]; then
             echo "has_assets=true" >> "${GITHUB_OUTPUT}"
           else
@@ -213,7 +229,8 @@ jobs:
           generate_release_notes: true
           fail_on_unmatched_files: false
           files: |
-            release-assets/SpiciRnD-Setup.msi
+            release-assets/SpiciRnD-Setup.exe
+            release-assets/SpiciRnD-Setup.exe.blockmap
             release-assets/SpiciRnD-mobile.apk
             release-assets/latest.yml
 
