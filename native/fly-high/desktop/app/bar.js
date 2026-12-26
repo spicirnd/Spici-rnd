@@ -276,7 +276,7 @@ function finish({ kind, text, notice: problem }) {
   if (kind === "notice") return notice(problem);
   if (kind === "paused") return show("paused", text);
   if (kind === "missed" || kind === "note") {
-    show("idle");
+    show(voice ? "listening" : "idle");
     hint = text;
     announce(text);
     doneTimer = setTimeout(() => {

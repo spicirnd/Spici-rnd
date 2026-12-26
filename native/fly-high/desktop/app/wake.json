@@ -1,6 +1,13 @@
 {
  "wake": ["hey fly high", "hi fly high", "hello fly high", "okay fly high", "ok fly high"],
  "commands": {
+  "open files": [
+   "open file explorer",
+   "open explorer",
+   "open files",
+   "file explorer teruvu",
+   "file explorer open cheyi"
+  ],
   "open notepad": [
    "open notepad",
    "notepad kholo",
@@ -31,6 +38,9 @@
   ],
   "scroll down": [
    "scroll down",
+   "kindaki scroll cheyi",
+   "kindiki scroll cheyi",
+   "scroll down cheyi",
    "neeche karo",
    "kindiki"
   ],

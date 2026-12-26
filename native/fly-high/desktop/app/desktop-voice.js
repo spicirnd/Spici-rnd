@@ -352,6 +352,14 @@ function desktopRequest(input, platform = process.platform) {
   const layout = layoutRequest(input, platform);
   if (layout) return layout;
   const text = clean(input);
+  if (platform === "win32") {
+    if (/^(?:delete (?:the |this |that |my )?(?:selected )?(?:image|photo|picture)|(?:(?:ఈ|ఆ|సెలెక్ట్ చేసిన|సెలెక్టెడ్|selected|ee|aa) )?(?:ఫోటో|చిత్రం|ఇమేజ్|image|photo|picture)(?:ని|ను| ను| ని| ni)? (?:డిలీట్|delete) (?:చేయి|చెయ్యి|చేయండి|చేయ్|చెయ్|chey|cheyi|cheyyi|cheyandi))$/iu.test(text))
+      return { kind: "recycle_image" };
+    const translated = require("./jiwa-commands").translateCommand(text, platform);
+    if (translated === "open files")
+      return { kind: "local", step: { action: "open", text: "files" } };
+    if (translated === "scroll down") return { kind: "scroll", dy: 600 };
+  }
   if (
     declinedAction(text) ||
     /^(?:type|write|likho|लिखो|dictate|search(?! (?:button|icon|field|बटन|आइकन)(?: par | pe | पर | पे | ke upar | के ऊपर ))) /u.test(

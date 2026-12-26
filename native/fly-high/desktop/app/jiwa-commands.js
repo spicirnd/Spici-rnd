@@ -9,6 +9,12 @@ function translateCommand(s, platform = process.platform) {
   const command = s.trimStart().replace(prefix, "");
   if (/^type /i.test(command)) return command;
   const raw = command.trimEnd();
+  const phrase = raw.replace(/[.!?।]+$/u, "").replace(/\s+/gu, " ");
+  if (platform === "win32" &&
+      /^(?:(?:open|launch|ఓపెన్) (?:the )?)?(?:file explorer|windows explorer|ఫైల్ ?ఎక్స్‌? ?ప్లోరర్|ఫైల్ ఎక్స్ప్లోరర్)(?:ని|ను| ను| ని)?(?: (?:open|తెరువు|తెరవండి|ఓపెన్|teruvu)(?: (?:చేయి|చెయ్యి|చేయండి|చేయ్|చెయ్|chey|cheyi|cheyyi|cheyandi))?)?$/iu.test(phrase))
+    return "open files";
+  if (/^(?:(?:కిందకి|కిందికి|క్రిందికి|దిగువకు|kindaki|kindiki) (?:scroll|స్క్రోల్)|(?:scroll|స్క్రోల్) (?:down|డౌన్|కిందకి|కిందికి|kindiki|kindaki))(?: (?:చేయి|చెయ్యి|చేయండి|చేయ్|చెయ్|chey|cheyi|cheyyi|cheyandi))?$/iu.test(phrase))
+    return "scroll down";
   const exact = {
     "neeche karo": "scroll down",
     "upar karo": "scroll up",

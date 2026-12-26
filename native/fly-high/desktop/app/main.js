@@ -108,7 +108,7 @@ const {
   renamed,
 } = require("./controls/guard");
 const { humanPath, settleBeforeClick, wheelPath } = require("./motion");
-const { Answer, isCarryOn } = require("./controls/answer");
+const { Answer, explicitAnswer, windowsAnswer } = require("./controls/answer");
 const { frontApp } = require("./controls/front");
 const {
   browserName,
@@ -352,6 +352,7 @@ const status = (text) => {
 function setMuted(on) {
   if (on && !voice) return;
   if (on === !!muted) return;
+  if (on) answer?.reset();
   muted = on ? performance.now() : 0;
   ui("muted", on);
   haptic();
@@ -395,14 +396,10 @@ function listenOnIsland() {
   ui("listen");
 }
 function end(kind, data) {
-  const isPaused =
-    kind === "paused" ||
-    (kind === "notice" && data?.right?.act === "carry");
-  if (isPaused && voice) {
-    pausedForUser = true;
-    startCarryListener();
-  } else if (kind !== "note") {
-    clearCarryListener();
+  // Resume listening for a fresh command. Never resume the interrupted action.
+  if (voice && (kind === "paused" || (kind === "notice" && data?.right?.act === "carry"))) {
+    if (kind === "notice") data = data.text || data.title;
+    kind = "note";
   }
   ui("end", {
     kind,
@@ -547,34 +544,10 @@ const guard = new Guard({
 function reviewMode() {
   return config.reviewMode || "never";
 }
-// The answer to a question is always recognized on this computer. Without a
-// speech server here, people click or use the keys. It never goes to an AI.
-let answer, answered, carryListener, pausedForUser = false;
-function clearCarryListener() {
-  pausedForUser = false;
-  carryListener?.close();
-  carryListener = null;
-}
-function startCarryListener() {
-  carryListener?.close();
-  carryListener = null;
-  if (!voice || !whisperLanguage(config.language) || !whisper) return;
-  const language = languageCode(config.language);
-  const heard = new Answer({
-    rate: live?.rate || 24000,
-    words: { yes: "Carry on", no: "Stop" },
-    match: (text) => (isCarryOn(text) ? true : null),
-    answer: () => {
-      if (!pausedForUser) return;
-      clearCarryListener();
-      carryAction("carry");
-    },
-    transcribe: (audio, signal) =>
-      transcribe(audio, fetch, signal, language, tr),
-  });
-  carryListener = heard;
-}
+// Review audio stays on this computer, including on installs without Whisper.
+let answer, answered;
 async function canHearAnswer(signal) {
+  if (voice && process.platform === "win32" && !whisper) return true;
   if (!voice || !whisperLanguage(config.language)) return false;
   return Promise.race([
     ready("whisper", fetch, signal).then(
@@ -590,9 +563,14 @@ function listenForAnswer({ words, answer: reply, level }) {
     rate: live?.rate || 24000,
     words,
     level,
-    answer: reply,
+    answer: (value) => {
+      if (voice && !muted && answer === heard && reviewing()) reply(value);
+    },
+    match: explicitAnswer,
     transcribe: (audio, signal) =>
-      transcribe(audio, fetch, signal, language, tr),
+      process.platform === "win32" && !whisper
+        ? windowsAnswer(audio, signal)
+        : transcribe(audio, fetch, signal, language, tr),
   });
   answer = heard;
   return {
@@ -1189,7 +1167,6 @@ function cancel() {
   if (!numbers.active) clearOverlay();
 }
 function stop(message = "") {
-  clearCarryListener();
   hub?.cancelBrowser();
   choice.clear();
   lastLaunch = undefined;
@@ -1212,7 +1189,7 @@ function stop(message = "") {
   voice = busy = false;
   awaitingMic = false;
   muted = 0;
-  // The dashboard plays the closing chime and listens for Hey Fly High again.
+  // An explicit end also disarms wake listening.
   if (listened) {
     hub?.notify("ended", "Voice session ended");
     haptic();
@@ -1653,6 +1630,23 @@ async function performSingle(task) {
   const token = epoch;
   shortcuts.reset();
   numbers.clear();
+  if (task.kind === "recycle_image") {
+    if (process.platform !== "win32" || reviewing() || executing === epoch || planProgress?.running)
+      throw Error("Ask separately to recycle one selected image.");
+    memoryInput = "";
+    disarm();
+    executing = token;
+    try {
+      return await require("./explorer-image").recycleImage({
+        active: driver.active,
+        approve: (proposal) => guard.approve(proposal),
+        trash: (file) => shell.trashItem(file),
+        signal: guard.signal,
+      });
+    } finally {
+      if (executing === token) executing = undefined;
+    }
+  }
   if (task.kind === "clarify") return task.message;
   if (task.kind === "calculation") {
     // Compute locally. Do not use the current contents of a calculator
@@ -3249,11 +3243,6 @@ function connect(voiceSession = false) {
     partial: (text) => ui("partial", latin(text)),
     heard: (text) => {
       if (!voice || reviewing()) return;
-      if (pausedForUser && isCarryOn(text)) {
-        clearCarryListener();
-        carryAction("carry");
-        return;
-      }
       memoryInput = text;
       const words = latin(text).slice(-160);
       ui("heard", words);
@@ -3319,7 +3308,7 @@ function connect(voiceSession = false) {
     // After doing something, a few words are enough. An answer stays open.
     done: (message, outcome) =>
       message.startsWith("Paused · ")
-        ? stop(message)
+        ? voice ? finish(message, "paused") : stop(message)
         : finish(
             latin(tr(message)),
             /^Stopped at |^Incomplete|^No visible|^No action taken|couldn't confirm|could not verify|unconfirmed/i.test(
@@ -3333,7 +3322,12 @@ function connect(voiceSession = false) {
           ),
     missed: () => finish(tr("Didn’t catch that. Try again?"), "missed"),
     preview: () => visibility?.restore(),
-    error: stop,
+    error: (message) => {
+      if (voice && /^(Paused|Action cancelled|Cancelled)/.test(message)) {
+        cancel();
+        finish(message, "paused");
+      } else stop(message);
+    },
     status: (text) => {
       busy = true;
       ui("busy", true);
@@ -3446,7 +3440,6 @@ ipcMain.on("audio", (event, bytes) => {
   // While a question is open, nothing said reaches the AI.
   if (reviewing()) answer?.audio(bytes);
   else {
-    if (pausedForUser) carryListener?.audio(bytes);
     live?.audio(bytes);
     island?.level(bytes);
   }
@@ -3684,7 +3677,6 @@ ipcMain.on("next", (event, act) => {
   return carryAction(act);
 });
 function carryAction(act) {
-  clearCarryListener();
   // The microphone may still be streaming after a manual pause. Relinquish
   // focus from the Carry on button and listen for a fresh voice instruction.
   if (!request && voice) {
@@ -3802,9 +3794,10 @@ function directOpen(text) {
   const task = desktopRequest(text);
   if (task)
     return (
-      task.kind === "plan" &&
-      task.steps[0]?.kind === "local" &&
-      task.steps[0].step?.action === "open"
+      (task.kind === "local" && task.step?.action === "open") ||
+      (task.kind === "plan" &&
+        task.steps[0]?.kind === "local" &&
+        task.steps[0].step?.action === "open")
     );
   return local(jiwa.splitCommand(text)[0], config.language)?.action === "open";
 }
@@ -4465,7 +4458,17 @@ else
           directOpen,
           opened: (url, where) =>
             rememberAction("Opened " + new URL(url).hostname + " in " + where),
-          dispatch: async (op, text) => {
+          dispatch: async (op, text, fromWake = false) => {
+            // Keep the foreground app in place for hands-free input.
+            if (fromWake && process.platform === "win32") {
+              if (op === "voice") return listenOnIsland();
+              if (op === "send" && ["scroll down", "scroll up"].includes(text)) {
+                previous = driver.active();
+                ui("prepare");
+                request = text;
+                return run(text);
+              }
+            }
             // With a notch the island shows the request; the bar stays away.
             if (op === "voice" && islandListens()) return listenOnIsland();
             if (op === "send" && (islandReady() || directOpen(text))) {

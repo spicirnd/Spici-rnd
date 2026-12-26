@@ -82,7 +82,10 @@ function question(
       "Fly High can’t read what this button does. Check the picture first.",
     );
   };
-  if (action === "close_tab") {
+  if (action === "recycle_image") {
+    title = "Move this image to the Recycle Bin?";
+    details = visible(step.text);
+  } else if (action === "close_tab") {
     title = "Close browser tabs (" + step.text + ")?";
     details = "Check for unsaved work. Fly High will click the tab close button.";
   } else if (action === "close_window") {

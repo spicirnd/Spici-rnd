@@ -5,10 +5,13 @@ class Listener {
     let s = raw
       .trim()
       .toLowerCase()
-      .replace(/[,.!?]+/g, "")
+      .replace(/[,.!?।]+/g, "")
+      .replace(/^హే\s*ఫ్లై\s*హై(?=\s|$)/u, "hey fly high")
+      .replace(/^hey flyhigh(?=\s|$)/, "hey fly high")
       .replace(/\s+/g, " ");
     const prefix = spec.wake.find((p) => s === p || s.startsWith(p + " "));
     if (prefix) s = s.slice(prefix.length).trim();
+    if (s) s = require("./jiwa-commands").translateCommand(s, "win32");
     const command = Object.keys(spec.commands).find((k) =>
       spec.commands[k].includes(s),
     );

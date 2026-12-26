@@ -110,6 +110,57 @@ function isCarryOn(text) {
   return hasPhrase(said, carryOns);
 }
 
+function explicitAnswer(text) {
+  const value = bare(text);
+  if (["allow", "అలౌ", "అనుమతించు", "అనుమతించండి"].includes(value)) return true;
+  if (["deny", "no", "cancel", "do not allow", "dont allow", "disallow", "వద్దు", "డినై", "ఆపు", "రద్దు"].includes(value)) return false;
+  return null;
+}
+
+// Small Windows installs lack Whisper. Use only the pending panel's WAV,
+// never a second microphone or a transcript from the model.
+function windowsAnswer(audio, signal) {
+  const command = `
+    $ErrorActionPreference = 'Stop'
+    Add-Type -AssemblyName System.Speech
+    $engine = [System.Speech.Recognition.SpeechRecognitionEngine]::new([cultureinfo]'en-US')
+    $phrases = [System.Speech.Recognition.Choices]::new([string[]]@('allow','deny','cancel','no','do not allow',"don't allow",'disallow','hello','a low','allow it','say allow','tonight','the night','denied','deny it','say deny'))
+    $grammar = [System.Speech.Recognition.GrammarBuilder]::new()
+    $grammar.Culture = $engine.RecognizerInfo.Culture
+    $grammar.Append($phrases)
+    $engine.LoadGrammar([System.Speech.Recognition.Grammar]::new($grammar))
+    $dictation = [System.Speech.Recognition.DictationGrammar]::new()
+    $engine.LoadGrammar($dictation)
+    $stream = [IO.MemoryStream]::new()
+    [Console]::OpenStandardInput().CopyTo($stream)
+    $stream.Position = 0
+    $engine.SetInputToWaveStream($stream)
+    $r = $engine.Recognize()
+    if ($r -and $r.Text -in 'deny','cancel','no','do not allow',"don't allow",'disallow') { [Console]::Write('deny') }
+    elseif ($r -and $r.Text -eq 'allow' -and $r.Confidence -ge 0.85 -and !$engine.Recognize()) { [Console]::Write('allow') }
+    else {
+      # Dictation can hear "deny" as "do not". The second pass can only refuse.
+      $engine.SetInputToNull()
+      $engine.UnloadGrammar($dictation)
+      $stream.Position = 0
+      $engine.SetInputToWaveStream($stream)
+      $refusal = $engine.Recognize()
+      if ($refusal -and $refusal.Text -eq 'deny' -and $refusal.Confidence -ge 0.85 -and !$engine.Recognize()) {
+        [Console]::Write('deny')
+      }
+    }
+  `;
+  return new Promise((resolve, reject) => {
+    const exe = require("node:path").join(process.env.SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe");
+    const child = require("node:child_process").execFile(exe,
+      ["-NoProfile", "-NonInteractive", "-Command", command],
+      { windowsHide: true, timeout: 6000, signal },
+      (error, output) => error ? reject(error) : resolve(output));
+    child.stdin.on("error", reject);
+    child.stdin.end(audio);
+  });
+}
+
 class Answer {
   constructor({ rate, words, transcribe, answer, level, match }) {
     this.controller = new AbortController();
@@ -120,11 +171,12 @@ class Answer {
     this.speech = new Speech(
       () => {},
       async (audio) => {
+        const version = this.version;
         const text = await transcribe(audio, signal).catch(() => "");
-        if (signal.aborted) return;
+        if (signal.aborted || version !== this.version) return;
         const result = match ? match(text) : spokenAnswer(text, words);
         if (result !== null && result !== false) answer(result);
-        else if (result === false && !match) answer(false);
+        else if (result === false) answer(false);
       },
       undefined,
       rate,
@@ -142,9 +194,14 @@ class Answer {
     }
     this.speech.push(data);
   }
+  reset() {
+    this.version = (this.version || 0) + 1;
+    this.quiet = 0;
+    this.speech.reset();
+  }
   close() {
     this.controller.abort();
     this.speech.reset();
   }
 }
-module.exports = { Answer, spokenAnswer, isCarryOn };
+module.exports = { Answer, spokenAnswer, isCarryOn, explicitAnswer, windowsAnswer };

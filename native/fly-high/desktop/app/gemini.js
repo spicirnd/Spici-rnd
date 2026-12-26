@@ -56,6 +56,7 @@ function joinSpeech(previous, chunk) {
 function quickVoiceRequest(task) {
   return (
     ["scroll", "new_tab", "browser_control"].includes(task?.kind) ||
+    (task?.kind === "local" && task.step?.action === "open" && task.step.text === "files") ||
     (task?.kind === "calculation" && !task.show) ||
     (task?.kind === "target" && task.gesture === "move")
   );
@@ -877,7 +878,7 @@ class Gemini {
     let failed = false;
     try {
       if (
-        (["target", "scroll", "browser_control"].includes(turn.desktop.kind) ||
+        (["target", "scroll", "browser_control", "recycle_image"].includes(turn.desktop.kind) ||
           ["target", "scroll", "browser_control"].includes(
             turn.desktop.steps?.[0]?.kind,
           )) &&
@@ -1398,6 +1399,7 @@ class Gemini {
     this.finishConnect = null;
   }
   close() {
+    clearTimeout(this.reconnectTimer);
     this.stopAudio?.();
     this.turn?.controller.abort();
     this.closed = true;
@@ -1407,6 +1409,27 @@ class Gemini {
   }
   fail(message) {
     if (this.closed) return;
+    if (this.voiceSession && this.streaming &&
+        /Gemini Live (?:disconnected|connection (?:was reset|failed|timed out)|upload stalled|timed out)|Could not resolve the Gemini Live server/.test(message)) {
+      // Drop the entire interrupted turn. Reconnect with no pending tools,
+      // old session handle, queued audio, or previously approved requests.
+      this.barge();
+      this.handle = null;
+      this.speaking = false;
+      this.disconnect();
+      clearTimeout(this.reconnectTimer);
+      this.status("Reconnecting voice…");
+      this.reconnectTimer = setTimeout(async () => {
+        if (this.closed) return;
+        try {
+          await this.connect();
+          if (!this.closed && this.ready) this.done("Listening…");
+        } catch (error) {
+          this.fail(error.message);
+        }
+      }, 1500);
+      return;
+    }
     this.close();
     this.error(message);
   }

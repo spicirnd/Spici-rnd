@@ -77,7 +77,7 @@ function start(adapter) {
   let listener,
     wakeState = "off",
     // "live" or "local" while the person wants Hey Fly High. An AI voice session
-    // pauses the listener; it comes back when that session ends.
+    // takes over the microphone until stopped.
     wakeMode = null,
     idle,
     pending = false;
@@ -228,6 +228,7 @@ function start(adapter) {
           await adapter.dispatch(
             startLive ? "voice" : "send",
             startLive ? "" : cmd,
+            true,
           );
         } catch {
           notify("error", "Command interrupted");
@@ -320,24 +321,17 @@ function start(adapter) {
   pulse.loadFile(path.join(__dirname, "pulse.html"));
   w.on("restore", () => pulse.isDestroyed() || pulse.hide());
   const notify = (kind, text = "") => {
-    if (kind === "voice" || kind === "stop") disableWake();
+    if (kind === "stop" || kind === "ended") {
+      wakeMode = null;
+      generation++;
+      disableWake();
+    } else if (kind === "voice") disableWake();
     if (["done", "error", "paused", "resumed", "stopped", "step", "busy", "review", "note", "reply", "ended"].includes(kind))
       bridge?.record(kind, text);
     if (kind === "voice") chime("on");
     if (kind === "mute" || kind === "unmute") chime(kind);
     if (kind === "ended") {
       chime("off");
-      // Hands-free: listen for Hey Fly High again once the AI voice session ends.
-      if (wakeMode && !listener && !w.isDestroyed())
-        setTimeout(() => {
-          if (
-            wakeMode &&
-            !listener &&
-            !w.isDestroyed() &&
-            !adapter.state().voice
-          )
-            enableWake(wakeMode === "live");
-        }, 900);
     }
     if (!w.isDestroyed())
       w.webContents.send("jiwa:event", { kind, text, ...state() });
@@ -669,6 +663,7 @@ function start(adapter) {
         halt();
         return;
       }
+      if (adapter.state().voiceEnabled === false) return "Enable microphone input first.";
       const cloud = data === "live";
       if (cloud && !adapter.state().direct)
         return "Connect a direct voice provider first.";
@@ -722,7 +717,10 @@ function start(adapter) {
   });
   w.once("closed", () => {
     bridge.close();
+    generation++;
+    wakeMode = null;
     disableWake();
+    adapter.stop();
     if (speaker) speaker.kill();
     if (dictation) dictation.kill();
     clearTimeout(fade);
