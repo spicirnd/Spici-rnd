@@ -9360,8 +9360,8 @@
                   <div class="rounded-2xl border ${window._spiciPsUpdate.available ? 'border-amber-400/35 bg-amber-400/10' : (window._spiciPsUpdate.error ? 'border-rose-500/30 bg-rose-500/10' : 'border-emerald-400/30 bg-emerald-400/10')} px-3 py-2 text-[11px] space-y-2">
                     <p class="font-semibold ${window._spiciPsUpdate.available ? 'text-amber-200' : (window._spiciPsUpdate.error ? 'text-rose-200' : 'text-emerald-200')}">${esc(window._spiciPsUpdate.message)}</p>
                     ${window._spiciPsUpdate.available ? `
-                      <button type="button" id="ps-download-update-btn" class="flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-3 py-2 text-xs font-bold text-slate-950 hover:brightness-110">
-                        <i data-lucide="download" class="h-3.5 w-3.5"></i><span>${window._spiciPsUpdate.readyToInstall ? 'Install & Restart' : `Download v${esc(window._spiciPsUpdate.latestVersion || 'Latest')}`}</span>
+                      <button type="button" id="ps-download-update-btn" ${window._spiciPsUpdate.updating ? 'disabled' : ''} class="flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#F5B041] to-[#22D3EE] px-3 py-2 text-xs font-bold text-slate-950 hover:brightness-110 disabled:opacity-75">
+                        <i data-lucide="refresh-cw" class="h-3.5 w-3.5 ${window._spiciPsUpdate.updating ? 'animate-spin' : ''}"></i><span>${window._spiciPsUpdate.readyToInstall ? 'Restart & Update' : (window._spiciPsUpdate.updating ? `Updating…${typeof window._spiciPsUpdate.percent === 'number' ? ` ${window._spiciPsUpdate.percent}%` : ''}` : 'Update')}</span>
                       </button>
                     ` : ''}
                   </div>
@@ -10723,8 +10723,15 @@
         window.spiciDesktop.checkForUpdates().then((r) => {
           if (!r || !r.checked) return showRes(r?.error || 'Could not check updates.', 'Error');
           if (r.updateAvailable) {
-            if (r.url) showRes(`Update v${r.latestVersion} available (you have v${r.currentVersion}).`, `v${r.latestVersion}`);
-            else showRes(`Downloading v${r.latestVersion} (current v${r.currentVersion})…`, `v${r.latestVersion}`);
+            if (window._spiciUpdateReady) {
+              return showRes(`Update v${r.latestVersion} ready — tap Restart to update.`, 'Ready');
+            }
+            window._spiciInstallOnReady = true;
+            if (r.autoUpdater === false) {
+              showRes(r.autoUpdaterError || `Update v${r.latestVersion} found; background updater unavailable.`, 'Error');
+            } else {
+              showRes(`Updating to v${r.latestVersion} in background…`, `Updating`);
+            }
           } else {
             showRes(`Up to date (v${r.currentVersion})`, 'Up to date');
           }
@@ -10875,27 +10882,78 @@
     }
     if (t.closest('#ps-download-update-btn')) {
       const upd = window._spiciPsUpdate || {};
-      if (upd.readyToInstall && window.spiciDesktop?.installUpdate) {
+      const refreshPsModal = () => {
+        const psModal = document.getElementById('profile-settings-modal');
+        if (psModal && !psModal.classList.contains('hidden')) renderProfileSettingsModal();
+      };
+      if (window._spiciUpdateReady && window.spiciDesktop?.installUpdate) {
+        window._spiciInstallOnReady = false;
         window.spiciDesktop.installUpdate();
+        return;
+      }
+      if (window.spiciDesktop?.checkForUpdates) {
+        if (upd.autoUpdater === false && upd.downloadUrl) {
+          const a = document.createElement('a');
+          a.href = upd.downloadUrl;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          showToast(`Downloading v${upd.latestVersion || 'latest'}…`);
+          return;
+        }
+        window._spiciInstallOnReady = true;
+        window._spiciPsUpdate = { ...upd, checking: false, available: true, updating: true, error: false, message: `Updating to v${upd.latestVersion || 'latest'} in background…` };
+        refreshPsModal();
+        window.spiciDesktop.checkForUpdates().then((r) => {
+          if (window._spiciUpdateReady && window.spiciDesktop?.installUpdate) {
+            window._spiciInstallOnReady = false;
+            window.spiciDesktop.installUpdate();
+            return;
+          }
+          if (r && r.autoUpdater === false) {
+            window._spiciInstallOnReady = false;
+            const fallbackUrl = /Macintosh|Mac OS X/i.test(navigator.userAgent || '') ? '/downloads/mac' : '/downloads/windows';
+            window._spiciPsUpdate = {
+              checking: false,
+              available: true,
+              updating: false,
+              autoUpdater: false,
+              error: true,
+              latestVersion: r.latestVersion || upd.latestVersion,
+              downloadUrl: fallbackUrl,
+              message: r.autoUpdaterError || 'Background updater unavailable on this build. Tap Update to install the latest build.'
+            };
+            refreshPsModal();
+          }
+        }).catch(() => {
+          window._spiciInstallOnReady = false;
+          window._spiciPsUpdate = { ...upd, checking: false, updating: false, error: true, message: 'Could not start background update.' };
+          refreshPsModal();
+        });
         return;
       }
       const nativePlugin = window.Capacitor?.Plugins?.SpiciNative || window.Capacitor?.Plugins?.SpiciPermissions || null;
       if (upd.isAndroid && nativePlugin && typeof nativePlugin.downloadAndInstallApk === 'function' && upd.downloadUrl) {
-        showToast(`Downloading v${upd.latestVersion || 'latest'}…`);
-        nativePlugin.downloadAndInstallApk({ url: upd.downloadUrl }).catch(() => {
-          window.location.href = upd.downloadUrl;
+        window._spiciPsUpdate = { ...upd, updating: true, error: false, message: `Downloading update v${upd.latestVersion || 'latest'}…` };
+        refreshPsModal();
+        showToast(`Updating to v${upd.latestVersion || 'latest'}…`);
+        nativePlugin.downloadAndInstallApk({ url: upd.downloadUrl }).then(() => {
+          window._spiciPsUpdate = { ...upd, updating: false, error: false, message: 'Confirm the Android prompt to finish updating.' };
+          refreshPsModal();
+        }).catch((err) => {
+          window._spiciPsUpdate = { ...upd, updating: false, error: true, message: (err && err.message) || 'Could not install update.' };
+          showToast(window._spiciPsUpdate.message, 'error');
+          refreshPsModal();
         });
         return;
       }
       if (upd.downloadUrl) {
         const a = document.createElement('a');
         a.href = upd.downloadUrl;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
         document.body.appendChild(a);
         a.click();
         a.remove();
-        showToast(`Downloading v${upd.latestVersion || 'latest'}…`);
+        showToast(`Updating to v${upd.latestVersion || 'latest'}…`);
       }
       return;
     }
@@ -10923,7 +10981,7 @@
 
       if (window.spiciDesktop?.checkForUpdates) {
         if (window._spiciUpdateReady) {
-          window._spiciPsUpdate = { checking: false, available: true, readyToInstall: true, latestVersion: window._spiciPsUpdate?.latestVersion || 'Latest', message: 'Update downloaded and ready to install.' };
+          window._spiciPsUpdate = { checking: false, available: true, readyToInstall: true, updating: false, latestVersion: window._spiciPsUpdate?.latestVersion || String(window._spiciUpdateReady).replace(/^v/i, ''), message: 'Update ready to install.' };
           refreshPsModal();
           return;
         }
@@ -10931,13 +10989,18 @@
           if (!r || !r.checked) {
             window._spiciPsUpdate = { checking: false, available: false, error: true, message: r?.error || 'Could not check updates.' };
           } else if (r.updateAvailable) {
+            const autoOk = r.autoUpdater !== false;
             window._spiciPsUpdate = {
               checking: false,
               available: true,
+              updating: autoOk && Boolean(window._spiciPsUpdate?.updating),
+              autoUpdater: autoOk,
               error: false,
               latestVersion: r.latestVersion,
-              downloadUrl: r.url || (isMac ? '/downloads/mac' : '/downloads/windows'),
-              message: `Update v${r.latestVersion} available (current v${r.currentVersion}).`
+              downloadUrl: autoOk ? '' : (isMac ? '/downloads/mac' : '/downloads/windows'),
+              message: autoOk
+                ? `Update v${r.latestVersion} available (current v${r.currentVersion}). Tap Update to install automatically.`
+                : `Update v${r.latestVersion} available (current v${r.currentVersion}).`
             };
           } else {
             window._spiciPsUpdate = { checking: false, available: false, error: false, message: `Up to date — running latest version (v${r.currentVersion}).` };
@@ -10983,7 +11046,7 @@
               error: false,
               isAndroid,
               latestVersion: latest,
-              downloadUrl: fallbackUrl || rel?.html_url || '',
+              downloadUrl: fallbackUrl,
               message: `Update v${latest} available (current v${cur}).`
             };
           } else {
@@ -14785,19 +14848,36 @@
   if (window.spiciDesktop?.onUpdateEvent) {
     window.spiciDesktop.onUpdateEvent((payload) => {
       if (!payload || !payload.type) return;
+      const prev = window._spiciPsUpdate || {};
       if (payload.type === 'available' && payload.version) {
         window._spiciUpdateStatus = `v${payload.version}`;
-        showToast(`Downloading update v${payload.version}…`);
+        window._spiciPsUpdate = { ...prev, checking: false, available: true, updating: true, autoUpdater: true, error: false, latestVersion: String(payload.version).replace(/^v/i, ''), message: `Downloading update v${payload.version} in background…` };
+        showToast(`Updating to v${payload.version} in background…`);
       } else if (payload.type === 'progress' && typeof payload.percent === 'number') {
         window._spiciUpdateStatus = `${payload.percent}%`;
+        window._spiciPsUpdate = { ...prev, checking: false, available: true, updating: true, autoUpdater: true, percent: payload.percent, error: false, message: `Updating in background… ${payload.percent}%` };
       } else if (payload.type === 'downloaded' && payload.version) {
         window._spiciUpdateReady = `v${payload.version}`;
         window._spiciUpdateStatus = 'Ready';
-        showToast(`Update v${payload.version} ready. Open Profile → Restart to update.`);
+        window._spiciPsUpdate = { ...prev, checking: false, available: true, updating: false, readyToInstall: true, autoUpdater: true, percent: 100, error: false, latestVersion: String(payload.version).replace(/^v/i, ''), message: `Update v${payload.version} ready to install.` };
+        if (window._spiciInstallOnReady && window.spiciDesktop?.installUpdate) {
+          window._spiciInstallOnReady = false;
+          showToast(`Applying update v${payload.version} and restarting…`);
+          window.spiciDesktop.installUpdate();
+        } else {
+          showToast(`Update v${payload.version} ready. Tap Update to restart.`);
+        }
       } else if (payload.type === 'not-available') {
         window._spiciUpdateStatus = 'Up to date';
+        window._spiciPsUpdate = { checking: false, available: false, updating: false, error: false, message: `Up to date${payload.version ? ` (v${payload.version})` : ''}.` };
+      } else if (payload.type === 'error') {
+        window._spiciInstallOnReady = false;
+        window._spiciUpdateStatus = 'Error';
+        window._spiciPsUpdate = { ...prev, checking: false, updating: false, error: true, message: payload.message || 'Update error.' };
       }
       if (state.botProfileMenuOpen) { renderBotView(); if (window.lucide) window.lucide.createIcons(); }
+      const psModal = document.getElementById('profile-settings-modal');
+      if (psModal && !psModal.classList.contains('hidden')) renderProfileSettingsModal();
     });
   }
 })();

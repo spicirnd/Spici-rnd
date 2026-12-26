@@ -221,6 +221,17 @@ function registerIpc() {
     return { supported: false, granted: false };
   });
 
+  function compareSemver(a, b) {
+    const pa = String(a || '').replace(/^v/i, '').split(/[.-]/).map((n) => parseInt(n, 10) || 0);
+    const pb = String(b || '').replace(/^v/i, '').split(/[.-]/).map((n) => parseInt(n, 10) || 0);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
+      const va = pa[i] || 0;
+      const vb = pb[i] || 0;
+      if (va !== vb) return va > vb ? 1 : -1;
+    }
+    return 0;
+  }
+
   ipcMain.handle('spici:check-for-updates', async () => {
     const currentVersion = app.getVersion();
     let latestVersion = currentVersion;
@@ -230,9 +241,9 @@ function registerIpc() {
       try {
         const res = await autoUpdater.checkForUpdates();
         if (res && res.updateInfo && res.updateInfo.version) {
-          latestVersion = String(res.updateInfo.version);
-          updateAvailable = latestVersion.replace(/^v/i, '') !== currentVersion.replace(/^v/i, '');
-          return { checked: true, currentVersion, latestVersion, updateAvailable };
+          latestVersion = String(res.updateInfo.version).replace(/^v/i, '');
+          updateAvailable = compareSemver(latestVersion, currentVersion) > 0;
+          return { checked: true, currentVersion, latestVersion, updateAvailable, autoUpdater: true };
         }
       } catch (err) {
         error = err && err.message ? err.message : 'Updater check failed';
@@ -245,8 +256,8 @@ function registerIpc() {
       if (gh.ok) {
         const info = await gh.json();
         latestVersion = String((info && info.tag_name) || currentVersion).replace(/^v/i, '');
-        updateAvailable = latestVersion !== currentVersion.replace(/^v/i, '');
-        return { checked: true, currentVersion, latestVersion, updateAvailable, url: info.html_url || '' };
+        updateAvailable = compareSemver(latestVersion, currentVersion) > 0;
+        return { checked: true, currentVersion, latestVersion, updateAvailable, autoUpdater: false, autoUpdaterError: error };
       }
     } catch (err) {
       error = error || (err && err.message ? err.message : 'Update check failed');
@@ -256,7 +267,7 @@ function registerIpc() {
 
   ipcMain.handle('spici:install-update', () => {
     if (autoUpdater && app.isPackaged) {
-      autoUpdater.quitAndInstall();
+      autoUpdater.quitAndInstall(true, true);
       return true;
     }
     return false;
@@ -333,10 +344,14 @@ function setupAutoUpdater() {
 
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.allowDowngrade = false;
 
   autoUpdater.on('checking-for-update', () => emitUpdateEvent({ type: 'checking' }));
   autoUpdater.on('update-available', (info) =>
     emitUpdateEvent({ type: 'available', version: info && info.version })
+  );
+  autoUpdater.on('update-not-available', (info) =>
+    emitUpdateEvent({ type: 'not-available', version: info && info.version })
   );
   autoUpdater.on('download-progress', (progress) =>
     emitUpdateEvent({ type: 'progress', percent: Math.round((progress && progress.percent) || 0) })
