@@ -2781,19 +2781,19 @@ html, body {
 }
 
 /* Agent welcome and conversation */
-#app-center-section:has(#app-view-bot:not(.hidden)) {
+#app-center-section:has(#app-view-bot:not(.hidden) .agent-welcome) {
   background: #090f26 !important;
   border: 0;
   padding: 0;
 }
-#app-view-bot .grok-shell:has(#bot-main-body) {
+#app-view-bot .grok-shell:has(#bot-main-body .agent-welcome) {
   background: #090f26;
   border: 0 !important;
   border-radius: 0 !important;
   box-shadow: none;
 }
 #spici-voice-modal,
-#app-view-bot .agent-canvas:has(> #bot-main-body) {
+#app-view-bot .agent-canvas:has(> #bot-main-body .agent-welcome) {
   isolation: isolate;
   overflow: hidden;
   color: #eef3ff;
@@ -2804,7 +2804,7 @@ html, body {
     linear-gradient(165deg, #090f26, #161633 52%, #080f22) !important;
 }
 #spici-voice-modal::before,
-.agent-canvas:has(> #bot-main-body)::before {
+.agent-canvas:has(> #bot-main-body .agent-welcome)::before {
   content: "";
   position: absolute;
   inset: -48px;
@@ -2900,56 +2900,58 @@ html, body {
 .agent-starters svg:last-child { position: absolute; right: 15px; top: 16px; width: 15px; height: 15px; color: #8291a4; }
 .agent-starters small { color: #c3cce1; font-size: 12px; line-height: 1.4; font-weight: 400; }
 .agent-starters button:is(:hover,:focus-visible) { border: 0 !important; background: transparent !important; box-shadow: none !important; opacity: 0.92; }
-#app-view-bot .agent-canvas:has(> #bot-main-body) #bot-header-host > div {
+#app-view-bot .agent-canvas:has(> #bot-main-body .agent-welcome) #bot-header-host > div {
   background: #090f2638 !important;
   border-color: #dbeafe1c;
 }
-.agent-canvas:has(> #bot-main-body) #bot-header-host .font-extrabold { color: #f6f8ff !important; }
-.agent-canvas:has(> #bot-main-body) #bot-header-host .text-sky-600 { color: #81defe !important; }
-#app-view-bot .agent-canvas:has(> #bot-main-body) #bot-header-host button,
-#app-view-bot #bot-upload-media-btn {
+.agent-canvas:has(> #bot-main-body .agent-welcome) #bot-header-host .font-extrabold { color: #f6f8ff !important; }
+.agent-canvas:has(> #bot-main-body .agent-welcome) #bot-header-host .text-sky-600 { color: #81defe !important; }
+#app-view-bot .agent-canvas:has(> #bot-main-body .agent-welcome) #bot-header-host button,
+#app-view-bot .agent-canvas:has(> #bot-main-body .agent-welcome) #bot-upload-media-btn {
   background: #ffffff0d !important;
   color: #edf4ff !important;
   border-color: #ffffff30 !important;
 }
-#app-view-bot .agent-canvas:has(> #bot-main-body) #bot-header-host button:hover,
-#app-view-bot #bot-upload-media-btn:hover { background: #ffffff24 !important; }
+#app-view-bot .agent-canvas:has(> #bot-main-body .agent-welcome) #bot-header-host button:hover,
+#app-view-bot .agent-canvas:has(> #bot-main-body .agent-welcome) #bot-upload-media-btn:hover { background: #ffffff24 !important; }
 #app-view-bot #bot-temp-toggle-btn.bg-slate-900 { box-shadow: 0 0 0 2px #94daff; }
-#app-view-bot #bot-composer-upgrade-btn {
+#app-view-bot .agent-canvas:has(> #bot-main-body .agent-welcome) #bot-composer-upgrade-btn {
   background: #efb04b12;
   border-color: #efb04b47;
   color: #ffd086;
 }
-#app-view-bot #bot-chat-form .agent-input-bar {
+:root:not(.dark) #app-view-bot #bot-chat-form .agent-input-bar {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+}
+:root:not(.dark) #app-view-bot #bot-chat-form .agent-input-bar:focus-within {
+  border-color: #cbd5e1;
+}
+html.dark #app-view-bot #bot-chat-form .agent-input-bar {
+  background: #141926;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+#app-view-bot .agent-canvas:has(> #bot-main-body .agent-welcome) #bot-chat-form .agent-input-bar {
   border: 1px solid #c5d7ff45;
   background: linear-gradient(112deg, #ffffff0e, #859dff10), #10172ac9;
   box-shadow: inset 0 1px #ffffff0c, 0 8px 22px #02061640;
   backdrop-filter: blur(12px);
 }
-#app-view-bot #bot-chat-form .agent-input-bar:focus-within {
+#app-view-bot .agent-canvas:has(> #bot-main-body .agent-welcome) #bot-chat-form .agent-input-bar:focus-within {
   border-color: #92b9f8;
   box-shadow: 0 0 0 3px #9163ff33;
 }
-#app-view-bot #bot-chat-form #bot-prompt-input { color: #f4f7ff !important; background: transparent !important; }
-#app-view-bot #bot-prompt-input::placeholder { color: #c3cde3 !important; opacity: 1; }
-body:has(#app-view-bot:not(.hidden)) #mobile-app-bar {
+#app-view-bot .agent-canvas:has(> #bot-main-body .agent-welcome) #bot-chat-form #bot-prompt-input { color: #f4f7ff !important; background: transparent !important; }
+#app-view-bot .agent-canvas:has(> #bot-main-body .agent-welcome) #bot-prompt-input::placeholder { color: #c3cde3 !important; opacity: 1; }
+body:has(#app-view-bot:not(.hidden) .agent-welcome) #mobile-app-bar {
   background: #090f23 !important;
   border-color: #ffffff1c !important;
 }
-body:has(#app-view-bot:not(.hidden)) #mobile-app-bar .app-nav-btn { color: #c3cde3 !important; }
+body:has(#app-view-bot:not(.hidden) .agent-welcome) #mobile-app-bar .app-nav-btn { color: #c3cde3 !important; }
 @media (min-width: 768px) and (max-width: 1023px) {
   #app-center-section:has(#app-view-bot:not(.hidden)) { max-width: none; margin: 0; }
   #app-view-bot .grok-shell:has(#bot-main-body) { height: 100dvh; max-height: 100dvh; }
-}
-#app-view-bot #bot-messages-list {
-  background: linear-gradient(transparent, #0d132aba 6%, #0d132aba 94%, transparent);
-}
-#app-view-bot #bot-messages-list > .items-start > .text-slate-800,
-#app-view-bot #bot-messages-list > .items-start .font-bold.text-slate-900 { color: #eef3ff !important; }
-#app-view-bot #bot-messages-list > .justify-end > .bg-slate-100 {
-  background: #303b60 !important;
-  color: #f4f7ff !important;
-  border-color: #ffffff24 !important;
 }
 .agent-satellites circle {
   offset-path: path("M148 0 A148 26 0 1 1 -148 0 A148 26 0 1 1 148 0");
@@ -3012,7 +3014,7 @@ body:has(#app-view-bot:not(.hidden)) #mobile-app-bar .app-nav-btn { color: #c3cd
   box-shadow: inset 2px 5px 11px #ffffff40;
 }
 @media (prefers-reduced-motion: no-preference) {
-  #spici-voice-modal.open::before, .agent-canvas:has(> #bot-main-body)::before { animation: agent-drift 28s ease-in-out infinite alternate; }
+  #spici-voice-modal.open::before, .agent-canvas:has(> #bot-main-body .agent-welcome)::before { animation: agent-drift 28s ease-in-out infinite alternate; }
   #sv-orb-wrap[data-state="speaking"] .sv-orb { animation: sv-breathe 1.6s ease-in-out infinite alternate; }
   .agent-satellites circle { animation: agent-orbit var(--period) linear var(--phase) infinite; }
   .agent-satellites circle:last-child { animation-delay: calc(var(--phase) - var(--period) / 2); }
