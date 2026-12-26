@@ -127,12 +127,59 @@ const xmlResDir = path.join(appMainDir, 'res', 'xml');
 fs.mkdirSync(xmlResDir, { recursive: true });
 fs.copyFileSync(path.join(nativeSrcDir, 'file_paths.xml'), path.join(xmlResDir, 'file_paths.xml'));
 
-const appIcon = path.join(repoRoot, 'public', 'spici-icon-512.png');
-const launcherTarget = path.join(appMainDir, 'res', 'mipmap-xxxhdpi', 'ic_launcher.png');
-if (fs.existsSync(appIcon) && fs.existsSync(path.dirname(launcherTarget))) {
-  fs.copyFileSync(appIcon, launcherTarget);
-  fs.copyFileSync(appIcon, path.join(appMainDir, 'res', 'mipmap-xxxhdpi', 'ic_launcher_round.png'));
+function applyLauncherIcons(resDir, iconPath) {
+  if (!fs.existsSync(iconPath) || !fs.existsSync(resDir)) return;
+
+  const densities = ['mipmap-mdpi', 'mipmap-hdpi', 'mipmap-xhdpi', 'mipmap-xxhdpi', 'mipmap-xxxhdpi'];
+  for (const dirName of densities) {
+    const targetDir = path.join(resDir, dirName);
+    fs.mkdirSync(targetDir, { recursive: true });
+    for (const baseName of ['ic_launcher', 'ic_launcher_round', 'ic_launcher_foreground']) {
+      for (const oldExt of ['.webp', '.xml']) {
+        const oldPath = path.join(targetDir, `${baseName}${oldExt}`);
+        if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+      }
+      fs.copyFileSync(iconPath, path.join(targetDir, `${baseName}.png`));
+    }
+  }
+
+  const valuesDir = path.join(resDir, 'values');
+  fs.mkdirSync(valuesDir, { recursive: true });
+  const bgXmlPath = path.join(valuesDir, 'ic_launcher_background.xml');
+  const colorsXmlPath = path.join(valuesDir, 'colors.xml');
+  const colorsHasBg = fs.existsSync(colorsXmlPath) && fs.readFileSync(colorsXmlPath, 'utf8').includes('name="ic_launcher_background"');
+  if (colorsHasBg) {
+    const updated = fs.readFileSync(colorsXmlPath, 'utf8').replace(
+      /<color\s+name="ic_launcher_background">[^<]*<\/color>/,
+      '<color name="ic_launcher_background">#FFFFFF</color>'
+    );
+    fs.writeFileSync(colorsXmlPath, updated, 'utf8');
+  } else {
+    fs.writeFileSync(
+      bgXmlPath,
+      '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#FFFFFF</color>\n</resources>\n',
+      'utf8'
+    );
+  }
+
+  const adaptiveXml =
+    '<?xml version="1.0" encoding="utf-8"?>\n' +
+    '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n' +
+    '    <background android:drawable="@color/ic_launcher_background" />\n' +
+    '    <foreground>\n' +
+    '        <inset\n' +
+    '            android:drawable="@mipmap/ic_launcher_foreground"\n' +
+    '            android:inset="15%" />\n' +
+    '    </foreground>\n' +
+    '</adaptive-icon>\n';
+  const anydpiDir = path.join(resDir, 'mipmap-anydpi-v26');
+  fs.mkdirSync(anydpiDir, { recursive: true });
+  fs.writeFileSync(path.join(anydpiDir, 'ic_launcher.xml'), adaptiveXml, 'utf8');
+  fs.writeFileSync(path.join(anydpiDir, 'ic_launcher_round.xml'), adaptiveXml, 'utf8');
 }
+
+const appIcon = path.join(repoRoot, 'public', 'spici-icon-512.png');
+applyLauncherIcons(path.join(appMainDir, 'res'), appIcon);
 
 patchManifest(path.join(appMainDir, 'AndroidManifest.xml'));
 syncGradleVersion(path.join(androidDir, 'app', 'build.gradle'));
